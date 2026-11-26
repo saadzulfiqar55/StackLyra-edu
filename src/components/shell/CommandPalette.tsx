@@ -1,0 +1,188 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import { GraduationCap, LayoutDashboard, Receipt, Search, X } from "lucide-react";
+import { Button, StatusChip } from "@/components/ui/m3";
+import { hasTenantPermission } from "@/core/auth/permissions";
+import { formatPkr } from "@/core/money";
+import { EDU_NAV_ITEMS } from "@/lib/nav";
+import type { WorkspaceBootstrapData, WorkspaceTab } from "@/lib/workspace-types";
+
+export default function CommandPalette({
+  open,
+  onClose,
+  onNavigate,
+  data,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onNavigate: (tab: WorkspaceTab) => void;
+  data: WorkspaceBootstrapData;
+}) {
+  const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (open) onClose();
+      } else if (e.key === "Escape" && open) {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const navs = EDU_NAV_ITEMS.filter(
+      (n) =>
+        (!n.permission || hasTenantPermission(data.actor.role, n.permission)) &&
+        (!q || n.label.toLowerCase().includes(q))
+    ).slice(0, 5);
+
+    const students = data.students
+      .filter(
+        (s) =>
+          !q ||
+          `${s.firstName} ${s.lastName}`.toLowerCase().includes(q) ||
+          s.admissionNo.toLowerCase().includes(q) ||
+          s.guardianPhone.toLowerCase().includes(q)
+      )
+      .slice(0, 5);
+
+    const challans = data.fees.challans
+      .filter(
+        (c) =>
+          !q ||
+          c.challanNo.toLowerCase().includes(q) ||
+          c.billingMonth.toLowerCase().includes(q)
+      )
+      .slice(0, 4);
+
+    return { navs, students, challans };
+  }, [query, data]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Global school command palette"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-md-on-surface/40 pt-20 p-4"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-2xl rounded-2xl bg-md-surface-container-lowest border border-md-outline-variant shadow-xl overflow-hidden"
+      >
+        <div className="h-14 px-5 flex items-center gap-3 border-b border-md-divider bg-md-surface-container-low">
+          <Search className="w-5 h-5 text-md-on-surface-variant shrink-0" />
+          <input
+            type="text"
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search students, admission #, challans, or jump to module…"
+            className="w-full bg-transparent text-sm text-md-on-surface placeholder:text-md-on-surface-variant outline-none"
+          />
+          <Button variant="icon" aria-label="Close" onClick={onClose} className="w-9! h-9!">
+            <X className="w-4 h-4" />
+          </Button>
+        </div>
+
+        <div className="max-h-[65vh] overflow-y-auto p-4 space-y-5 text-sm">
+          {results.navs.length > 0 && (
+            <div className="space-y-1">
+              <div className="px-3 text-xs font-medium text-md-on-surface-variant">
+                Modules
+              </div>
+              {results.navs.map((nav) => (
+                <button
+                  key={nav.key}
+                  type="button"
+                  onClick={() => {
+                    onNavigate(nav.key);
+                    onClose();
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl hover:bg-md-secondary-container text-md-on-surface flex items-center justify-between transition"
+                >
+                  <div className="flex items-center gap-3">
+                    <LayoutDashboard className="w-4 h-4 text-md-primary" />
+                    <span className="font-medium">{nav.label}</span>
+                  </div>
+                  <span className="text-xs text-md-on-surface-variant">Open →</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {results.students.length > 0 && (
+            <div className="space-y-1">
+              <div className="px-3 text-xs font-medium text-md-on-surface-variant">
+                Students
+              </div>
+              {results.students.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => {
+                    onNavigate("students");
+                    onClose();
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl hover:bg-md-surface-container-low text-md-on-surface flex items-center justify-between transition"
+                >
+                  <div className="flex items-center gap-3">
+                    <GraduationCap className="w-4 h-4 text-md-primary" />
+                    <span>
+                      {s.firstName} {s.lastName}
+                    </span>
+                    <span className="font-mono text-xs text-md-on-surface-variant">
+                      {s.admissionNo}
+                    </span>
+                  </div>
+                  <StatusChip
+                    label={`${s.className} · ${s.sectionName}`}
+                    variant="primary"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+
+          {results.challans.length > 0 && (
+            <div className="space-y-1">
+              <div className="px-3 text-xs font-medium text-md-on-surface-variant">
+                Fee Challans
+              </div>
+              {results.challans.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    onNavigate("fees");
+                    onClose();
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl hover:bg-md-surface-container-low text-md-on-surface flex items-center justify-between transition"
+                >
+                  <div className="flex items-center gap-3">
+                    <Receipt className="w-4 h-4 text-md-primary" />
+                    <span className="font-mono font-medium">{c.challanNo}</span>
+                    <span className="text-xs text-md-on-surface-variant">
+                      {c.billingMonth}
+                    </span>
+                  </div>
+                  <span className="font-mono text-xs tabular-nums">
+                    {formatPkr(c.balanceMinor)} due
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

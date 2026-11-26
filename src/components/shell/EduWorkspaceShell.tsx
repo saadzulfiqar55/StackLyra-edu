@@ -1,0 +1,692 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Bell,
+  BookOpen,
+  CalendarCheck2,
+  CreditCard,
+  GraduationCap,
+  HelpCircle,
+  Info,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Plus,
+  Receipt,
+  RefreshCw,
+  Users,
+  X,
+} from "lucide-react";
+import {
+  Avatar,
+  Button,
+  ExtendedFab,
+  NavItem,
+  SearchBar,
+  Snackbar,
+} from "@/components/ui/m3";
+import { StackLyraLogo } from "@/components/ui/StackLyraLogo";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { hasTenantPermission } from "@/core/auth/permissions";
+import {
+  readDurableTenantSnapshotAsync,
+  readTenantOutboxAsync,
+  tenantStorageKeys,
+  writeDurableTenantSnapshot,
+  writeTenantOutbox,
+  type QueuedTenantMutation,
+} from "@/lib/crash-safe-store";
+import { EDU_BRAND_CONFIG, EDU_NAV_ITEMS } from "@/lib/nav";
+import { EDU_VERSION_TAG } from "@/lib/version";
+import type { WorkspaceBootstrapData, WorkspaceTab } from "@/lib/workspace-types";
+import TenantLoginForm from "@/components/auth/TenantLoginForm";
+import WorkspaceSplash from "./WorkspaceSplash";
+import { BillingBanner } from "./BillingBanner";
+import CommandPalette from "./CommandPalette";
+import DashboardView from "@/components/dashboard/DashboardView";
+import StudentsView from "@/components/sis/StudentsView";
+import FeesView from "@/components/fees/FeesView";
+import AttendanceView from "@/components/attendance/AttendanceView";
+import LedgerView from "@/components/ledger/LedgerView";
+import StaffUsersView from "@/components/users/StaffUsersView";
+import BillingView from "@/components/billing/BillingView";
+import AboutView from "@/components/about/AboutView";
+
+const TAB_ICON: Record<WorkspaceTab, React.ReactNode> = {
+  dashboard: <LayoutDashboard className="w-5 h-5" strokeWidth={1.8} />,
+  students: <GraduationCap className="w-5 h-5" strokeWidth={1.8} />,
+  fees: <Receipt className="w-5 h-5" strokeWidth={1.8} />,
+  attendance: <CalendarCheck2 className="w-5 h-5" strokeWidth={1.8} />,
+  ledger: <BookOpen className="w-5 h-5" strokeWidth={1.8} />,
+  users: <Users className="w-5 h-5" strokeWidth={1.8} />,
+  billing: <CreditCard className="w-5 h-5" strokeWidth={1.8} />,
+  about: <Info className="w-5 h-5" strokeWidth={1.8} />,
+};
+
+export default function EduWorkspaceShell({
+  initialTab = "dashboard",
+  hostTenantSlug,
+}: {
+  initialTab?: WorkspaceTab;
+  hostTenantSlug?: string;
+}) {
+  const [tab, setTab] = useState<WorkspaceTab>(initialTab);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [data, setData] = useState<WorkspaceBootstrapData | null>(null);
+  const [outbox, setOutbox] = useState<QueuedTenantMutation[]>([]);
+  const [isOnline, setIsOnline] = useState(true);
+  const [snackbar, setSnackbar] = useState("");
+  const [syncing, setSyncing] = useState(false);
+
+  const loadBootstrap = useCallback(async () => {
+    try {
+      const res = await fetch("/api/tenant/bootstrap", { cache: "no-store" });
+      if (res.status === 401) {
+        setNeedsLogin(true);
+        setData(null);
+        return;
+      }
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        setSnackbar(errJson.error || "Unable to load school workspace.");
+        return;
+      }
+      const json = (await res.json()) as WorkspaceBootstrapData;
+      setData(json);
+      setNeedsLogin(false);
+
+      const { cacheKey } = tenantStorageKeys(json.tenant.id);
+      writeDurableTenantSnapshot(json.tenant.id, cacheKey, json);
+      const pending = await readTenantOutboxAsync(json.tenant.id);
+      setOutbox(pending);
+    } catch {
+      if (data?.tenant.id) {
+        const { cacheKey } = tenantStorageKeys(data.tenant.id);
+        const cached =
+          await readDurableTenantSnapshotAsync<WorkspaceBootstrapData>(
+            data.tenant.id,
+            cacheKey
+          );
+        if (cached) {
+          setData(cached);
+          setSnackbar("Offline mode: showing last synced workspace snapshot.");
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [data?.tenant.id]);
+
+  useEffect(() => {
+    void loadBootstrap();
+  }, [loadBootstrap]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const flushOutbox = useCallback(async () => {
+    if (!data?.tenant.id || outbox.length === 0 || syncing) return;
+    setSyncing(true);
+    const remaining: QueuedTenantMutation[] = [];
+    for (const item of outbox) {
+      try {
+        const res = await fetch(item.url, {
+          method: item.method,
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": item.idempotencyKey,
+          },
+          body: JSON.stringify(item.payload),
+        });
+        if (!res.ok && res.status >= 500) {
+          remaining.push(item);
+        }
+      } catch {
+        remaining.push(item);
+      }
+    }
+    writeTenantOutbox(data.tenant.id, remaining);
+    setOutbox(remaining);
+    setSyncing(false);
+    if (remaining.length < outbox.length) {
+      await loadBootstrap();
+      setSnackbar("Offline queue synced with PostgreSQL.");
+    }
+  }, [data?.tenant.id, outbox, syncing, loadBootstrap]);
+
+  useEffect(() => {
+    setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
+    const onOnline = () => {
+      setIsOnline(true);
+      void flushOutbox();
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [flushOutbox]);
+
+  function enqueueOffline(item: {
+    url: string;
+    method: "POST";
+    payload: Record<string, unknown>;
+    idempotencyKey: string;
+    label: string;
+  }) {
+    if (!data?.tenant.id) return;
+    const entry: QueuedTenantMutation = {
+      id: item.idempotencyKey,
+      tenantId: data.tenant.id,
+      url: item.url,
+      method: item.method,
+      payload: item.payload,
+      idempotencyKey: item.idempotencyKey,
+      createdAt: new Date().toISOString(),
+      label: item.label,
+    };
+    const next = [...outbox, entry];
+    writeTenantOutbox(data.tenant.id, next);
+    setOutbox(next);
+  }
+
+  async function handleLogout() {
+    await fetch("/api/auth/tenant/login", { method: "DELETE" });
+    setNeedsLogin(true);
+    setData(null);
+  }
+
+  const permittedNavItems = useMemo(() => {
+    if (!data) return [];
+    return EDU_NAV_ITEMS.filter(
+      (n) => !n.permission || hasTenantPermission(data.actor.role, n.permission)
+    );
+  }, [data]);
+
+  const primaryNavItems = useMemo(
+    () => permittedNavItems.filter((i) => i.section === "PRIMARY"),
+    [permittedNavItems]
+  );
+  const systemNavItems = useMemo(
+    () => permittedNavItems.filter((i) => i.section === "SYSTEM"),
+    [permittedNavItems]
+  );
+
+  if (loading) {
+    return <WorkspaceSplash />;
+  }
+
+  if (needsLogin || !data) {
+    return (
+      <TenantLoginForm
+        boundSlug={hostTenantSlug}
+        onSuccess={() => {
+          setLoading(true);
+          void loadBootstrap();
+        }}
+      />
+    );
+  }
+
+  const initials = data.actor.fullName
+    .split(" ")
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+  const openChallansCount = data.fees.challans.filter(
+    (c) => c.status === "UNPAID" || c.status === "PARTIAL"
+  ).length;
+  const activeStudentsCount = data.students.filter(
+    (s) => s.status === "ACTIVE"
+  ).length;
+
+  function getNavBadgeCount(key: WorkspaceTab): number | undefined {
+    if (!data) return undefined;
+    switch (key) {
+      case "students":
+        return activeStudentsCount;
+      case "fees":
+        return openChallansCount;
+      case "attendance":
+        return data.sections.length;
+      case "ledger":
+        return data.ledger.entries.length;
+      case "users":
+        return data.users.length;
+      default:
+        return undefined;
+    }
+  }
+
+  return (
+    <div className="min-h-screen flex bg-md-surface text-md-on-surface">
+      {/* =================================================================== */}
+      {/* 1. MATERIAL 3 NAVIGATION DRAWER (≥1024px: 264px, 600-1023px: 80px)  */}
+      {/*    Matches AlbarkaMaterial3ERP.tsx 1:1                              */}
+      {/* =================================================================== */}
+      <aside className="hidden sm:flex flex-col justify-between shrink-0 sticky top-0 h-screen z-30 bg-md-surface-container-low border-r border-md-divider w-20 lg:w-[264px] p-3">
+        <div className="space-y-4 overflow-y-auto">
+          {/* Brand Row */}
+          <div className="flex items-center gap-3 px-2 py-2">
+            <StackLyraLogo size={40} className="shrink-0" />
+            <div className="hidden lg:block min-w-0">
+              <div className="font-medium text-base text-md-on-surface truncate leading-tight">
+                {EDU_BRAND_CONFIG.productName}
+              </div>
+              <div className="text-xs text-md-on-surface-variant truncate">
+                {data.tenant.name} · {EDU_VERSION_TAG}
+              </div>
+            </div>
+          </div>
+
+          {/* Extended FAB (+ Create Menu) */}
+          <div className="relative">
+            <div className="hidden lg:block">
+              <ExtendedFab
+                icon={<Plus className="w-5 h-5" strokeWidth={2} />}
+                label="Create"
+                onClick={() => setCreateMenuOpen((prev) => !prev)}
+              />
+            </div>
+            <div className="lg:hidden flex justify-center">
+              <ExtendedFab
+                collapsed
+                icon={<Plus className="w-5 h-5" strokeWidth={2} />}
+                label="Create"
+                onClick={() => setCreateMenuOpen((prev) => !prev)}
+              />
+            </div>
+
+            {createMenuOpen && (
+              <div className="absolute left-0 top-16 z-40 w-56 rounded-2xl bg-md-surface-container-lowest border border-md-outline-variant shadow-lg py-2 text-sm">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("students");
+                    setCreateMenuOpen(false);
+                  }}
+                  className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface font-medium"
+                >
+                  New student / bulk import
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("fees");
+                    setCreateMenuOpen(false);
+                  }}
+                  className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface"
+                >
+                  Collect fee (POS) / challans
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("attendance");
+                    setCreateMenuOpen(false);
+                  }}
+                  className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface"
+                >
+                  Mark daily attendance
+                </button>
+                {hasTenantPermission(data.actor.role, "users:manage") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab("users");
+                      setCreateMenuOpen(false);
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface"
+                  >
+                    New teacher / bulk faculty
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Primary Navigation Items */}
+          <nav aria-label="Main navigation" className="space-y-1">
+            {primaryNavItems.map((item) => (
+              <div key={item.key}>
+                <div className="hidden lg:block">
+                  <NavItem
+                    icon={TAB_ICON[item.key]}
+                    label={item.label}
+                    active={tab === item.key}
+                    badgeCount={getNavBadgeCount(item.key)}
+                    onClick={() => setTab(item.key)}
+                  />
+                </div>
+                <div className="lg:hidden">
+                  <NavItem
+                    collapsed
+                    icon={TAB_ICON[item.key]}
+                    label={item.label}
+                    active={tab === item.key}
+                    onClick={() => setTab(item.key)}
+                  />
+                </div>
+              </div>
+            ))}
+
+            <div className="my-2 border-t border-md-divider" />
+
+            {systemNavItems.map((item) => (
+              <div key={item.key}>
+                <div className="hidden lg:block">
+                  <NavItem
+                    icon={TAB_ICON[item.key]}
+                    label={item.label}
+                    active={tab === item.key}
+                    onClick={() => setTab(item.key)}
+                  />
+                </div>
+                <div className="lg:hidden">
+                  <NavItem
+                    collapsed
+                    icon={TAB_ICON[item.key]}
+                    label={item.label}
+                    active={tab === item.key}
+                    onClick={() => setTab(item.key)}
+                  />
+                </div>
+              </div>
+            ))}
+          </nav>
+        </div>
+
+        {/* Bottom Active User Chip */}
+        <div className="hidden lg:flex items-center justify-between px-3 py-2.5 rounded-2xl bg-md-surface-container-lowest border border-md-outline-variant">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Avatar initials={initials || "ED"} size="sm" />
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-md-on-surface truncate">
+                {data.actor.fullName}
+              </div>
+              <div className="text-[11px] text-md-on-surface-variant font-mono truncate">
+                {data.actor.role} · {data.tenant.slug}
+              </div>
+            </div>
+          </div>
+          <Button
+            variant="icon"
+            aria-label="Sign out"
+            onClick={handleLogout}
+            className="w-9! h-9!"
+          >
+            <LogOut className="w-4 h-4" strokeWidth={1.8} />
+          </Button>
+        </div>
+      </aside>
+
+      {/* Mobile Modal Drawer (<600px) */}
+      {mobileDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-md-on-surface/40 sm:hidden"
+          onClick={() => setMobileDrawerOpen(false)}
+        >
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            className="w-[264px] h-full bg-md-surface-container-low p-4 flex flex-col justify-between"
+          >
+            <div className="space-y-4 overflow-y-auto">
+              <div className="flex items-center justify-between px-2">
+                <div className="flex items-center gap-3">
+                  <StackLyraLogo size={40} className="shrink-0" />
+                  <span className="font-medium text-base">
+                    {EDU_BRAND_CONFIG.productName}
+                  </span>
+                </div>
+                <Button
+                  variant="icon"
+                  aria-label="Close drawer"
+                  onClick={() => setMobileDrawerOpen(false)}
+                >
+                  <X className="w-5 h-5" />
+                </Button>
+              </div>
+
+              <nav className="space-y-1">
+                {permittedNavItems.map((item) => (
+                  <NavItem
+                    key={item.key}
+                    icon={TAB_ICON[item.key]}
+                    label={item.label}
+                    active={tab === item.key}
+                    badgeCount={getNavBadgeCount(item.key)}
+                    onClick={() => {
+                      setTab(item.key);
+                      setMobileDrawerOpen(false);
+                    }}
+                  />
+                ))}
+              </nav>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* 2. MAIN CONTENT AREA + MATERIAL 3 TOP BAR                           */}
+      {/*    Matches AlbarkaMaterial3ERP.tsx 1:1                              */}
+      {/* =================================================================== */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-20 bg-md-surface/95 px-4 sm:px-8 py-3 flex items-center justify-between gap-4 border-b border-md-divider">
+          <div className="flex items-center gap-3 flex-1 max-w-2xl">
+            <Button
+              variant="icon"
+              aria-label="Open navigation menu"
+              onClick={() => setMobileDrawerOpen(true)}
+              className="sm:hidden"
+            >
+              <Menu className="w-5 h-5" strokeWidth={1.8} />
+            </Button>
+
+            <SearchBar
+              onOpenPalette={() => setPaletteOpen(true)}
+              placeholder="Search students, challans, classes, faculty…"
+            />
+          </div>
+
+          {/* Right Side 48px Touch-Target Action Icons & User Menu */}
+          <div className="flex items-center gap-1 sm:gap-2 relative">
+            {(!isOnline || outbox.length > 0) && (
+              <button
+                type="button"
+                onClick={() => void flushOutbox()}
+                title="Click to sync pending offline changes"
+                className={`px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1.5 transition ${
+                  !isOnline
+                    ? "bg-md-error-container text-md-on-error-container border-md-error/30"
+                    : "bg-md-warning-container text-md-on-warning-container border-md-outline-variant"
+                }`}
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`}
+                />
+                <span>
+                  {!isOnline
+                    ? `Offline${outbox.length > 0 ? ` (${outbox.length})` : ""}`
+                    : syncing
+                    ? "Syncing…"
+                    : `Sync ${outbox.length} queued`}
+                </span>
+              </button>
+            )}
+
+            <ThemeToggle />
+
+            <Button
+              variant="icon"
+              aria-label="About StackLyra Edu and shortcuts"
+              onClick={() => setTab("about")}
+            >
+              <HelpCircle className="w-5 h-5" strokeWidth={1.8} />
+            </Button>
+
+            <div className="relative">
+              <Button
+                variant="icon"
+                aria-label="Notifications"
+                onClick={() => setTab("dashboard")}
+              >
+                <Bell className="w-5 h-5" strokeWidth={1.8} />
+              </Button>
+              {openChallansCount > 0 && (
+                <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-md-error text-md-on-primary text-[10px] font-medium flex items-center justify-center pointer-events-none">
+                  {openChallansCount > 9 ? "9+" : openChallansCount}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              aria-label="User profile and workspace menu"
+              onClick={() => setAvatarMenuOpen((prev) => !prev)}
+              className="w-12 h-12 rounded-full flex items-center justify-center hover:bg-md-surface-container-high transition"
+            >
+              <Avatar initials={initials || "ED"} variant="tertiary" />
+            </button>
+
+            {avatarMenuOpen && (
+              <div className="absolute right-0 top-14 z-40 w-60 rounded-2xl bg-md-surface-container-lowest border border-md-outline-variant shadow-lg py-2 text-sm">
+                <div className="px-4 py-2.5 border-b border-md-divider">
+                  <div className="font-medium text-md-on-surface">
+                    {data.actor.fullName}
+                  </div>
+                  <div className="text-xs text-md-on-surface-variant truncate">
+                    {data.actor.email} · {data.actor.role}
+                  </div>
+                </div>
+                {hasTenantPermission(data.actor.role, "users:manage") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab("users");
+                      setAvatarMenuOpen(false);
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface"
+                  >
+                    Teachers &amp; role permissions
+                  </button>
+                )}
+                {hasTenantPermission(data.actor.role, "billing:manage") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab("billing");
+                      setAvatarMenuOpen(false);
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface"
+                  >
+                    Subscription &amp; IBFT billing
+                  </button>
+                )}
+                <div className="my-1 border-t border-md-divider" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAvatarMenuOpen(false);
+                    void handleLogout();
+                  }}
+                  className="w-full px-4 py-2.5 text-left hover:bg-md-error-container text-md-error font-medium"
+                >
+                  Sign out
+                </button>
+              </div>
+            )}
+          </div>
+        </header>
+
+        {/* Page Container (32px desktop / 16px mobile padding, max-w-[1600px]) */}
+        <main className="p-4 sm:p-8 flex-1 max-w-[1600px] w-full mx-auto">
+          <BillingBanner
+            status={data.tenant.status}
+            trialEndsAt={data.tenant.trialEndsAt}
+            isReadOnlyLocked={data.tenant.isReadOnlyLocked}
+            onOpenBilling={() => setTab("billing")}
+          />
+
+          {tab === "dashboard" && (
+            <DashboardView data={data} onNavigate={setTab} />
+          )}
+          {tab === "students" && (
+            <StudentsView
+              data={data}
+              onReload={loadBootstrap}
+              onNotify={setSnackbar}
+              onNavigate={setTab}
+            />
+          )}
+          {tab === "fees" && (
+            <FeesView
+              data={data}
+              onReload={loadBootstrap}
+              onNotify={setSnackbar}
+              onEnqueueOffline={enqueueOffline}
+            />
+          )}
+          {tab === "attendance" && (
+            <AttendanceView
+              data={data}
+              onReload={loadBootstrap}
+              onNotify={setSnackbar}
+              onEnqueueOffline={enqueueOffline}
+            />
+          )}
+          {tab === "ledger" && (
+            <LedgerView
+              data={data}
+              onReload={loadBootstrap}
+              onNotify={setSnackbar}
+              onNavigate={setTab}
+            />
+          )}
+          {tab === "users" && (
+            <StaffUsersView
+              data={data}
+              onReload={loadBootstrap}
+              onNotify={setSnackbar}
+            />
+          )}
+          {tab === "billing" && (
+            <BillingView
+              data={data}
+              onReload={loadBootstrap}
+              onNotify={setSnackbar}
+            />
+          )}
+          {tab === "about" && <AboutView />}
+        </main>
+      </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onNavigate={setTab}
+        data={data}
+      />
+      <Snackbar message={snackbar} onClose={() => setSnackbar("")} />
+    </div>
+  );
+}

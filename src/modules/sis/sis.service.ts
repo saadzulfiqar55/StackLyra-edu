@@ -1,0 +1,1102 @@
+import { and, asc, count, desc, eq, ne } from "drizzle-orm";
+import type { DbTransaction } from "@/db";
+import {
+  academicYears,
+  classes,
+  enrollments,
+  guardians,
+  sections,
+  studentGuardians,
+  students,
+  type GuardianRelationship,
+  type StudentStatus,
+} from "@/db/schema/sis";
+import { feeChallans, feePayments } from "@/db/schema/finance";
+import { campuses } from "@/db/schema/tenant";
+import type { AuthenticatedTenantActor } from "@/core/auth/session";
+import { appendTenantAuditLog } from "@/core/db/audit";
+import { DomainError } from "@/core/db/http-errors";
+import { nextDocumentNumber } from "@/core/db/sequences";
+import { assertStudentQuota } from "@/core/saas/entitlements";
+
+export interface CreateStudentInput {
+  campusId?: string;
+  classId: string;
+  sectionId: string;
+  firstName: string;
+  lastName: string;
+  dateOfBirth?: string;
+  gender?: "MALE" | "FEMALE" | "OTHER";
+  bFormNo?: string;
+  bloodGroup?: string;
+  admissionDate?: string;
+  rollNumber?: string;
+  guardian: {
+    fullName: string;
+    phone: string;
+    whatsappPhone?: string;
+    cnic?: string;
+    email?: string;
+    address?: string;
+    relationship?: GuardianRelationship;
+  };
+}
+
+export const SisService = {
+  async getPrimaryCampusId(tx: DbTransaction, tenantId: string): Promise<string> {
+    const [campus] = await tx
+      .select()
+      .from(campuses)
+      .where(and(eq(campuses.tenantId, tenantId), eq(campuses.isActive, true)))
+      .orderBy(desc(campuses.isPrimary))
+      .limit(1);
+    if (!campus) {
+      throw new DomainError("NO_CAMPUS", 400, "No active campus found.");
+    }
+    return campus.id;
+  },
+
+  async getCurrentAcademicYear(tx: DbTransaction, tenantId: string) {
+    const [ay] = await tx
+      .select()
+      .from(academicYears)
+      .where(
+        and(eq(academicYears.tenantId, tenantId), eq(academicYears.isCurrent, true))
+      )
+      .limit(1);
+    if (!ay) {
+      throw new DomainError(
+        "NO_ACADEMIC_YEAR",
+        400,
+        "No current academic year configured."
+      );
+    }
+    return ay;
+  },
+
+  async createClass(
+    tx: DbTransaction,
+    tenantId: string,
+    input: {
+      name: string;
+      displayOrder?: number;
+      monthlyTuitionMinor?: number;
+      defaultSections?: string[];
+      campusId?: string;
+    },
+    actor: AuthenticatedTenantActor
+  ) {
+    const campusId =
+      input.campusId || actor.campusId || (await this.getPrimaryCampusId(tx, tenantId));
+
+    const [created] = await tx
+      .insert(classes)
+      .values({
+        tenantId,
+        campusId,
+        name: input.name.trim(),
+        displayOrder: input.displayOrder ?? 1,
+        monthlyTuitionMinor: Math.max(0, Math.round(input.monthlyTuitionMinor ?? 0)),
+      })
+      .returning();
+
+    const sectionNames =
+      input.defaultSections && input.defaultSections.length > 0
+        ? input.defaultSections
+        : ["A"];
+
+    const createdSections = await tx
+      .insert(sections)
+      .values(
+        sectionNames.map((sec) => ({
+          tenantId,
+          campusId,
+          classId: created.id,
+          name: sec.trim(),
+          capacity: 40,
+        }))
+      )
+      .returning();
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "SIS",
+      action: "CREATE_CLASS",
+      entityType: "Class",
+      entityId: created.id,
+      summary: `Created class "${created.name}" with sections (${sectionNames.join(", ")}).`,
+    });
+
+    return { classRow: created, sections: createdSections };
+  },
+
+  async createSection(
+    tx: DbTransaction,
+    tenantId: string,
+    input: { classId: string; name: string; capacity?: number },
+    actor: AuthenticatedTenantActor
+  ) {
+    const [cls] = await tx
+      .select()
+      .from(classes)
+      .where(and(eq(classes.tenantId, tenantId), eq(classes.id, input.classId)))
+      .limit(1);
+
+    if (!cls) {
+      throw new DomainError("CLASS_NOT_FOUND", 404, "Class not found.");
+    }
+
+    const [section] = await tx
+      .insert(sections)
+      .values({
+        tenantId,
+        campusId: cls.campusId,
+        classId: cls.id,
+        name: input.name.trim(),
+        capacity: input.capacity ?? 40,
+      })
+      .returning();
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "SIS",
+      action: "CREATE_SECTION",
+      entityType: "Section",
+      entityId: section.id,
+      summary: `Added section "${section.name}" to class "${cls.name}".`,
+    });
+
+    return section;
+  },
+
+  async admitStudent(
+    tx: DbTransaction,
+    tenantId: string,
+    input: CreateStudentInput,
+    actor: AuthenticatedTenantActor
+  ) {
+    // Enforce SaaS active student quota -> throws PlanLimitError (HTTP 402)
+    await assertStudentQuota(tx, tenantId, 1);
+
+    const [section] = await tx
+      .select()
+      .from(sections)
+      .where(
+        and(
+          eq(sections.tenantId, tenantId),
+          eq(sections.id, input.sectionId),
+          eq(sections.classId, input.classId)
+        )
+      )
+      .limit(1);
+
+    if (!section) {
+      throw new DomainError(
+        "SECTION_NOT_FOUND",
+        404,
+        "Selected class/section was not found."
+      );
+    }
+
+    const ay = await this.getCurrentAcademicYear(tx, tenantId);
+    const campusId = input.campusId || section.campusId;
+    const admissionNo = await nextDocumentNumber(tx, tenantId, "ADM", "ADM");
+    const admissionDate =
+      input.admissionDate || new Date().toISOString().slice(0, 10);
+
+    const [student] = await tx
+      .insert(students)
+      .values({
+        tenantId,
+        campusId,
+        admissionNo,
+        firstName: input.firstName.trim(),
+        lastName: input.lastName.trim(),
+        dateOfBirth: input.dateOfBirth || null,
+        gender: input.gender || null,
+        bFormNo: input.bFormNo?.trim() || "",
+        bloodGroup: input.bloodGroup?.trim() || "",
+        admissionDate,
+        status: "ACTIVE",
+      })
+      .returning();
+
+    const [guardian] = await tx
+      .insert(guardians)
+      .values({
+        tenantId,
+        fullName: input.guardian.fullName.trim(),
+        phone: input.guardian.phone.trim(),
+        whatsappPhone:
+          input.guardian.whatsappPhone?.trim() || input.guardian.phone.trim(),
+        cnic: input.guardian.cnic?.trim() || "",
+        email: input.guardian.email?.trim().toLowerCase() || "",
+        address: input.guardian.address?.trim() || "",
+      })
+      .returning();
+
+    await tx.insert(studentGuardians).values({
+      tenantId,
+      studentId: student.id,
+      guardianId: guardian.id,
+      relationship: input.guardian.relationship ?? "FATHER",
+      isPrimary: true,
+      isFeePayer: true,
+    });
+
+    const existingSectionEnrollments = await tx
+      .select({ id: enrollments.id })
+      .from(enrollments)
+      .where(
+        and(
+          eq(enrollments.tenantId, tenantId),
+          eq(enrollments.academicYearId, ay.id),
+          eq(enrollments.sectionId, section.id)
+        )
+      );
+
+    const rollNumber =
+      input.rollNumber?.trim() ||
+      String(existingSectionEnrollments.length + 1).padStart(2, "0");
+
+    const [enrollment] = await tx
+      .insert(enrollments)
+      .values({
+        tenantId,
+        campusId,
+        studentId: student.id,
+        academicYearId: ay.id,
+        classId: input.classId,
+        sectionId: section.id,
+        rollNumber,
+        status: "ENROLLED",
+      })
+      .returning();
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "SIS",
+      action: "ADMIT_STUDENT",
+      entityType: "Student",
+      entityId: student.id,
+      summary: `Admitted ${student.firstName} ${student.lastName} (${admissionNo}, Roll #${rollNumber}).`,
+    });
+
+    return { student, guardian, enrollment };
+  },
+
+  async transferOrWithdrawStudent(
+    tx: DbTransaction,
+    tenantId: string,
+    studentId: string,
+    input: {
+      status: "TRANSFERRED" | "GRADUATED" | "WITHDRAWN";
+      leavingDate?: string;
+      leavingReason?: string;
+    },
+    actor: AuthenticatedTenantActor
+  ) {
+    const [existing] = await tx
+      .select()
+      .from(students)
+      .where(and(eq(students.tenantId, tenantId), eq(students.id, studentId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new DomainError("STUDENT_NOT_FOUND", 404, "Student not found.");
+    }
+
+    const leavingDate =
+      input.leavingDate || new Date().toISOString().slice(0, 10);
+
+    const [updated] = await tx
+      .update(students)
+      .set({
+        status: input.status,
+        leavingDate,
+        leavingReason: input.leavingReason?.trim() || "",
+        updatedAt: new Date(),
+      })
+      .where(and(eq(students.tenantId, tenantId), eq(students.id, studentId)))
+      .returning();
+
+    await tx
+      .update(enrollments)
+      .set({
+        status:
+          input.status === "TRANSFERRED" ? "TRANSFERRED_OUT" : "DROPPED",
+      })
+      .where(
+        and(eq(enrollments.tenantId, tenantId), eq(enrollments.studentId, studentId))
+      );
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "SIS",
+      action: "TRANSFER_STUDENT",
+      entityType: "Student",
+      entityId: studentId,
+      summary: `Updated student ${existing.admissionNo} status to ${input.status}.`,
+    });
+
+    return updated;
+  },
+
+  async listDirectory(tx: DbTransaction, tenantId: string) {
+    const classRows = await tx
+      .select()
+      .from(classes)
+      .where(eq(classes.tenantId, tenantId))
+      .orderBy(asc(classes.displayOrder), asc(classes.name));
+
+    const sectionRows = await tx
+      .select()
+      .from(sections)
+      .where(eq(sections.tenantId, tenantId))
+      .orderBy(asc(sections.name));
+
+    const studentRows = await tx
+      .select()
+      .from(students)
+      .where(eq(students.tenantId, tenantId))
+      .orderBy(desc(students.createdAt));
+
+    const enrollmentRows = await tx
+      .select()
+      .from(enrollments)
+      .where(eq(enrollments.tenantId, tenantId));
+
+    const sgRows = await tx
+      .select({
+        studentId: studentGuardians.studentId,
+        relationship: studentGuardians.relationship,
+        guardianId: guardians.id,
+        fullName: guardians.fullName,
+        phone: guardians.phone,
+        whatsappPhone: guardians.whatsappPhone,
+        cnic: guardians.cnic,
+        address: guardians.address,
+      })
+      .from(studentGuardians)
+      .innerJoin(guardians, eq(studentGuardians.guardianId, guardians.id))
+      .where(eq(studentGuardians.tenantId, tenantId));
+
+    const classMap = new Map(classRows.map((c) => [c.id, c]));
+    const sectionMap = new Map(sectionRows.map((s) => [s.id, s]));
+    const enrollmentByStudent = new Map(
+      enrollmentRows.map((e) => [e.studentId, e])
+    );
+    const guardianByStudent = new Map(sgRows.map((g) => [g.studentId, g]));
+
+    return {
+      classes: classRows,
+      sections: sectionRows,
+      students: studentRows.map((s) => {
+        const enr = enrollmentByStudent.get(s.id);
+        const cls = enr ? classMap.get(enr.classId) : undefined;
+        const sec = enr ? sectionMap.get(enr.sectionId) : undefined;
+        const g = guardianByStudent.get(s.id);
+        return {
+          ...s,
+          enrollmentId: enr?.id ?? null,
+          classId: cls?.id ?? null,
+          className: cls?.name ?? "Unassigned",
+          sectionId: sec?.id ?? null,
+          sectionName: sec?.name ?? "-",
+          rollNumber: enr?.rollNumber ?? "-",
+          guardianName: g?.fullName ?? "",
+          guardianPhone: g?.phone ?? "",
+          guardianAddress: g?.address ?? "",
+          guardianRelationship: g?.relationship ?? "FATHER",
+        };
+      }),
+    };
+  },
+
+  async updateClass(
+    tx: DbTransaction,
+    tenantId: string,
+    classId: string,
+    input: {
+      name?: string;
+      displayOrder?: number;
+      monthlyTuitionMinor?: number;
+    },
+    actor: AuthenticatedTenantActor
+  ) {
+    const [existing] = await tx
+      .select()
+      .from(classes)
+      .where(and(eq(classes.tenantId, tenantId), eq(classes.id, classId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new DomainError("CLASS_NOT_FOUND", 404, "Class not found.");
+    }
+
+    const [updated] = await tx
+      .update(classes)
+      .set({
+        name: input.name?.trim() || existing.name,
+        displayOrder: input.displayOrder ?? existing.displayOrder,
+        monthlyTuitionMinor:
+          input.monthlyTuitionMinor !== undefined
+            ? Math.max(0, Math.round(input.monthlyTuitionMinor))
+            : existing.monthlyTuitionMinor,
+      })
+      .where(and(eq(classes.tenantId, tenantId), eq(classes.id, classId)))
+      .returning();
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "SIS",
+      action: "UPDATE_CLASS",
+      entityType: "Class",
+      entityId: classId,
+      summary: `Updated class "${updated.name}".`,
+    });
+
+    return updated;
+  },
+
+  async deleteClass(
+    tx: DbTransaction,
+    tenantId: string,
+    classId: string,
+    actor: AuthenticatedTenantActor
+  ) {
+    const [existing] = await tx
+      .select()
+      .from(classes)
+      .where(and(eq(classes.tenantId, tenantId), eq(classes.id, classId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new DomainError("CLASS_NOT_FOUND", 404, "Class not found.");
+    }
+
+    const [enrCount] = await tx
+      .select({ total: count() })
+      .from(enrollments)
+      .where(and(eq(enrollments.tenantId, tenantId), eq(enrollments.classId, classId)));
+
+    if (Number(enrCount?.total ?? 0) > 0) {
+      throw new DomainError(
+        "CLASS_HAS_STUDENTS",
+        409,
+        `Cannot delete "${existing.name}" because ${enrCount.total} student(s) are enrolled in it. Transfer or reassign them first.`
+      );
+    }
+
+    await tx
+      .delete(classes)
+      .where(and(eq(classes.tenantId, tenantId), eq(classes.id, classId)));
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "SIS",
+      action: "DELETE_CLASS",
+      entityType: "Class",
+      entityId: classId,
+      summary: `Deleted class "${existing.name}".`,
+    });
+
+    return { ok: true };
+  },
+
+  async updateSection(
+    tx: DbTransaction,
+    tenantId: string,
+    sectionId: string,
+    input: { name?: string; capacity?: number },
+    actor: AuthenticatedTenantActor
+  ) {
+    const [existing] = await tx
+      .select()
+      .from(sections)
+      .where(and(eq(sections.tenantId, tenantId), eq(sections.id, sectionId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new DomainError("SECTION_NOT_FOUND", 404, "Section not found.");
+    }
+
+    const [updated] = await tx
+      .update(sections)
+      .set({
+        name: input.name?.trim() || existing.name,
+        capacity: input.capacity ?? existing.capacity,
+      })
+      .where(and(eq(sections.tenantId, tenantId), eq(sections.id, sectionId)))
+      .returning();
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "SIS",
+      action: "UPDATE_SECTION",
+      entityType: "Section",
+      entityId: sectionId,
+      summary: `Updated section "${updated.name}".`,
+    });
+
+    return updated;
+  },
+
+  async deleteSection(
+    tx: DbTransaction,
+    tenantId: string,
+    sectionId: string,
+    actor: AuthenticatedTenantActor
+  ) {
+    const [existing] = await tx
+      .select()
+      .from(sections)
+      .where(and(eq(sections.tenantId, tenantId), eq(sections.id, sectionId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new DomainError("SECTION_NOT_FOUND", 404, "Section not found.");
+    }
+
+    const [enrCount] = await tx
+      .select({ total: count() })
+      .from(enrollments)
+      .where(
+        and(eq(enrollments.tenantId, tenantId), eq(enrollments.sectionId, sectionId))
+      );
+
+    if (Number(enrCount?.total ?? 0) > 0) {
+      throw new DomainError(
+        "SECTION_HAS_STUDENTS",
+        409,
+        `Cannot delete section "${existing.name}" because students are enrolled in it.`
+      );
+    }
+
+    await tx
+      .delete(sections)
+      .where(and(eq(sections.tenantId, tenantId), eq(sections.id, sectionId)));
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "SIS",
+      action: "DELETE_SECTION",
+      entityType: "Section",
+      entityId: sectionId,
+      summary: `Deleted section "${existing.name}".`,
+    });
+
+    return { ok: true };
+  },
+
+  async bulkImportClasses(
+    tx: DbTransaction,
+    tenantId: string,
+    rows: Array<{
+      name: string;
+      sections: string[];
+      monthlyTuitionMinor: number;
+      displayOrder?: number;
+    }>,
+    actor: AuthenticatedTenantActor
+  ) {
+    const campusId = actor.campusId || (await this.getPrimaryCampusId(tx, tenantId));
+    const existingClasses = await tx
+      .select()
+      .from(classes)
+      .where(and(eq(classes.tenantId, tenantId), eq(classes.campusId, campusId)));
+
+    const classByName = new Map(
+      existingClasses.map((c) => [c.name.trim().toLowerCase(), c])
+    );
+
+    let createdClasses = 0;
+    let updatedClasses = 0;
+    let createdSections = 0;
+
+    for (let i = 0; i < rows.length; i++) {
+      const item = rows[i];
+      const cleanName = item.name.trim();
+      if (!cleanName) continue;
+      const key = cleanName.toLowerCase();
+      let cls = classByName.get(key);
+
+      if (!cls) {
+        [cls] = await tx
+          .insert(classes)
+          .values({
+            tenantId,
+            campusId,
+            name: cleanName,
+            displayOrder: item.displayOrder ?? existingClasses.length + i + 1,
+            monthlyTuitionMinor: Math.max(0, Math.round(item.monthlyTuitionMinor)),
+          })
+          .returning();
+        classByName.set(key, cls);
+        createdClasses += 1;
+      } else {
+        [cls] = await tx
+          .update(classes)
+          .set({
+            monthlyTuitionMinor: Math.max(0, Math.round(item.monthlyTuitionMinor)),
+            displayOrder: item.displayOrder ?? cls.displayOrder,
+          })
+          .where(eq(classes.id, cls.id))
+          .returning();
+        updatedClasses += 1;
+      }
+
+      const existingSecs = await tx
+        .select()
+        .from(sections)
+        .where(and(eq(sections.tenantId, tenantId), eq(sections.classId, cls.id)));
+      const secSet = new Set(existingSecs.map((s) => s.name.trim().toLowerCase()));
+      const targets = item.sections.length > 0 ? item.sections : ["A"];
+
+      for (const secName of targets) {
+        const cleanSec = secName.trim();
+        if (!cleanSec || secSet.has(cleanSec.toLowerCase())) continue;
+        await tx.insert(sections).values({
+          tenantId,
+          campusId,
+          classId: cls.id,
+          name: cleanSec,
+          capacity: 40,
+        });
+        secSet.add(cleanSec.toLowerCase());
+        createdSections += 1;
+      }
+    }
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "SIS",
+      action: "BULK_IMPORT_CLASSES",
+      entityType: "Class",
+      summary: `Bulk imported classes: ${createdClasses} created, ${updatedClasses} updated, ${createdSections} sections added.`,
+    });
+
+    return { createdClasses, updatedClasses, createdSections };
+  },
+
+  async updateStudent(
+    tx: DbTransaction,
+    tenantId: string,
+    studentId: string,
+    input: {
+      firstName?: string;
+      lastName?: string;
+      gender?: "MALE" | "FEMALE" | "OTHER" | null;
+      bFormNo?: string;
+      bloodGroup?: string;
+      status?: StudentStatus;
+      classId?: string;
+      sectionId?: string;
+      rollNumber?: string;
+      guardian?: {
+        fullName?: string;
+        phone?: string;
+        address?: string;
+      };
+    },
+    actor: AuthenticatedTenantActor
+  ) {
+    const [existing] = await tx
+      .select()
+      .from(students)
+      .where(and(eq(students.tenantId, tenantId), eq(students.id, studentId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new DomainError("STUDENT_NOT_FOUND", 404, "Student not found.");
+    }
+
+    const [updated] = await tx
+      .update(students)
+      .set({
+        firstName: input.firstName?.trim() || existing.firstName,
+        lastName: input.lastName?.trim() || existing.lastName,
+        gender: input.gender !== undefined ? input.gender : existing.gender,
+        bFormNo: input.bFormNo !== undefined ? input.bFormNo.trim() : existing.bFormNo,
+        bloodGroup:
+          input.bloodGroup !== undefined ? input.bloodGroup.trim() : existing.bloodGroup,
+        status: input.status ?? existing.status,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(students.tenantId, tenantId), eq(students.id, studentId)))
+      .returning();
+
+    if (input.guardian) {
+      const [link] = await tx
+        .select()
+        .from(studentGuardians)
+        .where(
+          and(
+            eq(studentGuardians.tenantId, tenantId),
+            eq(studentGuardians.studentId, studentId)
+          )
+        )
+        .limit(1);
+      if (link) {
+        const [g] = await tx
+          .select()
+          .from(guardians)
+          .where(eq(guardians.id, link.guardianId))
+          .limit(1);
+        if (g) {
+          await tx
+            .update(guardians)
+            .set({
+              fullName: input.guardian.fullName?.trim() || g.fullName,
+              phone: input.guardian.phone?.trim() || g.phone,
+              whatsappPhone: input.guardian.phone?.trim() || g.whatsappPhone,
+              address:
+                input.guardian.address !== undefined
+                  ? input.guardian.address.trim()
+                  : g.address,
+            })
+            .where(eq(guardians.id, g.id));
+        }
+      }
+    }
+
+    if (input.classId || input.sectionId || input.rollNumber) {
+      const ay = await this.getCurrentAcademicYear(tx, tenantId);
+      const [enr] = await tx
+        .select()
+        .from(enrollments)
+        .where(
+          and(
+            eq(enrollments.tenantId, tenantId),
+            eq(enrollments.studentId, studentId),
+            eq(enrollments.academicYearId, ay.id)
+          )
+        )
+        .limit(1);
+      if (enr) {
+        await tx
+          .update(enrollments)
+          .set({
+            classId: input.classId || enr.classId,
+            sectionId: input.sectionId || enr.sectionId,
+            rollNumber: input.rollNumber?.trim() || enr.rollNumber,
+          })
+          .where(eq(enrollments.id, enr.id));
+      }
+    }
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "SIS",
+      action: "UPDATE_STUDENT",
+      entityType: "Student",
+      entityId: studentId,
+      summary: `Updated student profile ${updated.admissionNo} (${updated.firstName} ${updated.lastName}).`,
+    });
+
+    return updated;
+  },
+
+  async deleteStudent(
+    tx: DbTransaction,
+    tenantId: string,
+    studentId: string,
+    actor: AuthenticatedTenantActor
+  ) {
+    const [existing] = await tx
+      .select()
+      .from(students)
+      .where(and(eq(students.tenantId, tenantId), eq(students.id, studentId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new DomainError("STUDENT_NOT_FOUND", 404, "Student not found.");
+    }
+
+    const [paymentCount] = await tx
+      .select({ total: count() })
+      .from(feePayments)
+      .where(
+        and(eq(feePayments.tenantId, tenantId), eq(feePayments.studentId, studentId))
+      );
+
+    const [activeChallanCount] = await tx
+      .select({ total: count() })
+      .from(feeChallans)
+      .where(
+        and(
+          eq(feeChallans.tenantId, tenantId),
+          eq(feeChallans.studentId, studentId),
+          ne(feeChallans.status, "VOID")
+        )
+      );
+
+    if (
+      Number(paymentCount?.total ?? 0) > 0 ||
+      Number(activeChallanCount?.total ?? 0) > 0
+    ) {
+      throw new DomainError(
+        "STUDENT_HAS_FINANCIAL_RECORDS",
+        409,
+        `Cannot permanently delete ${existing.admissionNo} because fee challans or payment receipts exist. Void unpaid challans or use Transfer / Withdraw instead.`
+      );
+    }
+
+    await tx
+      .delete(feeChallans)
+      .where(
+        and(
+          eq(feeChallans.tenantId, tenantId),
+          eq(feeChallans.studentId, studentId),
+          eq(feeChallans.status, "VOID")
+        )
+      );
+
+    await tx
+      .delete(students)
+      .where(and(eq(students.tenantId, tenantId), eq(students.id, studentId)));
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "SIS",
+      action: "DELETE_STUDENT",
+      entityType: "Student",
+      entityId: studentId,
+      summary: `Deleted student ${existing.admissionNo} (${existing.firstName} ${existing.lastName}).`,
+    });
+
+    return { ok: true };
+  },
+
+  async bulkImportStudents(
+    tx: DbTransaction,
+    tenantId: string,
+    rows: Array<{
+      firstName: string;
+      lastName: string;
+      className: string;
+      sectionName: string;
+      rollNumber?: string;
+      gender?: "MALE" | "FEMALE" | "OTHER";
+      bFormNo?: string;
+      guardianName: string;
+      guardianPhone: string;
+      guardianAddress?: string;
+    }>,
+    autoCreateMissingClasses: boolean,
+    actor: AuthenticatedTenantActor
+  ) {
+    if (rows.length === 0) {
+      return { imported: 0, skipped: 0, errors: [] as string[] };
+    }
+
+    // Enforce plan quota upfront -> throws 402 PLAN_LIMIT_REACHED if batch exceeds limit
+    await assertStudentQuota(tx, tenantId, rows.length);
+
+    const campusId = actor.campusId || (await this.getPrimaryCampusId(tx, tenantId));
+    const ay = await this.getCurrentAcademicYear(tx, tenantId);
+
+    const existingClasses = await tx
+      .select()
+      .from(classes)
+      .where(eq(classes.tenantId, tenantId));
+    const existingSections = await tx
+      .select()
+      .from(sections)
+      .where(eq(sections.tenantId, tenantId));
+    const existingEnrollments = await tx
+      .select()
+      .from(enrollments)
+      .where(
+        and(eq(enrollments.tenantId, tenantId), eq(enrollments.academicYearId, ay.id))
+      );
+
+    const classByName = new Map(
+      existingClasses.map((c) => [c.name.trim().toLowerCase(), c])
+    );
+    const sectionByKey = new Map(
+      existingSections.map((s) => [
+        `${s.classId}:${s.name.trim().toLowerCase()}`,
+        s,
+      ])
+    );
+    const rollCountBySection = new Map<string, number>();
+    const usedRollsBySection = new Map<string, Set<string>>();
+
+    for (const e of existingEnrollments) {
+      rollCountBySection.set(
+        e.sectionId,
+        (rollCountBySection.get(e.sectionId) || 0) + 1
+      );
+      const set = usedRollsBySection.get(e.sectionId) || new Set<string>();
+      set.add(e.rollNumber);
+      usedRollsBySection.set(e.sectionId, set);
+    }
+
+    let imported = 0;
+    let skipped = 0;
+    const errors: string[] = [];
+    const today = new Date().toISOString().slice(0, 10);
+
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const clsKey = r.className.trim().toLowerCase();
+      let cls = classByName.get(clsKey);
+
+      if (!cls) {
+        if (!autoCreateMissingClasses) {
+          skipped += 1;
+          errors.push(
+            `Row ${i + 1} (${r.firstName} ${r.lastName}): Class "${r.className}" not found.`
+          );
+          continue;
+        }
+        [cls] = await tx
+          .insert(classes)
+          .values({
+            tenantId,
+            campusId,
+            name: r.className.trim(),
+            displayOrder: classByName.size + 1,
+            monthlyTuitionMinor: 0,
+          })
+          .returning();
+        classByName.set(clsKey, cls);
+      }
+
+      const secClean = (r.sectionName || "A").trim();
+      const secKey = `${cls.id}:${secClean.toLowerCase()}`;
+      let sec = sectionByKey.get(secKey);
+
+      if (!sec) {
+        if (!autoCreateMissingClasses) {
+          skipped += 1;
+          errors.push(
+            `Row ${i + 1} (${r.firstName} ${r.lastName}): Section "${secClean}" not found in "${cls.name}".`
+          );
+          continue;
+        }
+        [sec] = await tx
+          .insert(sections)
+          .values({
+            tenantId,
+            campusId: cls.campusId,
+            classId: cls.id,
+            name: secClean,
+            capacity: 40,
+          })
+          .returning();
+        sectionByKey.set(secKey, sec);
+      }
+
+      const usedRolls = usedRollsBySection.get(sec.id) || new Set<string>();
+      let nextSeq = (rollCountBySection.get(sec.id) || 0) + 1;
+      let rollNumber = r.rollNumber?.trim() || "";
+      if (!rollNumber || usedRolls.has(rollNumber)) {
+        while (usedRolls.has(String(nextSeq).padStart(2, "0"))) {
+          nextSeq += 1;
+        }
+        rollNumber = String(nextSeq).padStart(2, "0");
+      }
+      usedRolls.add(rollNumber);
+      usedRollsBySection.set(sec.id, usedRolls);
+      rollCountBySection.set(sec.id, nextSeq);
+
+      const admissionNo = await nextDocumentNumber(tx, tenantId, "ADM", "ADM");
+
+      const [student] = await tx
+        .insert(students)
+        .values({
+          tenantId,
+          campusId: sec.campusId,
+          admissionNo,
+          firstName: r.firstName.trim(),
+          lastName: r.lastName.trim(),
+          gender: r.gender || null,
+          bFormNo: r.bFormNo?.trim() || "",
+          admissionDate: today,
+          status: "ACTIVE",
+        })
+        .returning();
+
+      const [guardian] = await tx
+        .insert(guardians)
+        .values({
+          tenantId,
+          fullName: r.guardianName.trim(),
+          phone: r.guardianPhone.trim(),
+          whatsappPhone: r.guardianPhone.trim(),
+          address: r.guardianAddress?.trim() || "",
+        })
+        .returning();
+
+      await tx.insert(studentGuardians).values({
+        tenantId,
+        studentId: student.id,
+        guardianId: guardian.id,
+        relationship: "FATHER",
+        isPrimary: true,
+        isFeePayer: true,
+      });
+
+      await tx.insert(enrollments).values({
+        tenantId,
+        campusId: sec.campusId,
+        studentId: student.id,
+        academicYearId: ay.id,
+        classId: cls.id,
+        sectionId: sec.id,
+        rollNumber,
+        status: "ENROLLED",
+      });
+
+      imported += 1;
+    }
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "SIS",
+      action: "BULK_IMPORT_STUDENTS",
+      entityType: "Student",
+      summary: `Bulk imported ${imported} students (${skipped} skipped).`,
+    });
+
+    return { imported, skipped, errors };
+  },
+};

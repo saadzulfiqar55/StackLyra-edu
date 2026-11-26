@@ -1,0 +1,102 @@
+import { eq } from "drizzle-orm";
+import { cookies, headers } from "next/headers";
+import { getDb } from "@/db";
+import { tenants } from "@/db/schema/platform";
+
+export const DEV_TENANT_COOKIE = "stacklyra_dev_tenant_slug";
+
+export interface HostContext {
+  kind: "platform" | "tenant" | "marketing";
+  slug: string | null;
+  customDomain: string | null;
+  host: string;
+}
+
+function getRootDomain(): string {
+  return (
+    process.env.NEXT_PUBLIC_ROOT_DOMAIN?.trim().toLowerCase() ||
+    "edu.stacklyra.com"
+  );
+}
+
+export function parseHostHeader(rawHost: string | null): HostContext {
+  const host = (rawHost || "").split(":")[0].trim().toLowerCase();
+  const rootDomain = getRootDomain();
+
+  if (!host || host === "localhost" || host === "127.0.0.1" || host === rootDomain || host === `www.${rootDomain}`) {
+    return { kind: "marketing", slug: null, customDomain: null, host };
+  }
+
+  if (host === `admin.${rootDomain}` || host === "admin.localhost") {
+    return { kind: "platform", slug: null, customDomain: null, host };
+  }
+
+  if (host.endsWith(`.${rootDomain}`)) {
+    const sub = host.slice(0, -(`.${rootDomain}`.length));
+    if (sub && !sub.includes(".")) {
+      return { kind: "tenant", slug: sub, customDomain: null, host };
+    }
+  }
+
+  if (host.endsWith(".localhost")) {
+    const sub = host.slice(0, -".localhost".length);
+    if (sub && !sub.includes(".")) {
+      return { kind: "tenant", slug: sub, customDomain: null, host };
+    }
+  }
+
+  // Custom Enterprise Domain
+  return { kind: "tenant", slug: null, customDomain: host, host };
+}
+
+/**
+ * Resolves the active tenant for the current HTTP request from:
+ * 1) Subdomain / Custom Domain Host header (production & *.localhost)
+ * 2) In non-production only: `x-tenant-slug` header or `stacklyra_dev_tenant_slug` cookie
+ */
+export async function resolveRequestTenant(): Promise<
+  typeof tenants.$inferSelect | null
+> {
+  const hdrs = await headers();
+  const rawHost = hdrs.get("x-forwarded-host") || hdrs.get("host");
+  const parsed = parseHostHeader(rawHost);
+
+  let slug = parsed.slug;
+  const customDomain = parsed.customDomain;
+
+  if (!slug && !customDomain && process.env.NODE_ENV !== "production") {
+    const headerSlug = hdrs.get("x-tenant-slug")?.trim().toLowerCase();
+    if (headerSlug) {
+      slug = headerSlug;
+    } else {
+      const cookieStore = await cookies();
+      const cookieSlug = cookieStore.get(DEV_TENANT_COOKIE)?.value?.trim().toLowerCase();
+      if (cookieSlug) slug = cookieSlug;
+    }
+  }
+
+  if (!slug && !customDomain) return null;
+
+  const db = getDb();
+  if (slug) {
+    const [tenant] = await db
+      .select()
+      .from(tenants)
+      .where(eq(tenants.slug, slug))
+      .limit(1);
+    return tenant ?? null;
+  }
+
+  if (customDomain) {
+    const [tenant] = await db
+      .select()
+      .from(tenants)
+      .where(eq(tenants.customDomain, customDomain))
+      .limit(1);
+    if (tenant && tenant.customDomainVerifiedAt) {
+      return tenant;
+    }
+  }
+
+  return null;
+}

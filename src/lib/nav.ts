@@ -1,0 +1,51 @@
+import type { NavEntry } from "./workspace-types";
+
+export const EDU_BRAND_CONFIG = {
+  productName: "StackLyra Edu",
+  workspaceSubtitle: "School & Campus Workspace",
+};
+
+export interface EduNavItemConfig extends NavEntry {
+  section: "PRIMARY" | "SYSTEM";
+}
+
+export const EDU_NAV_ITEMS: EduNavItemConfig[] = [
+  { key: "dashboard", label: "Dashboard", section: "PRIMARY" },
+  {
+    key: "students",
+    label: "Students & SIS",
+    permission: "sis:students:view",
+    section: "PRIMARY",
+  },
+  {
+    key: "fees",
+    label: "Fee Counter & Challans",
+    permission: "fees:challan:view",
+    section: "PRIMARY",
+  },
+  {
+    key: "attendance",
+    label: "Attendance",
+    permission: "attendance:view",
+    section: "PRIMARY",
+  },
+  {
+    key: "ledger",
+    label: "Accounting & Ledger",
+    permission: "accounting:ledger:view",
+    section: "PRIMARY",
+  },
+  {
+    key: "users",
+    label: "Teachers & Faculty",
+    permission: "users:manage",
+    section: "PRIMARY",
+  },
+  {
+    key: "billing",
+    label: "Plan & Billing",
+    permission: "billing:manage",
+    section: "SYSTEM",
+  },
+  { key: "about", label: "About", section: "SYSTEM" },
+];

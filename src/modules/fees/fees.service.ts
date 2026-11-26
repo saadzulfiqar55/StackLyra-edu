@@ -1,0 +1,945 @@
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import type { DbTransaction } from "@/db";
+import {
+  classFeeStructures,
+  feeChallanLines,
+  feeChallans,
+  feeHeads,
+  feePayments,
+  studentFeeDiscounts,
+  type DiscountType,
+  type FeeFrequency,
+  type FeePaymentMode,
+} from "@/db/schema/finance";
+import { classes, enrollments, students } from "@/db/schema/sis";
+import type { AuthenticatedTenantActor } from "@/core/auth/session";
+import { appendTenantAuditLog } from "@/core/db/audit";
+import { DomainError } from "@/core/db/http-errors";
+import {
+  lookupIdempotencyResponse,
+  storeIdempotencyResponse,
+} from "@/core/db/idempotency";
+import { nextDocumentNumber } from "@/core/db/sequences";
+import { addMinor, multiplyMinorByRate, subtractMinor } from "@/core/money";
+import { AccountingService } from "@/modules/accounting/accounting.service";
+import { SisService } from "@/modules/sis/sis.service";
+
+export const FeesService = {
+  async upsertClassFeeStructure(
+    tx: DbTransaction,
+    tenantId: string,
+    input: {
+      classId: string;
+      feeHeadId: string;
+      amountMinor: number;
+      frequency: FeeFrequency;
+    },
+    actor: AuthenticatedTenantActor
+  ) {
+    const ay = await SisService.getCurrentAcademicYear(tx, tenantId);
+    const [cls] = await tx
+      .select()
+      .from(classes)
+      .where(and(eq(classes.tenantId, tenantId), eq(classes.id, input.classId)))
+      .limit(1);
+    if (!cls) {
+      throw new DomainError("CLASS_NOT_FOUND", 404, "Class not found.");
+    }
+
+    const amountMinor = Math.max(0, Math.round(input.amountMinor));
+
+    const [existing] = await tx
+      .select()
+      .from(classFeeStructures)
+      .where(
+        and(
+          eq(classFeeStructures.tenantId, tenantId),
+          eq(classFeeStructures.academicYearId, ay.id),
+          eq(classFeeStructures.classId, cls.id),
+          eq(classFeeStructures.feeHeadId, input.feeHeadId),
+          eq(classFeeStructures.frequency, input.frequency)
+        )
+      )
+      .limit(1);
+
+    let row;
+    if (existing) {
+      [row] = await tx
+        .update(classFeeStructures)
+        .set({ amountMinor })
+        .where(eq(classFeeStructures.id, existing.id))
+        .returning();
+    } else {
+      [row] = await tx
+        .insert(classFeeStructures)
+        .values({
+          tenantId,
+          campusId: cls.campusId,
+          academicYearId: ay.id,
+          classId: cls.id,
+          feeHeadId: input.feeHeadId,
+          amountMinor,
+          frequency: input.frequency,
+        })
+        .returning();
+    }
+
+    // Keep class.monthlyTuitionMinor synced when TUITION monthly is set
+    const [head] = await tx
+      .select()
+      .from(feeHeads)
+      .where(
+        and(eq(feeHeads.tenantId, tenantId), eq(feeHeads.id, input.feeHeadId))
+      )
+      .limit(1);
+    if (head?.code === "TUITION" && input.frequency === "MONTHLY") {
+      await tx
+        .update(classes)
+        .set({ monthlyTuitionMinor: amountMinor })
+        .where(and(eq(classes.tenantId, tenantId), eq(classes.id, cls.id)));
+    }
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "FEES",
+      action: "UPSERT_FEE_STRUCTURE",
+      entityType: "ClassFeeStructure",
+      entityId: row.id,
+      summary: `Set ${head?.name || "Fee"} (${input.frequency}) for ${cls.name} to ${amountMinor} paisa.`,
+    });
+
+    return row;
+  },
+
+  async assignStudentDiscount(
+    tx: DbTransaction,
+    tenantId: string,
+    input: {
+      studentId: string;
+      feeHeadId?: string | null;
+      discountType: DiscountType;
+      value: number;
+      reason: string;
+    },
+    actor: AuthenticatedTenantActor
+  ) {
+    if (input.discountType === "PERCENT" && (input.value < 0 || input.value > 100)) {
+      throw new DomainError(
+        "INVALID_DISCOUNT",
+        400,
+        "Percentage scholarship/discount must be between 0 and 100."
+      );
+    }
+    if (input.value < 0) {
+      throw new DomainError("INVALID_DISCOUNT", 400, "Discount cannot be negative.");
+    }
+
+    const [created] = await tx
+      .insert(studentFeeDiscounts)
+      .values({
+        tenantId,
+        studentId: input.studentId,
+        feeHeadId: input.feeHeadId ?? null,
+        discountType: input.discountType,
+        value: Math.round(input.value),
+        reason: input.reason.trim(),
+        approvedByUserId: actor.id,
+        isActive: true,
+      })
+      .returning();
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "FEES",
+      action: "ASSIGN_DISCOUNT",
+      entityType: "StudentFeeDiscount",
+      entityId: created.id,
+      summary: `Assigned ${input.discountType} (${input.value}) scholarship/discount to student ${input.studentId}.`,
+    });
+
+    return created;
+  },
+
+  /**
+   * Server-Side Recomputed Challan Generation (Monthly / Annual / Class-Batch)
+   * Automatically posts balanced Double-Entry Journal:
+   *   DR 1200 Student Fee Receivable (netPayableMinor)
+   *   DR 4090 Fee Discounts & Scholarships (discountMinor, if > 0)
+   *   CR 40xx Revenue Accounts (grossAmountMinor grouped by revenue account)
+   */
+  async generateChallans(
+    tx: DbTransaction,
+    tenantId: string,
+    input: {
+      billingMonth: string; // YYYY-MM
+      dueDate: string; // YYYY-MM-DD
+      classId?: string;
+      studentId?: string;
+      includeAnnual?: boolean;
+    },
+    actor: AuthenticatedTenantActor
+  ) {
+    const issueDate = new Date().toISOString().slice(0, 10);
+    await AccountingService.assertFiscalPeriodOpen(tx, tenantId, issueDate);
+
+    const ay = await SisService.getCurrentAcademicYear(tx, tenantId);
+    const accountMap = await AccountingService.getAccountMap(tx, tenantId);
+    const receivableAcc = accountMap.get("1200");
+    const discountAcc = accountMap.get("4090");
+    const fallbackRevAcc = accountMap.get("4010");
+
+    if (!receivableAcc || !discountAcc || !fallbackRevAcc) {
+      throw new DomainError(
+        "MISSING_COA",
+        500,
+        "Core Chart of Accounts (1200, 4010, 4090) missing for tenant."
+      );
+    }
+
+    const activeEnrollments = await tx
+      .select({
+        enrollmentId: enrollments.id,
+        studentId: students.id,
+        campusId: enrollments.campusId,
+        classId: enrollments.classId,
+        admissionNo: students.admissionNo,
+        firstName: students.firstName,
+        lastName: students.lastName,
+        classMonthlyTuitionMinor: classes.monthlyTuitionMinor,
+        className: classes.name,
+      })
+      .from(enrollments)
+      .innerJoin(students, eq(enrollments.studentId, students.id))
+      .innerJoin(classes, eq(enrollments.classId, classes.id))
+      .where(
+        and(
+          eq(enrollments.tenantId, tenantId),
+          eq(enrollments.academicYearId, ay.id),
+          eq(students.status, "ACTIVE"),
+          input.classId ? eq(enrollments.classId, input.classId) : undefined,
+          input.studentId ? eq(students.id, input.studentId) : undefined
+        )
+      );
+
+    if (activeEnrollments.length === 0) {
+      return { generated: [], skippedExisting: 0 };
+    }
+
+    const heads = await tx
+      .select()
+      .from(feeHeads)
+      .where(and(eq(feeHeads.tenantId, tenantId), eq(feeHeads.isActive, true)));
+    const headMap = new Map(heads.map((h) => [h.id, h]));
+    const tuitionHead = heads.find((h) => h.code === "TUITION") || heads[0];
+
+    const structures = await tx
+      .select()
+      .from(classFeeStructures)
+      .where(
+        and(
+          eq(classFeeStructures.tenantId, tenantId),
+          eq(classFeeStructures.academicYearId, ay.id)
+        )
+      );
+
+    const existingChallans = await tx
+      .select({ studentId: feeChallans.studentId })
+      .from(feeChallans)
+      .where(
+        and(
+          eq(feeChallans.tenantId, tenantId),
+          eq(feeChallans.billingMonth, input.billingMonth),
+          ne(feeChallans.status, "VOID")
+        )
+      );
+    const alreadyBilledStudents = new Set(
+      existingChallans.map((c) => c.studentId)
+    );
+
+    const allDiscounts = await tx
+      .select()
+      .from(studentFeeDiscounts)
+      .where(
+        and(
+          eq(studentFeeDiscounts.tenantId, tenantId),
+          eq(studentFeeDiscounts.isActive, true)
+        )
+      );
+
+    const generated: Array<typeof feeChallans.$inferSelect> = [];
+    let skippedExisting = 0;
+
+    for (const enr of activeEnrollments) {
+      if (alreadyBilledStudents.has(enr.studentId)) {
+        skippedExisting += 1;
+        continue;
+      }
+
+      const classLines = structures.filter(
+        (s) =>
+          s.classId === enr.classId &&
+          (s.frequency === "MONTHLY" ||
+            (input.includeAnnual && s.frequency === "ANNUAL"))
+      );
+
+      // Fallback to class.monthlyTuitionMinor if no explicit fee structure row exists yet
+      const candidateLines =
+        classLines.length > 0
+          ? classLines.map((s) => ({
+              feeHeadId: s.feeHeadId,
+              description: `${headMap.get(s.feeHeadId)?.name || "Fee"} (${input.billingMonth})`,
+              grossMinor: s.amountMinor,
+              revenueAccountId:
+                headMap.get(s.feeHeadId)?.revenueAccountId || fallbackRevAcc.id,
+            }))
+          : enr.classMonthlyTuitionMinor > 0 && tuitionHead
+          ? [
+              {
+                feeHeadId: tuitionHead.id,
+                description: `${tuitionHead.name} (${input.billingMonth})`,
+                grossMinor: enr.classMonthlyTuitionMinor,
+                revenueAccountId: tuitionHead.revenueAccountId,
+              },
+            ]
+          : [];
+
+      if (candidateLines.length === 0) continue;
+
+      const stuDiscounts = allDiscounts.filter(
+        (d) => d.studentId === enr.studentId
+      );
+
+      let totalGross = 0;
+      let totalDiscount = 0;
+      const computedLines: Array<{
+        feeHeadId: string;
+        description: string;
+        grossMinor: number;
+        discountMinor: number;
+        netMinor: number;
+        revenueAccountId: string;
+      }> = [];
+
+      for (const line of candidateLines) {
+        let lineDiscount = 0;
+        for (const d of stuDiscounts) {
+          if (d.feeHeadId && d.feeHeadId !== line.feeHeadId) continue;
+          if (d.discountType === "PERCENT") {
+            lineDiscount += multiplyMinorByRate(line.grossMinor, d.value);
+          } else {
+            lineDiscount += d.value;
+          }
+        }
+        lineDiscount = Math.min(line.grossMinor, Math.max(0, lineDiscount));
+        const netMinor = subtractMinor(line.grossMinor, lineDiscount);
+        totalGross = addMinor(totalGross, line.grossMinor);
+        totalDiscount = addMinor(totalDiscount, lineDiscount);
+
+        computedLines.push({
+          ...line,
+          discountMinor: lineDiscount,
+          netMinor,
+        });
+      }
+
+      if (totalGross <= 0) continue;
+      const netPayableMinor = subtractMinor(totalGross, totalDiscount);
+      const challanNo = await nextDocumentNumber(
+        tx,
+        tenantId,
+        "CHL",
+        "CHL",
+        Number(input.billingMonth.slice(0, 4)) || new Date().getFullYear()
+      );
+
+      // Build balanced Double-Entry Journal lines
+      const creditByAccount = new Map<string, number>();
+      for (const l of computedLines) {
+        if (l.grossMinor > 0) {
+          creditByAccount.set(
+            l.revenueAccountId,
+            (creditByAccount.get(l.revenueAccountId) || 0) + l.grossMinor
+          );
+        }
+      }
+
+      const jLines = [
+        ...(netPayableMinor > 0
+          ? [
+              {
+                accountId: receivableAcc.id,
+                debitMinor: netPayableMinor,
+                creditMinor: 0,
+                memo: `Fee Challan ${challanNo} receivable (${enr.admissionNo})`,
+              },
+            ]
+          : []),
+        ...(totalDiscount > 0
+          ? [
+              {
+                accountId: discountAcc.id,
+                debitMinor: totalDiscount,
+                creditMinor: 0,
+                memo: `Fee Discount / Scholarship on ${challanNo}`,
+              },
+            ]
+          : []),
+        ...Array.from(creditByAccount.entries()).map(([accountId, amt]) => ({
+          accountId,
+          debitMinor: 0,
+          creditMinor: amt,
+          memo: `Fee Billing ${challanNo} (${enr.className})`,
+        })),
+      ];
+
+      const journalEntry = await AccountingService.postJournalEntry(
+        tx,
+        {
+          tenantId,
+          campusId: enr.campusId,
+          entryDate: issueDate,
+          description: `Challan ${challanNo} issued for ${enr.firstName} ${enr.lastName} (${input.billingMonth})`,
+          sourceType: "CHALLAN_ISSUE",
+          lines: jLines,
+        },
+        actor
+      );
+
+      const [challan] = await tx
+        .insert(feeChallans)
+        .values({
+          tenantId,
+          campusId: enr.campusId,
+          studentId: enr.studentId,
+          enrollmentId: enr.enrollmentId,
+          challanNo,
+          billingMonth: input.billingMonth,
+          issueDate,
+          dueDate: input.dueDate,
+          grossAmountMinor: totalGross,
+          discountMinor: totalDiscount,
+          lateFeeMinor: 0,
+          netPayableMinor,
+          paidMinor: 0,
+          balanceMinor: netPayableMinor,
+          status: netPayableMinor === 0 ? "PAID" : "UNPAID",
+          journalEntryId: journalEntry.id,
+        })
+        .returning();
+
+      await tx.insert(feeChallanLines).values(
+        computedLines.map((l) => ({
+          tenantId,
+          challanId: challan.id,
+          feeHeadId: l.feeHeadId,
+          description: l.description,
+          grossMinor: l.grossMinor,
+          discountMinor: l.discountMinor,
+          netMinor: l.netMinor,
+        }))
+      );
+
+      generated.push(challan);
+    }
+
+    return { generated, skippedExisting };
+  },
+
+  /**
+   * Idempotent Fee Counter POS Collection (Full or Partial)
+   * Posts balanced Double-Entry Journal:
+   *   DR 1010 Cash / 1020 Bank-IBFT Clearing
+   *   CR 1200 Student Fee Receivable
+   */
+  async collectFeePayment(
+    tx: DbTransaction,
+    tenantId: string,
+    input: {
+      challanId: string;
+      amountMinor: number;
+      paymentMode: FeePaymentMode;
+      referenceNo?: string;
+      idempotencyKey?: string;
+    },
+    actor: AuthenticatedTenantActor
+  ) {
+    if (input.idempotencyKey) {
+      const cached = await lookupIdempotencyResponse(
+        tx,
+        tenantId,
+        "FEE_PAYMENT",
+        input.idempotencyKey
+      );
+      if (cached) {
+        return { replayed: true, ...(cached.body as Record<string, unknown>) };
+      }
+    }
+
+    const amountMinor = Math.round(input.amountMinor);
+    if (amountMinor <= 0) {
+      throw new DomainError(
+        "INVALID_AMOUNT",
+        400,
+        "Payment amount must be greater than zero."
+      );
+    }
+
+    const [challan] = await tx
+      .select()
+      .from(feeChallans)
+      .where(
+        and(eq(feeChallans.tenantId, tenantId), eq(feeChallans.id, input.challanId))
+      )
+      .limit(1);
+
+    if (!challan) {
+      throw new DomainError("CHALLAN_NOT_FOUND", 404, "Fee challan not found.");
+    }
+    if (challan.status === "VOID") {
+      throw new DomainError(
+        "CHALLAN_VOID",
+        400,
+        "Cannot collect payment against a voided challan."
+      );
+    }
+    if (challan.balanceMinor <= 0) {
+      throw new DomainError(
+        "CHALLAN_ALREADY_PAID",
+        409,
+        `Challan ${challan.challanNo} is already fully paid.`
+      );
+    }
+    if (amountMinor > challan.balanceMinor) {
+      throw new DomainError(
+        "OVERPAYMENT_REJECTED",
+        400,
+        `Payment (${amountMinor} paisa) exceeds remaining challan balance (${challan.balanceMinor} paisa).`
+      );
+    }
+
+    const accountMap = await AccountingService.getAccountMap(tx, tenantId);
+    const cashOrBankCode = input.paymentMode === "CASH" ? "1010" : "1020";
+    const cashOrBankAcc = accountMap.get(cashOrBankCode);
+    const receivableAcc = accountMap.get("1200");
+
+    if (!cashOrBankAcc || !receivableAcc) {
+      throw new DomainError(
+        "MISSING_COA",
+        500,
+        "Cash/Bank or Receivable account missing."
+      );
+    }
+
+    const receiptNo = await nextDocumentNumber(tx, tenantId, "RCP", "RCP");
+    const entryDate = new Date().toISOString().slice(0, 10);
+
+    const journalEntry = await AccountingService.postJournalEntry(
+      tx,
+      {
+        tenantId,
+        campusId: challan.campusId,
+        entryDate,
+        description: `Fee Receipt ${receiptNo} for ${challan.challanNo} (${input.paymentMode})`,
+        sourceType: "FEE_PAYMENT",
+        sourceId: challan.id,
+        lines: [
+          {
+            accountId: cashOrBankAcc.id,
+            debitMinor: amountMinor,
+            creditMinor: 0,
+            memo: `Receipt ${receiptNo} (${input.paymentMode})`,
+          },
+          {
+            accountId: receivableAcc.id,
+            debitMinor: 0,
+            creditMinor: amountMinor,
+            memo: `Settlement against ${challan.challanNo}`,
+          },
+        ],
+      },
+      actor
+    );
+
+    const [payment] = await tx
+      .insert(feePayments)
+      .values({
+        tenantId,
+        campusId: challan.campusId,
+        challanId: challan.id,
+        studentId: challan.studentId,
+        receiptNo,
+        amountMinor,
+        paymentMode: input.paymentMode,
+        referenceNo: input.referenceNo?.trim() || "",
+        collectedByUserId: actor.id,
+        journalEntryId: journalEntry.id,
+        idempotencyKey: input.idempotencyKey ?? null,
+      })
+      .returning();
+
+    const nextPaidMinor = addMinor(challan.paidMinor, amountMinor);
+    const nextBalanceMinor = subtractMinor(challan.netPayableMinor, nextPaidMinor);
+    const nextStatus = nextBalanceMinor <= 0 ? "PAID" : "PARTIAL";
+
+    const [updatedChallan] = await tx
+      .update(feeChallans)
+      .set({
+        paidMinor: nextPaidMinor,
+        balanceMinor: Math.max(0, nextBalanceMinor),
+        status: nextStatus,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(eq(feeChallans.tenantId, tenantId), eq(feeChallans.id, challan.id))
+      )
+      .returning();
+
+    const resultPayload = {
+      replayed: false,
+      payment,
+      challan: updatedChallan,
+    };
+
+    if (input.idempotencyKey) {
+      await storeIdempotencyResponse(
+        tx,
+        tenantId,
+        "FEE_PAYMENT",
+        input.idempotencyKey,
+        201,
+        resultPayload
+      );
+    }
+
+    return resultPayload;
+  },
+
+  async listFeesSnapshot(tx: DbTransaction, tenantId: string) {
+    const heads = await tx
+      .select()
+      .from(feeHeads)
+      .where(eq(feeHeads.tenantId, tenantId));
+
+    const structures = await tx
+      .select()
+      .from(classFeeStructures)
+      .where(eq(classFeeStructures.tenantId, tenantId));
+
+    const discounts = await tx
+      .select()
+      .from(studentFeeDiscounts)
+      .where(
+        and(
+          eq(studentFeeDiscounts.tenantId, tenantId),
+          eq(studentFeeDiscounts.isActive, true)
+        )
+      )
+      .orderBy(desc(studentFeeDiscounts.createdAt));
+
+    const challanRows = await tx
+      .select()
+      .from(feeChallans)
+      .where(eq(feeChallans.tenantId, tenantId))
+      .orderBy(desc(feeChallans.createdAt))
+      .limit(250);
+
+    const challanIds = challanRows.map((c) => c.id);
+    const lines =
+      challanIds.length > 0
+        ? await tx
+            .select()
+            .from(feeChallanLines)
+            .where(
+              and(
+                eq(feeChallanLines.tenantId, tenantId),
+                inArray(feeChallanLines.challanId, challanIds)
+              )
+            )
+        : [];
+
+    const payments = await tx
+      .select()
+      .from(feePayments)
+      .where(eq(feePayments.tenantId, tenantId))
+      .orderBy(desc(feePayments.collectedAt))
+      .limit(200);
+
+    const linesMap = new Map<string, typeof lines>();
+    for (const l of lines) {
+      const arr = linesMap.get(l.challanId) || [];
+      arr.push(l);
+      linesMap.set(l.challanId, arr);
+    }
+
+    return {
+      feeHeads: heads,
+      structures,
+      discounts,
+      challans: challanRows.map((c) => ({
+        ...c,
+        lines: linesMap.get(c.id) || [],
+      })),
+      payments,
+    };
+  },
+
+  async deleteClassFeeStructure(
+    tx: DbTransaction,
+    tenantId: string,
+    structureId: string,
+    actor: AuthenticatedTenantActor
+  ) {
+    const [existing] = await tx
+      .select()
+      .from(classFeeStructures)
+      .where(
+        and(
+          eq(classFeeStructures.tenantId, tenantId),
+          eq(classFeeStructures.id, structureId)
+        )
+      )
+      .limit(1);
+
+    if (!existing) {
+      throw new DomainError("STRUCTURE_NOT_FOUND", 404, "Fee structure not found.");
+    }
+
+    await tx
+      .delete(classFeeStructures)
+      .where(
+        and(
+          eq(classFeeStructures.tenantId, tenantId),
+          eq(classFeeStructures.id, structureId)
+        )
+      );
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "FEES",
+      action: "DELETE_FEE_STRUCTURE",
+      entityType: "ClassFeeStructure",
+      entityId: structureId,
+      summary: `Deleted class fee structure (${existing.frequency}).`,
+    });
+
+    return { ok: true };
+  },
+
+  async updateStudentDiscount(
+    tx: DbTransaction,
+    tenantId: string,
+    discountId: string,
+    input: {
+      discountType?: DiscountType;
+      value?: number;
+      reason?: string;
+    },
+    actor: AuthenticatedTenantActor
+  ) {
+    const [existing] = await tx
+      .select()
+      .from(studentFeeDiscounts)
+      .where(
+        and(
+          eq(studentFeeDiscounts.tenantId, tenantId),
+          eq(studentFeeDiscounts.id, discountId)
+        )
+      )
+      .limit(1);
+
+    if (!existing) {
+      throw new DomainError("DISCOUNT_NOT_FOUND", 404, "Discount not found.");
+    }
+
+    const nextType = input.discountType ?? existing.discountType;
+    const nextVal = input.value !== undefined ? Math.round(input.value) : existing.value;
+    if (nextType === "PERCENT" && (nextVal < 0 || nextVal > 100)) {
+      throw new DomainError("INVALID_DISCOUNT", 400, "Percentage must be 0–100.");
+    }
+    if (nextVal < 0) {
+      throw new DomainError("INVALID_DISCOUNT", 400, "Discount cannot be negative.");
+    }
+
+    const [updated] = await tx
+      .update(studentFeeDiscounts)
+      .set({
+        discountType: nextType,
+        value: nextVal,
+        reason: input.reason !== undefined ? input.reason.trim() : existing.reason,
+      })
+      .where(
+        and(
+          eq(studentFeeDiscounts.tenantId, tenantId),
+          eq(studentFeeDiscounts.id, discountId)
+        )
+      )
+      .returning();
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "FEES",
+      action: "UPDATE_DISCOUNT",
+      entityType: "StudentFeeDiscount",
+      entityId: discountId,
+      summary: `Updated scholarship/discount (${nextType} = ${nextVal}).`,
+    });
+
+    return updated;
+  },
+
+  async deleteStudentDiscount(
+    tx: DbTransaction,
+    tenantId: string,
+    discountId: string,
+    actor: AuthenticatedTenantActor
+  ) {
+    const [existing] = await tx
+      .select()
+      .from(studentFeeDiscounts)
+      .where(
+        and(
+          eq(studentFeeDiscounts.tenantId, tenantId),
+          eq(studentFeeDiscounts.id, discountId)
+        )
+      )
+      .limit(1);
+
+    if (!existing) {
+      throw new DomainError("DISCOUNT_NOT_FOUND", 404, "Discount not found.");
+    }
+
+    await tx
+      .delete(studentFeeDiscounts)
+      .where(
+        and(
+          eq(studentFeeDiscounts.tenantId, tenantId),
+          eq(studentFeeDiscounts.id, discountId)
+        )
+      );
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "FEES",
+      action: "DELETE_DISCOUNT",
+      entityType: "StudentFeeDiscount",
+      entityId: discountId,
+      summary: `Removed student scholarship/discount (${existing.reason}).`,
+    });
+
+    return { ok: true };
+  },
+
+  async updateChallanDueDate(
+    tx: DbTransaction,
+    tenantId: string,
+    challanId: string,
+    dueDate: string,
+    actor: AuthenticatedTenantActor
+  ) {
+    const [existing] = await tx
+      .select()
+      .from(feeChallans)
+      .where(and(eq(feeChallans.tenantId, tenantId), eq(feeChallans.id, challanId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new DomainError("CHALLAN_NOT_FOUND", 404, "Fee challan not found.");
+    }
+    if (existing.status === "VOID") {
+      throw new DomainError("CHALLAN_VOID", 400, "Cannot edit a voided challan.");
+    }
+
+    const [updated] = await tx
+      .update(feeChallans)
+      .set({ dueDate, updatedAt: new Date() })
+      .where(and(eq(feeChallans.tenantId, tenantId), eq(feeChallans.id, challanId)))
+      .returning();
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "FEES",
+      action: "UPDATE_CHALLAN_DUE_DATE",
+      entityType: "FeeChallan",
+      entityId: challanId,
+      summary: `Updated challan ${existing.challanNo} due date to ${dueDate}.`,
+    });
+
+    return updated;
+  },
+
+  async voidAndDeleteChallan(
+    tx: DbTransaction,
+    tenantId: string,
+    challanId: string,
+    reason: string,
+    actor: AuthenticatedTenantActor
+  ) {
+    const [existing] = await tx
+      .select()
+      .from(feeChallans)
+      .where(and(eq(feeChallans.tenantId, tenantId), eq(feeChallans.id, challanId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new DomainError("CHALLAN_NOT_FOUND", 404, "Fee challan not found.");
+    }
+    if (existing.paidMinor > 0) {
+      throw new DomainError(
+        "CHALLAN_HAS_PAYMENTS",
+        409,
+        `Cannot void or delete ${existing.challanNo} because ${existing.paidMinor} paisa has already been collected.`
+      );
+    }
+
+    if (existing.journalEntryId) {
+      await AccountingService.reverseJournalEntry(
+        tx,
+        tenantId,
+        existing.journalEntryId,
+        reason || `Voided challan ${existing.challanNo}`,
+        actor
+      );
+    }
+
+    await tx
+      .update(feeChallans)
+      .set({
+        status: "VOID",
+        balanceMinor: 0,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(feeChallans.tenantId, tenantId), eq(feeChallans.id, challanId)));
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "FEES",
+      action: "VOID_CHALLAN",
+      entityType: "FeeChallan",
+      entityId: challanId,
+      summary: `Voided challan ${existing.challanNo} and posted balanced ledger reversal.`,
+    });
+
+    return { ok: true };
+  },
+};

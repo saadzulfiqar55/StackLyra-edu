@@ -1,0 +1,498 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import {
+  FileSpreadsheet,
+  Pencil,
+  Search,
+  Trash2,
+  UserPlus,
+  X,
+} from "lucide-react";
+import {
+  BulkImportModal,
+  Button,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  FilterChip,
+  OutlinedTextField,
+  PageHeader,
+  StatusChip,
+  Switch,
+} from "@/components/ui/m3";
+import { pickField } from "@/lib/csv-import";
+import type { TenantRole } from "@/db/schema/tenant";
+import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
+
+interface BulkFacultyRow {
+  fullName: string;
+  username: string;
+  email: string;
+  phone?: string;
+  role: "PRINCIPAL" | "ACCOUNTANT" | "TEACHER" | "PARENT";
+  password: string;
+}
+
+export default function StaffUsersView({
+  data,
+  onReload,
+  onNotify,
+}: {
+  data: WorkspaceBootstrapData;
+  onReload: () => Promise<void>;
+  onNotify: (msg: string) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("ALL");
+  const [showBulkModal, setShowBulkModal] = useState(false);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<
+    WorkspaceBootstrapData["users"][number] | null
+  >(null);
+  const [deletingUser, setDeletingUser] = useState<
+    WorkspaceBootstrapData["users"][number] | null
+  >(null);
+
+  const [fullName, setFullName] = useState("");
+  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [role, setRole] = useState<TenantRole>("TEACHER");
+  const [isActive, setIsActive] = useState(true);
+  const [password, setPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const filteredUsers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return data.users.filter((u) => {
+      if (roleFilter !== "ALL" && u.role !== roleFilter) return false;
+      if (q) {
+        const hay = `${u.fullName} ${u.username} ${u.email} ${u.phone} ${u.role}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [data.users, roleFilter, search]);
+
+  function openAdd() {
+    setEditingUser(null);
+    setFullName("");
+    setUsername("");
+    setEmail("");
+    setPhone("");
+    setRole("TEACHER");
+    setIsActive(true);
+    setPassword("");
+    setModalOpen(true);
+  }
+
+  function openEdit(u: WorkspaceBootstrapData["users"][number]) {
+    setEditingUser(u);
+    setFullName(u.fullName);
+    setUsername(u.username);
+    setEmail(u.email);
+    setPhone(u.phone);
+    setRole(u.role);
+    setIsActive(u.isActive);
+    setPassword("");
+    setModalOpen(true);
+  }
+
+  async function handleSaveUser(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      if (editingUser) {
+        const res = await fetch(`/api/tenant/users/${editingUser.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fullName,
+            email,
+            phone,
+            role,
+            isActive,
+            ...(password.trim() ? { password } : {}),
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          onNotify(json.error || "Failed to update faculty profile.");
+          return;
+        }
+        setModalOpen(false);
+        await onReload();
+        onNotify(`Updated "${editingUser.username}".`);
+      } else {
+        const res = await fetch("/api/tenant/users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fullName,
+            username,
+            email,
+            phone,
+            role: role === "TENANT_OWNER" ? "PRINCIPAL" : role,
+            password,
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          onNotify(json.error || "Failed to create profile.");
+          return;
+        }
+        setModalOpen(false);
+        await onReload();
+        onNotify("Teacher / faculty profile created.");
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteUser() {
+    if (!deletingUser) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/tenant/users/${deletingUser.id}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        onNotify(json.error || "Failed to delete user.");
+        return;
+      }
+      setDeletingUser(null);
+      await onReload();
+      onNotify(`Deleted "${deletingUser.username}".`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Teachers, Faculty & Staff"
+        subtitle="Bulk import teachers & staff from Excel/CSV, edit roles, or deactivate accounts"
+        actions={
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              variant="tonal"
+              size="sm"
+              icon={<FileSpreadsheet className="w-4 h-4" />}
+              onClick={() => setShowBulkModal(true)}
+            >
+              Bulk Import Faculty
+            </Button>
+            <Button
+              variant="filled"
+              size="sm"
+              icon={<UserPlus className="w-4 h-4" />}
+              onClick={openAdd}
+            >
+              Add Teacher / Staff
+            </Button>
+          </div>
+        }
+      />
+
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            {(
+              [
+                "ALL",
+                "TEACHER",
+                "PRINCIPAL",
+                "ACCOUNTANT",
+                "PARENT",
+                "TENANT_OWNER",
+              ] as const
+            ).map((r) => (
+              <FilterChip
+                key={r}
+                label={r === "TENANT_OWNER" ? "OWNER" : r}
+                selected={roleFilter === r}
+                onClick={() => setRoleFilter(r)}
+              />
+            ))}
+          </div>
+
+          <div className="h-9 px-3.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 w-64">
+            <Search className="w-4 h-4 text-md-on-surface-variant shrink-0" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, username, email…"
+              className="w-full bg-transparent text-xs outline-none text-md-on-surface"
+            />
+          </div>
+        </div>
+
+        {filteredUsers.length === 0 ? (
+          <EmptyState
+            title="No faculty or staff profiles match"
+            subtitle="Import your entire teaching roster from CSV / Excel in one click."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-md-divider text-xs text-md-on-surface-variant">
+                  <th className="py-3 px-3">Name</th>
+                  <th className="py-3 px-3">Username</th>
+                  <th className="py-3 px-3">Email &amp; Phone</th>
+                  <th className="py-3 px-3">Role</th>
+                  <th className="py-3 px-3">Status</th>
+                  <th className="py-3 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-md-divider/60">
+                {filteredUsers.map((u) => (
+                  <tr key={u.id} className="hover:bg-md-surface-container-low/50">
+                    <td className="py-3 px-3 font-medium">{u.fullName}</td>
+                    <td className="py-3 px-3 font-mono text-xs">{u.username}</td>
+                    <td className="py-3 px-3 text-xs">
+                      <div>{u.email}</div>
+                      {u.phone && (
+                        <div className="font-mono text-md-on-surface-variant">
+                          {u.phone}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3 px-3">
+                      <StatusChip label={u.role} variant="primary" />
+                    </td>
+                    <td className="py-3 px-3">
+                      <StatusChip
+                        label={u.isActive ? "ACTIVE" : "DISABLED"}
+                        variant={u.isActive ? "success" : "error"}
+                      />
+                    </td>
+                    <td className="py-3 px-3 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <Button
+                          variant="icon"
+                          aria-label="Edit user"
+                          className="w-8! h-8!"
+                          onClick={() => openEdit(u)}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </Button>
+                        {u.id !== data.actor.id && (
+                          <Button
+                            variant="icon"
+                            aria-label="Delete user"
+                            className="w-8! h-8! hover:text-md-error!"
+                            onClick={() => setDeletingUser(u)}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {/* Bulk Import Faculty Modal */}
+      <BulkImportModal<BulkFacultyRow>
+        open={showBulkModal}
+        title="Bulk Import Teachers, Faculty & Staff"
+        subtitle="Upload CSV or paste from Excel/Google Sheets (hashed securely with scrypt)"
+        templateFilename="stacklyra-faculty-template.csv"
+        templateHeaders={[
+          "full_name",
+          "username",
+          "email",
+          "phone",
+          "role",
+          "password",
+        ]}
+        sampleRows={[
+          [
+            "Sara Ahmed",
+            "sara.teacher",
+            "sara@school.edu.pk",
+            "0300-1112233",
+            "TEACHER",
+            "Welcome@123",
+          ],
+          [
+            "Bilal Hassan",
+            "bilal.accounts",
+            "bilal@school.edu.pk",
+            "0321-4445566",
+            "ACCOUNTANT",
+            "Welcome@123",
+          ],
+        ]}
+        mapRow={(raw) => {
+          const fName = pickField(raw, ["full_name", "name", "teacher_name"]);
+          const uName = pickField(raw, ["username", "user_name", "login"]);
+          const mail = pickField(raw, ["email", "mail"]);
+          const ph = pickField(raw, ["phone", "mobile", "contact"]);
+          const rawRole = (
+            pickField(raw, ["role", "designation"]) || "TEACHER"
+          ).toUpperCase();
+          const pwd =
+            pickField(raw, ["password", "temp_password"]) || "Welcome@123";
+
+          if (!fName || !uName || !mail) {
+            return { error: "Missing full_name, username, or email" };
+          }
+          const validRole =
+            rawRole === "PRINCIPAL" ||
+            rawRole === "ACCOUNTANT" ||
+            rawRole === "TEACHER" ||
+            rawRole === "PARENT"
+              ? rawRole
+              : "TEACHER";
+
+          return {
+            value: {
+              fullName: fName,
+              username: uName.replace(/\s+/g, ".").toLowerCase(),
+              email: mail,
+              phone: ph,
+              role: validRole,
+              password: pwd,
+            },
+          };
+        }}
+        previewColumns={[
+          { label: "Full Name", render: (r) => r.fullName },
+          { label: "Username", render: (r) => r.username },
+          { label: "Role", render: (r) => r.role },
+          { label: "Email", render: (r) => r.email },
+        ]}
+        onSubmit={async (rows) => {
+          const res = await fetch("/api/tenant/users/bulk", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ rows }),
+          });
+          const json = await res.json();
+          if (!res.ok) throw new Error(json.error || "Faculty import failed.");
+          await onReload();
+          return {
+            summaryText: `Imported ${json.imported} faculty/staff accounts (${json.skipped} skipped).`,
+            errors: json.errors,
+          };
+        }}
+        onClose={() => setShowBulkModal(false)}
+      />
+
+      {/* Add / Edit User Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4">
+          <Card className="w-full max-w-md space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold">
+                {editingUser
+                  ? `Edit ${editingUser.username}`
+                  : "Add Teacher / Faculty Profile"}
+              </h3>
+              <Button variant="icon" onClick={() => setModalOpen(false)}>
+                <X className="w-4 h-4" />
+              </Button>
+            </div>
+            <form onSubmit={handleSaveUser} className="space-y-3">
+              <OutlinedTextField
+                label="Full Name"
+                required
+                value={fullName}
+                onChange={setFullName}
+              />
+              <OutlinedTextField
+                label="Username"
+                required={!editingUser}
+                readOnly={Boolean(editingUser)}
+                mono
+                value={username}
+                onChange={setUsername}
+              />
+              <OutlinedTextField
+                label="Email"
+                type="email"
+                required
+                value={email}
+                onChange={setEmail}
+              />
+              <OutlinedTextField
+                label="Phone"
+                mono
+                value={phone}
+                onChange={setPhone}
+              />
+              <OutlinedTextField
+                label="Role"
+                value={role}
+                onChange={(v) => setRole(v as TenantRole)}
+                options={[
+                  ...(editingUser?.role === "TENANT_OWNER"
+                    ? [{ value: "TENANT_OWNER", label: "School Owner" }]
+                    : []),
+                  { value: "PRINCIPAL", label: "Principal" },
+                  { value: "ACCOUNTANT", label: "Accountant" },
+                  { value: "TEACHER", label: "Teacher" },
+                  { value: "PARENT", label: "Parent" },
+                ]}
+              />
+              {editingUser && (
+                <Switch
+                  checked={isActive}
+                  onChange={setIsActive}
+                  label="Account Active"
+                  helperText="Disable to revoke login access without deleting history"
+                />
+              )}
+              <OutlinedTextField
+                label={
+                  editingUser
+                    ? "New Password (leave blank to keep current)"
+                    : "Temporary Password (min 8 chars)"
+                }
+                type="password"
+                required={!editingUser}
+                value={password}
+                onChange={setPassword}
+              />
+              <div className="flex justify-end gap-2 pt-2">
+                <Button variant="text" onClick={() => setModalOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="filled" disabled={saving}>
+                  {saving
+                    ? "Saving…"
+                    : editingUser
+                    ? "Save Changes"
+                    : "Create Profile"}
+                </Button>
+              </div>
+            </form>
+          </Card>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(deletingUser)}
+        danger
+        busy={saving}
+        title={`Delete "${deletingUser?.fullName}" (@${deletingUser?.username})?`}
+        description="This permanently removes their login credentials. Consider disabling the account instead if they have historical attendance or billing entries."
+        confirmLabel="Delete Account"
+        onCancel={() => setDeletingUser(null)}
+        onConfirm={handleDeleteUser}
+      />
+    </div>
+  );
+}
