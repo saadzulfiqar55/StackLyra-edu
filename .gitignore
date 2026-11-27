@@ -9,3 +9,6 @@ dist/
 *.tsbuildinfo
 next-env.d.ts
 .DS_Store
+
+# Claude Code local settings (keep .claude/launch.json shared)
+.claude/settings.local.json

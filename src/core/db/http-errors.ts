@@ -27,6 +27,16 @@ export class DomainError extends Error {
   }
 }
 
+/** "ownerFullName" -> "Owner full name" */
+function humanizeFieldName(key: string): string {
+  const spaced = key
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .toLowerCase();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
 export function toApiErrorResponse(err: unknown): NextResponse {
   if (err instanceof PlanLimitError) {
     return NextResponse.json(
@@ -70,10 +80,26 @@ export function toApiErrorResponse(err: unknown): NextResponse {
   }
 
   if (err instanceof ZodError) {
+    // `fieldErrors` maps a top-level field name to its first message so forms
+    // can highlight the exact input; `error` names the field for toast-only UIs.
+    const fieldErrors: Record<string, string> = {};
+    for (const issue of err.errors) {
+      const key = issue.path.length > 0 ? String(issue.path[0]) : "_form";
+      if (!fieldErrors[key]) fieldErrors[key] = issue.message;
+    }
+    const first = err.errors[0];
+    const fieldLabel = first?.path.length
+      ? humanizeFieldName(String(first.path[first.path.length - 1]))
+      : "";
     return NextResponse.json(
       {
-        error: err.errors[0]?.message || "Invalid request payload.",
+        error: first
+          ? fieldLabel
+            ? `${fieldLabel}: ${first.message}`
+            : first.message
+          : "Invalid request payload.",
         code: "VALIDATION_ERROR",
+        fieldErrors,
         issues: err.errors,
       },
       { status: 400 }

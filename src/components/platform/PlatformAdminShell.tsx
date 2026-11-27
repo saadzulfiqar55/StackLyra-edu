@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   Building2,
@@ -96,6 +96,73 @@ interface PlatformOverviewPayload {
   }>;
 }
 
+type ProvisionField =
+  | "schoolName"
+  | "slug"
+  | "ownerFullName"
+  | "ownerUsername"
+  | "ownerEmail"
+  | "ownerPassword";
+
+type ProvisionErrors = Partial<Record<ProvisionField | "_form", string>>;
+
+const PROVISION_FIELD_ORDER: ProvisionField[] = [
+  "schoolName",
+  "slug",
+  "ownerFullName",
+  "ownerEmail",
+  "ownerUsername",
+  "ownerPassword",
+];
+
+/** Mirrors the server rules in /api/platform/tenants and provision.service.ts. */
+const RESERVED_SLUGS = new Set([
+  "admin", "www", "api", "app", "auth", "billing", "cdn", "edu", "help", "mail",
+  "platform", "platform-admin", "root", "signup", "login", "static", "status", "support",
+]);
+
+function toSlug(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, 48);
+}
+
+function validateProvisionForm(v: Record<ProvisionField, string>): ProvisionErrors {
+  const e: ProvisionErrors = {};
+  const name = v.schoolName.trim();
+  if (!name) e.schoolName = "Enter the school's name.";
+  else if (name.length < 2) e.schoolName = "School name must be at least 2 characters.";
+
+  const slug = v.slug.replace(/-+$/, "");
+  if (!slug) e.slug = "Enter a workspace slug.";
+  else if (slug.length < 3) e.slug = "Slug must be at least 3 characters.";
+  else if (!/^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])$/.test(slug))
+    e.slug = "Use lowercase letters, numbers and hyphens; start and end with a letter or number.";
+  else if (RESERVED_SLUGS.has(slug)) e.slug = `"${slug}" is reserved. Choose another slug.`;
+
+  const owner = v.ownerFullName.trim();
+  if (!owner) e.ownerFullName = "Enter the owner's full name.";
+  else if (owner.length < 2) e.ownerFullName = "Full name must be at least 2 characters.";
+
+  const email = v.ownerEmail.trim();
+  if (!email) e.ownerEmail = "Enter the owner's email address.";
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) e.ownerEmail = "Enter a valid email address.";
+
+  const user = v.ownerUsername.trim();
+  if (!user) e.ownerUsername = "Choose a username for the owner.";
+  else if (user.length < 3) e.ownerUsername = "Username must be at least 3 characters.";
+  else if (!/^[a-zA-Z0-9._-]+$/.test(user))
+    e.ownerUsername = "Only letters, numbers, dots, underscores and hyphens.";
+
+  if (!v.ownerPassword) e.ownerPassword = "Set an initial password.";
+  else if (v.ownerPassword.length < 8) e.ownerPassword = "Password must be at least 8 characters.";
+
+  return e;
+}
+
 export default function PlatformAdminShell() {
   const [tab, setTab] = useState<"TENANTS" | "IBFT" | "AUDIT">("TENANTS");
   const [search, setSearch] = useState("");
@@ -114,11 +181,56 @@ export default function PlatformAdminShell() {
   const [provSlug, setProvSlug] = useState("");
   const [provPlan, setProvPlan] = useState<PlanCode>("GROWTH");
   const [provCycle, setProvCycle] = useState<BillingCycle>("MONTHLY");
-  const [provStatus, setProvStatus] = useState<"ACTIVE" | "TRIALING">("ACTIVE");
+  const [provStatus, setProvStatus] = useState<"ACTIVE" | "TRIALING">("TRIALING");
   const [provOwnerName, setProvOwnerName] = useState("");
   const [provOwnerUser, setProvOwnerUser] = useState("");
   const [provOwnerEmail, setProvOwnerEmail] = useState("");
   const [provOwnerPass, setProvOwnerPass] = useState("");
+  const [provSlugTouched, setProvSlugTouched] = useState(false);
+  const [provSubmitted, setProvSubmitted] = useState(false);
+  const [provErrors, setProvErrors] = useState<ProvisionErrors>({});
+  const provFieldRefs = useRef<Partial<Record<ProvisionField, HTMLInputElement | null>>>({});
+
+  const provValues: Record<ProvisionField, string> = {
+    schoolName: provName,
+    slug: provSlug,
+    ownerFullName: provOwnerName,
+    ownerUsername: provOwnerUser,
+    ownerEmail: provOwnerEmail,
+    ownerPassword: provOwnerPass,
+  };
+
+  // After the first submit attempt, re-validate live as the user fixes fields.
+  useEffect(() => {
+    if (!provSubmitted) return;
+    setProvErrors(validateProvisionForm(provValues));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provSubmitted, provName, provSlug, provOwnerName, provOwnerUser, provOwnerEmail, provOwnerPass]);
+
+  function focusFirstProvisionError(errors: ProvisionErrors) {
+    const first = PROVISION_FIELD_ORDER.find((f) => errors[f]);
+    if (first) provFieldRefs.current[first]?.focus();
+  }
+
+  function resetProvisionForm() {
+    setProvName("");
+    setProvSlug("");
+    setProvSlugTouched(false);
+    setProvPlan("GROWTH");
+    setProvCycle("MONTHLY");
+    setProvStatus("TRIALING");
+    setProvOwnerName("");
+    setProvOwnerUser("");
+    setProvOwnerEmail("");
+    setProvOwnerPass("");
+    setProvSubmitted(false);
+    setProvErrors({});
+  }
+
+  function closeProvisionModal() {
+    setShowProvisionModal(false);
+    resetProvisionForm();
+  }
 
   // Edit / Delete Tenant
   const [editingTenant, setEditingTenant] = useState<
@@ -197,37 +309,55 @@ export default function PlatformAdminShell() {
 
   async function handleProvisionSchool(e: React.FormEvent) {
     e.preventDefault();
+    setProvSubmitted(true);
+    const clientErrors = validateProvisionForm(provValues);
+    setProvErrors(clientErrors);
+    if (Object.keys(clientErrors).length > 0) {
+      focusFirstProvisionError(clientErrors);
+      return;
+    }
+
     setBusy(true);
     try {
       const res = await fetch("/api/platform/tenants", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          schoolName: provName,
-          slug: provSlug,
+          schoolName: provName.trim(),
+          slug: provSlug.replace(/-+$/, ""),
           planCode: provPlan,
           billingCycle: provCycle,
           initialStatus: provStatus,
-          ownerFullName: provOwnerName,
-          ownerUsername: provOwnerUser,
-          ownerEmail: provOwnerEmail,
+          ownerFullName: provOwnerName.trim(),
+          ownerUsername: provOwnerUser.trim(),
+          ownerEmail: provOwnerEmail.trim(),
           ownerPassword: provOwnerPass,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setSnackbar(json.error || "Provisioning failed.");
+        const serverErrors: ProvisionErrors = {};
+        const fieldErrors = (json.fieldErrors || {}) as Record<string, string>;
+        for (const f of PROVISION_FIELD_ORDER) {
+          if (fieldErrors[f]) serverErrors[f] = fieldErrors[f];
+        }
+        if (json.code === "SLUG_TAKEN" || json.code === "INVALID_SLUG") {
+          serverErrors.slug = json.error;
+        }
+        if (Object.keys(serverErrors).length === 0) {
+          serverErrors._form = json.error || "Provisioning failed. Please try again.";
+        }
+        // Stop live re-validation from wiping server-side errors until the next submit.
+        setProvSubmitted(false);
+        setProvErrors(serverErrors);
+        focusFirstProvisionError(serverErrors);
         return;
       }
-      setShowProvisionModal(false);
-      setProvName("");
-      setProvSlug("");
-      setProvOwnerName("");
-      setProvOwnerUser("");
-      setProvOwnerEmail("");
-      setProvOwnerPass("");
+      closeProvisionModal();
       await loadOverview();
       setSnackbar(`Provisioned school "${json.tenant?.name}" (${json.tenant?.slug}).`);
+    } catch {
+      setProvErrors({ _form: "Network error. Check your connection and try again." });
     } finally {
       setBusy(false);
     }
@@ -724,106 +854,183 @@ export default function PlatformAdminShell() {
       {/* Provision New School Modal */}
       {showProvisionModal && (
         <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4 overflow-y-auto">
-          <Card className="w-full max-w-xl my-8 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-semibold">
-                Provision New School Workspace
-              </h3>
-              <Button
-                variant="icon"
-                onClick={() => setShowProvisionModal(false)}
-              >
+          <Card className="w-full max-w-2xl my-8 space-y-5">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-semibold">Provision New School Workspace</h3>
+                <p className="text-xs text-md-on-surface-variant mt-0.5">
+                  Creates the school, its owner account and a clean workspace. Fields marked * are required.
+                </p>
+              </div>
+              <Button variant="icon" onClick={closeProvisionModal}>
                 <X className="w-4 h-4" />
               </Button>
             </div>
-            <form onSubmit={handleProvisionSchool} className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <OutlinedTextField
-                  label="School Name"
-                  required
-                  value={provName}
-                  onChange={(v) => {
-                    setProvName(v);
-                    if (!provSlug) {
-                      setProvSlug(
-                        v
-                          .toLowerCase()
-                          .replace(/[^a-z0-9]+/g, "-")
-                          .replace(/^-+|-+$/g, "")
-                          .slice(0, 48)
-                      );
-                    }
-                  }}
-                />
-                <OutlinedTextField
-                  label="Workspace Slug"
-                  required
-                  mono
-                  value={provSlug}
-                  onChange={setProvSlug}
-                  helperText={`${provSlug || "slug"}.edu.stacklyra.com`}
-                />
-                <OutlinedTextField
-                  label="Plan"
-                  value={provPlan}
-                  onChange={(v) => setProvPlan(v as PlanCode)}
-                  options={[
-                    { value: "STARTER", label: "Starter (≤300)" },
-                    { value: "GROWTH", label: "Growth (≤1,200)" },
-                    { value: "ENTERPRISE", label: "Enterprise (Unlimited)" },
-                  ]}
-                />
-                <OutlinedTextField
-                  label="Initial Status"
-                  value={provStatus}
-                  onChange={(v) => setProvStatus(v as "ACTIVE" | "TRIALING")}
-                  options={[
-                    { value: "ACTIVE", label: "Active (Paid)" },
-                    { value: "TRIALING", label: "14-Day Trial" },
-                  ]}
-                />
-                <OutlinedTextField
-                  label="Billing Cycle"
-                  value={provCycle}
-                  onChange={(v) => setProvCycle(v as BillingCycle)}
-                  options={[
-                    { value: "MONTHLY", label: "Monthly" },
-                    { value: "ANNUAL", label: "Annual" },
-                  ]}
-                />
-                <OutlinedTextField
-                  label="Owner Full Name"
-                  required
-                  value={provOwnerName}
-                  onChange={setProvOwnerName}
-                />
-                <OutlinedTextField
-                  label="Owner Username"
-                  required
-                  mono
-                  value={provOwnerUser}
-                  onChange={setProvOwnerUser}
-                />
-                <OutlinedTextField
-                  label="Owner Email"
-                  type="email"
-                  required
-                  value={provOwnerEmail}
-                  onChange={setProvOwnerEmail}
-                />
+
+            {(provErrors._form ||
+              PROVISION_FIELD_ORDER.some((f) => provErrors[f])) && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-md-error-container text-md-on-error-container text-sm"
+              >
+                {provErrors._form || "Please fix the highlighted fields below."}
               </div>
-              <OutlinedTextField
-                label="Owner Initial Password (min 8 chars)"
-                type="password"
-                required
-                value={provOwnerPass}
-                onChange={setProvOwnerPass}
-              />
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  variant="text"
-                  onClick={() => setShowProvisionModal(false)}
-                >
+            )}
+
+            {/* autoComplete="off" + "new-password" stop the browser from filling the
+                admin's own saved login into the new owner's credentials. */}
+            <form
+              onSubmit={handleProvisionSchool}
+              noValidate
+              autoComplete="off"
+              className="space-y-5"
+            >
+              <fieldset className="space-y-4">
+                <legend className="text-xs font-semibold uppercase tracking-wide text-md-on-surface-variant mb-3">
+                  School
+                </legend>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-4">
+                  <OutlinedTextField
+                    label="School Name"
+                    name="schoolName"
+                    autoComplete="off"
+                    required
+                    autoFocus
+                    maxLength={120}
+                    value={provName}
+                    errorText={provErrors.schoolName}
+                    inputRef={(el) => {
+                      provFieldRefs.current.schoolName = el;
+                    }}
+                    onChange={(v) => {
+                      setProvName(v);
+                      if (!provSlugTouched) setProvSlug(toSlug(v));
+                    }}
+                  />
+                  <OutlinedTextField
+                    label="Workspace Slug"
+                    name="workspaceSlug"
+                    autoComplete="off"
+                    required
+                    mono
+                    maxLength={48}
+                    value={provSlug}
+                    errorText={provErrors.slug}
+                    helperText={`${provSlug.replace(/-+$/, "") || "your-school"}.edu.stacklyra.com`}
+                    inputRef={(el) => {
+                      provFieldRefs.current.slug = el;
+                    }}
+                    onChange={(v) => {
+                      setProvSlugTouched(true);
+                      setProvSlug(toSlug(v));
+                    }}
+                  />
+                </div>
+              </fieldset>
+
+              <fieldset className="space-y-4">
+                <legend className="text-xs font-semibold uppercase tracking-wide text-md-on-surface-variant mb-3">
+                  Subscription
+                </legend>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-3 gap-y-4">
+                  <OutlinedTextField
+                    label="Plan"
+                    value={provPlan}
+                    onChange={(v) => setProvPlan(v as PlanCode)}
+                    options={[
+                      { value: "STARTER", label: "Starter (≤300)" },
+                      { value: "GROWTH", label: "Growth (≤1,200)" },
+                      { value: "ENTERPRISE", label: "Enterprise (Unlimited)" },
+                    ]}
+                  />
+                  <OutlinedTextField
+                    label="Billing Cycle"
+                    value={provCycle}
+                    onChange={(v) => setProvCycle(v as BillingCycle)}
+                    options={[
+                      { value: "MONTHLY", label: "Monthly" },
+                      { value: "ANNUAL", label: "Annual" },
+                    ]}
+                  />
+                  <OutlinedTextField
+                    label="Initial Status"
+                    value={provStatus}
+                    onChange={(v) => setProvStatus(v as "ACTIVE" | "TRIALING")}
+                    options={[
+                      { value: "TRIALING", label: "14-Day Trial" },
+                      { value: "ACTIVE", label: "Active (Paid)" },
+                    ]}
+                  />
+                </div>
+              </fieldset>
+
+              <fieldset className="space-y-4">
+                <legend className="text-xs font-semibold uppercase tracking-wide text-md-on-surface-variant mb-3">
+                  Owner account
+                </legend>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-4">
+                  <OutlinedTextField
+                    label="Owner Full Name"
+                    name="ownerFullName"
+                    autoComplete="off"
+                    required
+                    maxLength={100}
+                    value={provOwnerName}
+                    errorText={provErrors.ownerFullName}
+                    inputRef={(el) => {
+                      provFieldRefs.current.ownerFullName = el;
+                    }}
+                    onChange={setProvOwnerName}
+                  />
+                  <OutlinedTextField
+                    label="Owner Email"
+                    name="ownerEmail"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="off"
+                    required
+                    value={provOwnerEmail}
+                    errorText={provErrors.ownerEmail}
+                    inputRef={(el) => {
+                      provFieldRefs.current.ownerEmail = el;
+                    }}
+                    onChange={setProvOwnerEmail}
+                  />
+                  <OutlinedTextField
+                    label="Owner Username"
+                    name="newOwnerUsername"
+                    autoComplete="off"
+                    required
+                    mono
+                    maxLength={40}
+                    value={provOwnerUser}
+                    errorText={provErrors.ownerUsername}
+                    helperText="Used to sign in to the school workspace."
+                    inputRef={(el) => {
+                      provFieldRefs.current.ownerUsername = el;
+                    }}
+                    onChange={setProvOwnerUser}
+                  />
+                  <OutlinedTextField
+                    label="Initial Password"
+                    name="newOwnerPassword"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    maxLength={128}
+                    value={provOwnerPass}
+                    errorText={provErrors.ownerPassword}
+                    helperText="At least 8 characters. Share it with the owner securely."
+                    inputRef={(el) => {
+                      provFieldRefs.current.ownerPassword = el;
+                    }}
+                    onChange={setProvOwnerPass}
+                  />
+                </div>
+              </fieldset>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <Button variant="text" onClick={closeProvisionModal}>
                   Cancel
                 </Button>
                 <Button type="submit" variant="filled" disabled={busy}>

@@ -162,6 +162,23 @@
   }
 }
 
+/*
+ * Browser autofill paints its own (square, light-blue) background that ignores
+ * the field's rounded outline and the dark theme. Repaint it with an inset
+ * shadow in the field surface colour and keep the theme's text colour.
+ */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: var(--md-on-surface);
+  caret-color: var(--md-on-surface);
+  -webkit-box-shadow: 0 0 0 1000px var(--md-surface-container-lowest) inset;
+  box-shadow: 0 0 0 1000px var(--md-surface-container-lowest) inset;
+  transition: background-color 600000s 0s, color 600000s 0s;
+}
+
 .m3-state-layer {
   position: relative;
 }
