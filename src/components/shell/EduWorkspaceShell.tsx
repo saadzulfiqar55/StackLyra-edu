@@ -30,6 +30,7 @@ import { StackLyraLogo } from "@/components/ui/StackLyraLogo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import {
+  clearTenantWorkspaceCache,
   readDurableTenantSnapshotAsync,
   readTenantOutboxAsync,
   tenantStorageKeys,
@@ -83,6 +84,7 @@ export default function EduWorkspaceShell({
   const [isOnline, setIsOnline] = useState(true);
   const [snackbar, setSnackbar] = useState("");
   const [syncing, setSyncing] = useState(false);
+  const [autoSyncRequested, setAutoSyncRequested] = useState(false);
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -105,6 +107,9 @@ export default function EduWorkspaceShell({
       writeDurableTenantSnapshot(json.tenant.id, cacheKey, json);
       const pending = await readTenantOutboxAsync(json.tenant.id);
       setOutbox(pending);
+      if (pending.some((i) => i.userId === json.actor.id && !i.failedAt)) {
+        setAutoSyncRequested(true);
+      }
     } catch {
       if (data?.tenant.id) {
         const { cacheKey } = tenantStorageKeys(data.tenant.id);
@@ -138,11 +143,27 @@ export default function EduWorkspaceShell({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // The outbox store is shared per school on this device; each user only sees
+  // and replays the items they queued themselves.
+  const actorId = data?.actor.id;
+  const myPending = useMemo(
+    () => outbox.filter((i) => i.userId === actorId && !i.failedAt),
+    [outbox, actorId]
+  );
+  const myFailed = useMemo(
+    () => outbox.filter((i) => i.userId === actorId && i.failedAt),
+    [outbox, actorId]
+  );
+
   const flushOutbox = useCallback(async () => {
-    if (!data?.tenant.id || outbox.length === 0 || syncing) return;
+    if (!data?.tenant.id || myPending.length === 0 || syncing) return;
     setSyncing(true);
-    const remaining: QueuedTenantMutation[] = [];
-    for (const item of outbox) {
+    const updates = new Map<string, QueuedTenantMutation | null>(); // null = remove
+    let synced = 0;
+    let failed = 0;
+    let sessionExpired = false;
+
+    for (const item of myPending) {
       try {
         const res = await fetch(item.url, {
           method: item.method,
@@ -152,21 +173,69 @@ export default function EduWorkspaceShell({
           },
           body: JSON.stringify(item.payload),
         });
-        if (!res.ok && res.status >= 500) {
-          remaining.push(item);
+        if (res.ok) {
+          updates.set(item.id, null);
+          synced += 1;
+        } else if (res.status === 401) {
+          // Keep everything queued; it replays after the user signs in again.
+          sessionExpired = true;
+          break;
+        } else if (res.status >= 500) {
+          // Transient server error: leave queued for the next sync.
+        } else {
+          // Business rejection (validation, quota, locked period, conflict…):
+          // never retry automatically and never drop silently.
+          const errJson = await res.json().catch(() => ({}));
+          updates.set(item.id, {
+            ...item,
+            failedAt: new Date().toISOString(),
+            lastError: errJson.error || `Rejected by server (HTTP ${res.status}).`,
+          });
+          failed += 1;
         }
       } catch {
-        remaining.push(item);
+        // Network error: leave queued.
       }
     }
-    writeTenantOutbox(data.tenant.id, remaining);
-    setOutbox(remaining);
+
+    const next = outbox
+      .map((i) => (updates.has(i.id) ? updates.get(i.id)! : i))
+      .filter((i): i is QueuedTenantMutation => i !== null);
+    writeTenantOutbox(data.tenant.id, next);
+    setOutbox(next);
     setSyncing(false);
-    if (remaining.length < outbox.length) {
-      await loadBootstrap();
-      setSnackbar("Offline queue synced with PostgreSQL.");
+
+    if (sessionExpired) {
+      setNeedsLogin(true);
+      setSnackbar(
+        "Your session expired. Sign in again to sync your queued changes — they are still saved on this device."
+      );
+      return;
     }
-  }, [data?.tenant.id, outbox, syncing, loadBootstrap]);
+    if (synced > 0) await loadBootstrap();
+    if (failed > 0) {
+      setSnackbar(
+        `${failed} queued change${failed === 1 ? " was" : "s were"} rejected by the server and need${failed === 1 ? "s" : ""} attention.${synced > 0 ? ` ${synced} synced.` : ""}`
+      );
+    } else if (synced > 0) {
+      setSnackbar(`Synced ${synced} queued change${synced === 1 ? "" : "s"}.`);
+    }
+  }, [data?.tenant.id, outbox, myPending, syncing, loadBootstrap]);
+
+  // Replay the signed-in user's queue once after (re)loading the workspace.
+  useEffect(() => {
+    if (!autoSyncRequested || syncing || myPending.length === 0) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    setAutoSyncRequested(false);
+    void flushOutbox();
+  }, [autoSyncRequested, syncing, myPending.length, flushOutbox]);
+
+  function dismissFailedOutboxItem(id: string) {
+    if (!data?.tenant.id) return;
+    const next = outbox.filter((i) => i.id !== id);
+    writeTenantOutbox(data.tenant.id, next);
+    setOutbox(next);
+  }
 
   useEffect(() => {
     setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
@@ -200,6 +269,7 @@ export default function EduWorkspaceShell({
       idempotencyKey: item.idempotencyKey,
       createdAt: new Date().toISOString(),
       label: item.label,
+      userId: data.actor.id,
     };
     const next = [...outbox, entry];
     writeTenantOutbox(data.tenant.id, next);
@@ -207,7 +277,19 @@ export default function EduWorkspaceShell({
   }
 
   async function handleLogout() {
-    await fetch("/api/auth/tenant/login", { method: "DELETE" });
+    if (
+      myPending.length > 0 &&
+      !window.confirm(
+        `You have ${myPending.length} unsynced change${myPending.length === 1 ? "" : "s"} (e.g. offline fee collections). They stay saved on this device and will sync the next time you sign in here. Sign out anyway?`
+      )
+    ) {
+      return;
+    }
+    const tenantId = data?.tenant.id;
+    await fetch("/api/auth/tenant/login", { method: "DELETE" }).catch(() => undefined);
+    // Wipe cached student/guardian/fee data so the next person on this PC can't read it.
+    if (tenantId) await clearTenantWorkspaceCache(tenantId);
+    setOutbox([]);
     setNeedsLogin(true);
     setData(null);
   }
@@ -510,7 +592,7 @@ export default function EduWorkspaceShell({
 
           {/* Right Side 48px Touch-Target Action Icons & User Menu */}
           <div className="flex items-center gap-1 sm:gap-2 relative">
-            {(!isOnline || outbox.length > 0) && (
+            {(!isOnline || myPending.length > 0) && (
               <button
                 type="button"
                 onClick={() => void flushOutbox()}
@@ -526,10 +608,10 @@ export default function EduWorkspaceShell({
                 />
                 <span>
                   {!isOnline
-                    ? `Offline${outbox.length > 0 ? ` (${outbox.length})` : ""}`
+                    ? `Offline${myPending.length > 0 ? ` (${myPending.length})` : ""}`
                     : syncing
                     ? "Syncing…"
-                    : `Sync ${outbox.length} queued`}
+                    : `Sync ${myPending.length} queued`}
                 </span>
               </button>
             )}
@@ -626,6 +708,43 @@ export default function EduWorkspaceShell({
             isReadOnlyLocked={data.tenant.isReadOnlyLocked}
             onOpenBilling={() => setTab("billing")}
           />
+
+          {myFailed.length > 0 && (
+            <div
+              role="alert"
+              className="mb-6 p-4 rounded-2xl border border-md-error/30 bg-md-error-container text-md-on-error-container space-y-2"
+            >
+              <div className="text-sm font-semibold">
+                {myFailed.length} offline change{myFailed.length === 1 ? " was" : "s were"} rejected by the server and{" "}
+                {myFailed.length === 1 ? "was" : "were"} not saved
+              </div>
+              <p className="text-xs">
+                Re-enter these manually (for fee collections, check the cash drawer), then dismiss each one.
+              </p>
+              <ul className="space-y-1.5">
+                {myFailed.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex items-start justify-between gap-3 text-xs bg-md-surface-container-lowest/60 rounded-lg px-3 py-2"
+                  >
+                    <span>
+                      <span className="font-medium">{item.label}</span>
+                      <span className="block opacity-80">
+                        Queued {new Date(item.createdAt).toLocaleString()} · {item.lastError}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => dismissFailedOutboxItem(item.id)}
+                      className="shrink-0 underline font-medium"
+                    >
+                      Dismiss
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {tab === "dashboard" && (
             <DashboardView data={data} onNavigate={setTab} />

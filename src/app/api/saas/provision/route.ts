@@ -4,6 +4,8 @@ import { signTenantJwt, TENANT_COOKIE_NAME } from "@/core/auth/jwt";
 import { toApiErrorResponse } from "@/core/db/http-errors";
 import { provisionSchoolTenant } from "@/core/saas/provision.service";
 import { DEV_TENANT_COOKIE } from "@/core/saas/tenant-host";
+import { assertPublicSignupEnabled } from "@/core/saas/signup-gate";
+import { clientIp, enforceRateLimit } from "@/core/security/rate-limit";
 
 const ProvisionSchema = z.object({
   schoolName: z.string().min(2).max(120),
@@ -24,6 +26,8 @@ const ProvisionSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
+    assertPublicSignupEnabled();
+    await enforceRateLimit(`provision:ip:${clientIp(req)}`, 3, 60 * 60, "signups from your network");
     const body = await req.json();
     const parsed = ProvisionSchema.parse(body);
 

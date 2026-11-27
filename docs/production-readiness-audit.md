@@ -5,6 +5,19 @@
 
 > **Update 2026-11-27:** fixes for P0-1 to P0-6 are in the working tree, not yet committed. They typecheck and build. The DB connection now uses verified TLS with the Supabase Root 2021 CA (`certs/supabase-ca.crt`). Migration `0002_ledger_immutability.sql` has been applied. `verify-rls` passes 5/5, and a throwaway end-to-end test passed 15/15: concurrent same-key and cross-cashier payments, payment reversal, the reversal guards, the append-only ledger triggers, and deleting a tenant that has ledger history. That last result means P1-10's deletion concern did not reproduce. Still open from the P0 list: teacher-to-section scoping (there's no UI for assigning teachers yet) and the parent portal (parents are blocked for now).
 
+> **Update 2 (second pass, after cross-checking the Antigravity audit):** the following are now fixed in the working tree, and migration `0003_hardening.sql` is applied:
+> - **Offline payment queue:** keeps 4xx failures and shows them instead of dropping them, replays only the signed-in user's own items, and logout wipes the cached school data.
+> - **Logins:** per-IP and per-account rate limits with lockout, async scrypt, and identical errors and timing for unknown schools or users.
+> - **Public signup:** closed unless `PUBLIC_SIGNUP_ENABLED=true`, and rate-limited when open.
+> - **Bank-transfer (IBFT) invoices:** strict state transitions under row locks, numbers from a sequence, and paid periods extended from the current end date. Stripe/Paddle proformas are refused until a real integration exists.
+> - **Platform actions:** destructive or money-related actions require `PLATFORM_SUPER_ADMIN`.
+> - **Errors:** generic 500s with a reference ID, and Postgres conflicts mapped to friendly 409s.
+> - **Challans:** a partial unique index stops a student being billed twice for the same month, and FIXED discounts are applied once per challan.
+> - **Database:** the connection pool is limited to 3 per instance on Vercel. `stacklyra_app` has no access to platform tables and only RLS-scoped reads of billing tables.
+> - **Subscriptions:** a daily Vercel Cron job (`/api/cron/subscriptions`) moves lapsed ACTIVE schools to PAST_DUE and expired grace periods to SUSPENDED.
+>
+> A DB test passed 20/20, and `verify-rls` passed 5/5.
+
 Severity: **P0** = must fix before any real school uses it · **P1** = before paid launch · **P2** = hardening / scale.
 
 ---

@@ -16,7 +16,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const admin = await requirePlatformSession();
+    const admin = await requirePlatformSession("PLATFORM_SUPER_ADMIN");
     const { id } = await context.params;
     const body = await req.json();
     const parsed = UpdateTenantSchema.parse(body);
@@ -33,7 +33,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const admin = await requirePlatformSession();
+    const admin = await requirePlatformSession("PLATFORM_SUPER_ADMIN");
     const { id } = await context.params;
 
     const result = await PlatformService.deleteTenant(id, admin);

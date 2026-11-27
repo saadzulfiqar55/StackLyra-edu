@@ -128,13 +128,26 @@ export async function tryResolvePlatformSession(): Promise<AuthenticatedPlatform
   };
 }
 
-export async function requirePlatformSession(): Promise<AuthenticatedPlatformActor> {
+/**
+ * `requiredRole: "PLATFORM_SUPER_ADMIN"` gates destructive or money-related
+ * control-plane actions; PLATFORM_SUPPORT keeps read-only access.
+ */
+export async function requirePlatformSession(
+  requiredRole?: PlatformRole
+): Promise<AuthenticatedPlatformActor> {
   const admin = await tryResolvePlatformSession();
   if (!admin) {
     throw new AuthError(
       "UNAUTHENTICATED",
       401,
       "Platform Control Plane authentication required."
+    );
+  }
+  if (requiredRole && admin.role !== requiredRole) {
+    throw new AuthError(
+      "FORBIDDEN",
+      403,
+      `This action requires the ${requiredRole} role.`
     );
   }
   return admin;

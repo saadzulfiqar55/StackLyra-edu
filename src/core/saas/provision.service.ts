@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import { getDb } from "@/db";
+import { getDb, type DbTransaction } from "@/db";
 import {
   plans,
   platformAuditLogs,
@@ -103,7 +103,11 @@ export interface ProvisionedSchoolResult {
  * - ZERO fake students, guardians, classes, challans, vouchers, or staff.
  */
 export async function provisionSchoolTenant(
-  input: ProvisionSchoolInput
+  input: ProvisionSchoolInput,
+  options: {
+    /** Runs inside the same transaction after seeding, so callers can extend provisioning atomically. */
+    afterCreate?: (tx: DbTransaction, result: ProvisionedSchoolResult) => Promise<void>;
+  } = {}
 ): Promise<ProvisionedSchoolResult> {
   const slug = normalizeSlug(input.slug);
   assertValidSlug(slug);
@@ -199,7 +203,7 @@ export async function provisionSchoolTenant(
         email: input.ownerEmail.trim().toLowerCase(),
         fullName: input.ownerFullName.trim(),
         phone: input.ownerPhone?.trim() || "",
-        passwordHash: hashPassword(input.ownerPassword),
+        passwordHash: await hashPassword(input.ownerPassword),
         role: "TENANT_OWNER",
         isActive: true,
       })
@@ -321,7 +325,7 @@ export async function provisionSchoolTenant(
       },
     });
 
-    return {
+    const result: ProvisionedSchoolResult = {
       tenant,
       owner: {
         id: owner.id,
@@ -333,5 +337,7 @@ export async function provisionSchoolTenant(
       },
       planCode: plan.code,
     };
+    if (options.afterCreate) await options.afterCreate(tx, result);
+    return result;
   });
 }

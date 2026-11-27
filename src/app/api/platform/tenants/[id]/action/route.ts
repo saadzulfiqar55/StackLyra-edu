@@ -27,7 +27,7 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const admin = await requirePlatformSession();
+    const admin = await requirePlatformSession("PLATFORM_SUPER_ADMIN");
     const { id } = await context.params;
     const body = await req.json();
     const parsed = ActionSchema.parse(body);

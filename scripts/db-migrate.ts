@@ -33,6 +33,17 @@ async function main() {
       );
     `);
 
+    // Create the non-bypass runtime role first: migrations reference it in policies.
+    // Ensure non-bypass runtime role `stacklyra_app` exists and current user can SET LOCAL ROLE to it
+    await client.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'stacklyra_app') THEN
+          CREATE ROLE stacklyra_app NOLOGIN;
+        END IF;
+        EXECUTE format('GRANT stacklyra_app TO %I', current_user);
+      END $$;
+    `);
     const drizzleDir = path.join(process.cwd(), "drizzle");
     const sqlFiles = fs
       .readdirSync(drizzleDir)
@@ -72,21 +83,25 @@ async function main() {
       }
     }
 
-    // Ensure non-bypass runtime role `stacklyra_app` exists and current user can SET LOCAL ROLE to it
-    await client.query(`
-      DO $$
-      BEGIN
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'stacklyra_app') THEN
-          CREATE ROLE stacklyra_app NOLOGIN;
-        END IF;
-        EXECUTE format('GRANT stacklyra_app TO %I', current_user);
-      END $$;
-    `);
     await client.query(`
       GRANT USAGE ON SCHEMA public TO stacklyra_app;
       GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO stacklyra_app;
       GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO stacklyra_app;
-      GRANT EXECUTE ON FUNCTION platform_tenant_usage_summary() TO stacklyra_app;
+
+      -- Platform/control-plane tables: tenant code gets no access at all
+      -- (platform_users holds the super-admin password hashes).
+      REVOKE ALL ON
+        platform_users, platform_audit_logs, billing_webhook_events, tenants,
+        rate_limit_buckets, _stacklyra_migrations
+      FROM stacklyra_app;
+      REVOKE USAGE, SELECT ON SEQUENCE billing_invoice_no_seq FROM stacklyra_app;
+
+      -- Billing tables tenants need to see: read-only, row-scoped by RLS (migration 0003).
+      REVOKE ALL ON subscriptions, billing_invoices, tenant_entitlement_overrides, plans FROM stacklyra_app;
+      GRANT SELECT ON subscriptions, billing_invoices, tenant_entitlement_overrides, plans TO stacklyra_app;
+
+      -- Aggregate counts for the platform console only; tenants must not enumerate other schools.
+      REVOKE EXECUTE ON FUNCTION platform_tenant_usage_summary() FROM PUBLIC, stacklyra_app;
     `);
     console.log("[db:migrate] Configured NOBYPASSRLS role `stacklyra_app` and permissions.");
 
@@ -200,7 +215,7 @@ async function main() {
             : "PLATFORM_ADMIN_RESET_PASSWORD=true requires PLATFORM_ADMIN_PASSWORD (min 12 chars)."
         );
       }
-      const passwordHash = hashPassword(adminPass);
+      const passwordHash = await hashPassword(adminPass);
       if (existingAdmin.rowCount === 0) {
         await client.query(
           `

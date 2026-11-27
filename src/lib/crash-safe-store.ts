@@ -15,6 +15,11 @@ export interface QueuedTenantMutation {
   idempotencyKey: string;
   createdAt: string;
   label: string;
+  /** The signed-in user who queued it. Only that user's session may replay it. */
+  userId?: string;
+  /** Set when the server rejected it (4xx). Failed items are never auto-retried. */
+  failedAt?: string;
+  lastError?: string;
 }
 
 const STORE_KV = "kv";
@@ -211,4 +216,41 @@ export async function readTenantOutboxAsync(
   if (idbItems.length > 0) return idbItems;
   const lsItems = readSyncTenantJson<QueuedTenantMutation[]>(outboxKey);
   return Array.isArray(lsItems) ? lsItems : [];
+}
+
+/**
+ * Removes cached school data (workspace snapshot with student/guardian/fee
+ * records, attendance and fee drafts) from this browser. Called on sign-out so
+ * the next person on a shared office PC cannot read it. The outbox is kept:
+ * items are owned by the user who queued them and are only replayed by them.
+ */
+export async function clearTenantWorkspaceCache(tenantId: string): Promise<void> {
+  if (typeof window === "undefined") return;
+  const { cacheKey, attendanceDraftKey, feePosDraftKey } = tenantStorageKeys(tenantId);
+  for (const key of [cacheKey, attendanceDraftKey, feePosDraftKey]) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // ignore
+    }
+  }
+  const db = await openTenantIdb(tenantId);
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_KV, "readwrite");
+      tx.objectStore(STORE_KV).clear();
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
 }

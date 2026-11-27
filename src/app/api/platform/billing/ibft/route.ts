@@ -12,7 +12,7 @@ const ReviewIbftSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
-    const admin = await requirePlatformSession();
+    const admin = await requirePlatformSession("PLATFORM_SUPER_ADMIN");
     const body = await req.json();
     const parsed = ReviewIbftSchema.parse(body);
 

@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
             email: r.email.trim().toLowerCase(),
             fullName: r.fullName.trim(),
             phone: r.phone?.trim() || "",
-            passwordHash: hashPassword(r.password),
+            passwordHash: await hashPassword(r.password),
             role: r.role,
             isActive: true,
           });

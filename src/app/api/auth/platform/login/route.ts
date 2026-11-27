@@ -4,7 +4,15 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { platformAuditLogs, platformUsers } from "@/db/schema/platform";
 import { PLATFORM_COOKIE_NAME, signPlatformJwt } from "@/core/auth/jwt";
-import { verifyPassword } from "@/core/auth/password";
+import { burnPasswordCheck, verifyPassword } from "@/core/auth/password";
+import {
+  assertNotLockedOut,
+  clearBucket,
+  clientIp,
+  enforceRateLimit,
+  LOGIN_LIMITS,
+  recordFailure,
+} from "@/core/security/rate-limit";
 import { tryResolvePlatformSession } from "@/core/auth/session";
 import { AuthError, toApiErrorResponse } from "@/core/db/http-errors";
 
@@ -24,27 +32,40 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    await enforceRateLimit(
+      `login:platform:ip:${clientIp(req)}`,
+      // Stricter than tenant login: this is the whole platform's control plane.
+      10,
+      LOGIN_LIMITS.perIp.windowSec,
+      "sign-in attempts from your network"
+    );
+
     const body = await req.json();
     const parsed = PlatformLoginSchema.parse(body);
+    const username = parsed.username.trim().toLowerCase();
+    const accountKey = `login:platform:acct:${username}`;
+    await assertNotLockedOut(accountKey, 5, LOGIN_LIMITS.perAccountFailures.windowSec);
 
     const db = getDb();
     const [admin] = await db
       .select()
       .from(platformUsers)
-      .where(eq(platformUsers.username, parsed.username.trim().toLowerCase()))
+      .where(eq(platformUsers.username, username))
       .limit(1);
 
-    if (
-      !admin ||
-      !admin.isActive ||
-      !verifyPassword(parsed.password, admin.passwordHash)
-    ) {
+    const passwordOk = admin
+      ? await verifyPassword(parsed.password, admin.passwordHash)
+      : (await burnPasswordCheck(parsed.password), false);
+
+    if (!admin || !admin.isActive || !passwordOk) {
+      await recordFailure(accountKey, LOGIN_LIMITS.perAccountFailures.windowSec);
       throw new AuthError(
         "UNAUTHENTICATED",
         401,
         "Invalid Platform Control Plane credentials."
       );
     }
+    await clearBucket(accountKey);
 
     await db
       .update(platformUsers)

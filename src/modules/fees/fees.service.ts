@@ -311,8 +311,21 @@ export const FeesService = {
 
       if (candidateLines.length === 0) continue;
 
+      // Only discounts valid for the billed month apply (validFrom/validTo are dates).
+      const monthStart = `${input.billingMonth}-01`;
+      const monthEnd = `${input.billingMonth}-31`;
       const stuDiscounts = allDiscounts.filter(
-        (d) => d.studentId === enr.studentId
+        (d) =>
+          d.studentId === enr.studentId &&
+          (!d.validFrom || d.validFrom <= monthEnd) &&
+          (!d.validTo || d.validTo >= monthStart)
+      );
+      // A FIXED discount is an amount per challan, not per line: track how much
+      // of each one is still unused while walking the lines.
+      const fixedRemaining = new Map(
+        stuDiscounts
+          .filter((d) => d.discountType !== "PERCENT")
+          .map((d) => [d.id, Math.max(0, d.value)])
       );
 
       let totalGross = 0;
@@ -328,15 +341,23 @@ export const FeesService = {
 
       for (const line of candidateLines) {
         let lineDiscount = 0;
+        // Percentages first, then fixed amounts fill the remaining line value.
         for (const d of stuDiscounts) {
           if (d.feeHeadId && d.feeHeadId !== line.feeHeadId) continue;
           if (d.discountType === "PERCENT") {
             lineDiscount += multiplyMinorByRate(line.grossMinor, d.value);
-          } else {
-            lineDiscount += d.value;
           }
         }
         lineDiscount = Math.min(line.grossMinor, Math.max(0, lineDiscount));
+        for (const d of stuDiscounts) {
+          if (d.discountType === "PERCENT") continue;
+          if (d.feeHeadId && d.feeHeadId !== line.feeHeadId) continue;
+          const available = fixedRemaining.get(d.id) ?? 0;
+          const take = Math.min(available, line.grossMinor - lineDiscount);
+          if (take <= 0) continue;
+          lineDiscount += take;
+          fixedRemaining.set(d.id, available - take);
+        }
         const netMinor = subtractMinor(line.grossMinor, lineDiscount);
         totalGross = addMinor(totalGross, line.grossMinor);
         totalDiscount = addMinor(totalDiscount, lineDiscount);

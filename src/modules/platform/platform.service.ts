@@ -266,10 +266,19 @@ export const PlatformService = {
         .select()
         .from(billingInvoices)
         .where(eq(billingInvoices.id, invoiceId))
-        .limit(1);
+        .limit(1)
+        .for("update");
 
       if (!inv) {
         throw new DomainError("INVOICE_NOT_FOUND", 404, "Billing invoice not found.");
+      }
+      // Only a submitted transfer slip can be approved or rejected, exactly once.
+      if (inv.status !== "SUBMITTED_FOR_REVIEW") {
+        throw new DomainError(
+          "INVOICE_STATE_CONFLICT",
+          409,
+          `Invoice ${inv.invoiceNo} is ${inv.status}; only invoices awaiting review can be ${decision === "APPROVE" ? "approved" : "rejected"}.`
+        );
       }
 
       const now = new Date();
@@ -285,10 +294,25 @@ export const PlatformService = {
           })
           .where(eq(billingInvoices.id, invoiceId));
       } else {
-        const periodDays = inv.billingCycle === "ANNUAL" ? 365 : 30;
-        const periodEnd = new Date(
-          now.getTime() + periodDays * 24 * 60 * 60 * 1000
-        );
+        const [sub] = await tx
+          .select()
+          .from(subscriptions)
+          .where(eq(subscriptions.id, inv.subscriptionId))
+          .limit(1)
+          .for("update");
+
+        // Renewal paid early extends from the current paid-up date instead of
+        // discarding the remaining days; trials and lapsed plans start today.
+        const periodStart =
+          sub && sub.status === "ACTIVE" && sub.currentPeriodEnd > now
+            ? sub.currentPeriodEnd
+            : now;
+        const periodEnd = new Date(periodStart);
+        if (inv.billingCycle === "ANNUAL") {
+          periodEnd.setUTCFullYear(periodEnd.getUTCFullYear() + 1);
+        } else {
+          periodEnd.setUTCMonth(periodEnd.getUTCMonth() + 1);
+        }
 
         await tx
           .update(billingInvoices)
@@ -308,7 +332,7 @@ export const PlatformService = {
             planId: inv.planId,
             billingCycle: inv.billingCycle,
             status: "ACTIVE",
-            currentPeriodStart: now,
+            currentPeriodStart: periodStart,
             currentPeriodEnd: periodEnd,
             updatedAt: now,
           })
@@ -349,42 +373,45 @@ export const PlatformService = {
     input: ProvisionSchoolInput & { initialStatus?: "TRIALING" | "ACTIVE" },
     actor: AuthenticatedPlatformActor
   ) {
-    const provisioned = await provisionSchoolTenant(input);
-    const db = getDb();
+    // Tenant creation, activation and the audit entry commit or roll back together.
+    const provisioned = await provisionSchoolTenant(input, {
+      afterCreate: async (tx, result) => {
+        if (input.initialStatus === "ACTIVE") {
+          const now = new Date();
+          const periodEnd = new Date(now);
+          if (input.billingCycle === "ANNUAL") {
+            periodEnd.setUTCFullYear(periodEnd.getUTCFullYear() + 1);
+          } else {
+            periodEnd.setUTCMonth(periodEnd.getUTCMonth() + 1);
+          }
+          await tx
+            .update(tenants)
+            .set({ status: "ACTIVE", graceEndsAt: null, updatedAt: now })
+            .where(eq(tenants.id, result.tenant.id));
+          await tx
+            .update(subscriptions)
+            .set({
+              status: "ACTIVE",
+              currentPeriodStart: now,
+              currentPeriodEnd: periodEnd,
+              updatedAt: now,
+            })
+            .where(eq(subscriptions.tenantId, result.tenant.id));
+          result.tenant = { ...result.tenant, status: "ACTIVE", graceEndsAt: null };
+        }
 
-    if (input.initialStatus === "ACTIVE") {
-      const now = new Date();
-      const periodDays = input.billingCycle === "ANNUAL" ? 365 : 30;
-      const periodEnd = new Date(
-        now.getTime() + periodDays * 24 * 60 * 60 * 1000
-      );
-
-      await db
-        .update(tenants)
-        .set({ status: "ACTIVE", graceEndsAt: null, updatedAt: now })
-        .where(eq(tenants.id, provisioned.tenant.id));
-
-      await db
-        .update(subscriptions)
-        .set({
-          status: "ACTIVE",
-          currentPeriodStart: now,
-          currentPeriodEnd: periodEnd,
-          updatedAt: now,
-        })
-        .where(eq(subscriptions.tenantId, provisioned.tenant.id));
-    }
-
-    await db.insert(platformAuditLogs).values({
-      actorPlatformUserId: actor.id,
-      targetTenantId: provisioned.tenant.id,
-      action: "PLATFORM_PROVISIONED_TENANT",
-      entityType: "Tenant",
-      entityId: provisioned.tenant.id,
-      metadata: {
-        slug: provisioned.tenant.slug,
-        planCode: input.planCode,
-        initialStatus: input.initialStatus || "TRIALING",
+        await tx.insert(platformAuditLogs).values({
+          actorPlatformUserId: actor.id,
+          targetTenantId: result.tenant.id,
+          action: "PLATFORM_PROVISIONED_TENANT",
+          entityType: "Tenant",
+          entityId: result.tenant.id,
+          metadata: {
+            slug: result.tenant.slug,
+            planCode: input.planCode,
+            initialStatus: input.initialStatus || "TRIALING",
+          },
+        });
       },
     });
 

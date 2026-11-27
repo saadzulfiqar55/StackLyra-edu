@@ -105,7 +105,7 @@ export async function PATCH(
             role: nextRole,
             isActive: nextActive,
             passwordHash: parsed.password
-              ? hashPassword(parsed.password)
+              ? await hashPassword(parsed.password)
               : existing.passwordHash,
             updatedAt: new Date(),
           })

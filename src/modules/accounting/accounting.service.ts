@@ -35,7 +35,9 @@ export const AccountingService = {
       .limit(1);
 
     if (period?.isLocked) {
-      throw new Error(
+      throw new DomainError(
+        "FISCAL_PERIOD_LOCKED",
+        409,
         `Fiscal Period Locked: Cannot post or mutate transactions in closed period "${period.label}" (${period.periodKey}).`
       );
     }

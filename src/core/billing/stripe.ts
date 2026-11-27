@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { DomainError } from "@/core/db/http-errors";
 import type { BillingProvider, CheckoutInput, CheckoutOrProformaResult, VerifiedWebhookEvent } from "./provider";
 
 export class StripeBillingProvider implements BillingProvider {
@@ -8,7 +9,9 @@ export class StripeBillingProvider implements BillingProvider {
     input: CheckoutInput
   ): Promise<CheckoutOrProformaResult> {
     if (!process.env.STRIPE_SECRET_KEY?.trim()) {
-      throw new Error(
+      throw new DomainError(
+        "BILLING_PROVIDER_NOT_CONFIGURED",
+        503,
         "Stripe is not configured on this environment (missing STRIPE_SECRET_KEY). Use Pakistan IBFT Bank Transfer or configure Stripe env vars."
       );
     }
@@ -25,10 +28,10 @@ export class StripeBillingProvider implements BillingProvider {
   ): Promise<VerifiedWebhookEvent> {
     const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
     if (!secret) {
-      throw new Error("STRIPE_WEBHOOK_SECRET is not configured.");
+      throw new DomainError("BILLING_PROVIDER_NOT_CONFIGURED", 503, "STRIPE_WEBHOOK_SECRET is not configured.");
     }
     if (!signatureHeader) {
-      throw new Error("Missing Stripe-Signature header.");
+      throw new DomainError("INVALID_WEBHOOK_SIGNATURE", 400, "Missing Stripe-Signature header.");
     }
 
     const parts = Object.fromEntries(
@@ -37,7 +40,7 @@ export class StripeBillingProvider implements BillingProvider {
     const timestamp = parts.t;
     const signature = parts.v1;
     if (!timestamp || !signature) {
-      throw new Error("Invalid Stripe-Signature format.");
+      throw new DomainError("INVALID_WEBHOOK_SIGNATURE", 400, "Invalid Stripe-Signature format.");
     }
 
     const expected = crypto
@@ -51,7 +54,7 @@ export class StripeBillingProvider implements BillingProvider {
       expBuf.length !== sigBuf.length ||
       !crypto.timingSafeEqual(expBuf, sigBuf)
     ) {
-      throw new Error("Invalid Stripe webhook signature.");
+      throw new DomainError("INVALID_WEBHOOK_SIGNATURE", 400, "Invalid Stripe webhook signature.");
     }
 
     const event = JSON.parse(rawBody) as {

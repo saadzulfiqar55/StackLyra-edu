@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import {
@@ -24,7 +24,14 @@ const SubmitIbftSchema = z.object({
   invoiceId: z.string().uuid(),
   ibftReferenceNo: z.string().min(4).max(80),
   ibftBankName: z.string().min(2).max(80),
-  ibftReceiptUrl: z.string().max(300).optional(),
+  ibftReceiptUrl: z
+    .string()
+    .trim()
+    .max(300)
+    .url("Receipt link must be a valid URL.")
+    .refine((u) => u.startsWith("https://"), "Receipt link must start with https://.")
+    .optional()
+    .or(z.literal("")),
 });
 
 export async function GET() {
@@ -70,115 +77,191 @@ export async function POST(req: NextRequest) {
 
     if (body?.action === "SUBMIT_IBFT") {
       const parsed = SubmitIbftSchema.parse(body);
-      const [inv] = await db
-        .select()
-        .from(billingInvoices)
-        .where(
-          and(
-            eq(billingInvoices.id, parsed.invoiceId),
-            eq(billingInvoices.tenantId, actor.tenantId)
+
+      const updated = await db.transaction(async (tx) => {
+        // Row lock: concurrent submit/review of the same invoice is serialised.
+        const [inv] = await tx
+          .select()
+          .from(billingInvoices)
+          .where(
+            and(
+              eq(billingInvoices.id, parsed.invoiceId),
+              eq(billingInvoices.tenantId, actor.tenantId)
+            )
           )
-        )
-        .limit(1);
+          .limit(1)
+          .for("update");
 
-      if (!inv) {
-        throw new DomainError(
-          "INVOICE_NOT_FOUND",
-          404,
-          "Proforma invoice not found."
-        );
-      }
+        if (!inv) {
+          throw new DomainError("INVOICE_NOT_FOUND", 404, "Proforma invoice not found.");
+        }
+        if (inv.provider !== "MANUAL_IBFT") {
+          throw new DomainError(
+            "INVOICE_NOT_IBFT",
+            409,
+            `Invoice ${inv.invoiceNo} is not a bank-transfer invoice.`
+          );
+        }
+        // Allowed: first submission, or resubmission after the platform rejected it.
+        if (inv.status !== "PROFORMA_PENDING" && inv.status !== "FAILED") {
+          throw new DomainError(
+            "INVOICE_STATE_CONFLICT",
+            409,
+            inv.status === "PAID"
+              ? `Invoice ${inv.invoiceNo} is already paid.`
+              : inv.status === "SUBMITTED_FOR_REVIEW"
+              ? `A transfer slip for ${inv.invoiceNo} is already under review.`
+              : `Invoice ${inv.invoiceNo} can no longer accept a transfer slip (${inv.status}).`
+          );
+        }
 
-      const [updated] = await db
-        .update(billingInvoices)
-        .set({
-          status: "SUBMITTED_FOR_REVIEW",
-          ibftReferenceNo: parsed.ibftReferenceNo.trim(),
-          ibftBankName: parsed.ibftBankName.trim(),
-          ibftReceiptUrl: parsed.ibftReceiptUrl?.trim() || null,
-          ibftSubmittedAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .where(eq(billingInvoices.id, inv.id))
-        .returning();
+        const [row] = await tx
+          .update(billingInvoices)
+          .set({
+            status: "SUBMITTED_FOR_REVIEW",
+            ibftReferenceNo: parsed.ibftReferenceNo.trim(),
+            ibftBankName: parsed.ibftBankName.trim(),
+            ibftReceiptUrl: parsed.ibftReceiptUrl?.trim() || null,
+            ibftSubmittedAt: new Date(),
+            reviewNotes: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(billingInvoices.id, inv.id))
+          .returning();
 
-      await db.insert(platformAuditLogs).values({
-        targetTenantId: actor.tenantId,
-        action: "IBFT_SLIP_SUBMITTED",
-        entityType: "BillingInvoice",
-        entityId: inv.id,
-        metadata: {
-          invoiceNo: inv.invoiceNo,
-          ibftReferenceNo: parsed.ibftReferenceNo,
-          ibftBankName: parsed.ibftBankName,
-        },
+        await tx.insert(platformAuditLogs).values({
+          targetTenantId: actor.tenantId,
+          action: "IBFT_SLIP_SUBMITTED",
+          entityType: "BillingInvoice",
+          entityId: inv.id,
+          metadata: {
+            invoiceNo: inv.invoiceNo,
+            previousStatus: inv.status,
+            ibftReferenceNo: parsed.ibftReferenceNo,
+            ibftBankName: parsed.ibftBankName,
+            submittedByUserId: actor.id,
+          },
+        });
+
+        return row;
       });
 
       return NextResponse.json({ invoice: updated });
     }
 
     const parsed = CreateProformaSchema.parse(body);
-
-    const [plan] = await db
-      .select()
-      .from(plans)
-      .where(eq(plans.code, parsed.planCode))
-      .limit(1);
-    if (!plan) {
-      throw new DomainError("PLAN_NOT_FOUND", 404, "Plan not found.");
-    }
-
-    const [sub] = await db
-      .select()
-      .from(subscriptions)
-      .where(eq(subscriptions.tenantId, actor.tenantId))
-      .limit(1);
-    if (!sub) {
+    if (parsed.provider !== "MANUAL_IBFT") {
+      // Stripe/Paddle adapters are stubs (no real checkout); refuse until integrated.
       throw new DomainError(
-        "SUBSCRIPTION_NOT_FOUND",
-        404,
-        "Subscription record missing."
+        "PROVIDER_UNAVAILABLE",
+        400,
+        "Card payments are not available yet. Please pay by bank transfer (IBFT)."
       );
     }
 
-    const amountMinor =
-      parsed.billingCycle === "ANNUAL"
-        ? plan.annualPriceMinor
-        : plan.monthlyPriceMinor;
+    const result = await db.transaction(async (tx) => {
+      const [plan] = await tx
+        .select()
+        .from(plans)
+        .where(and(eq(plans.code, parsed.planCode), eq(plans.isActive, true)))
+        .limit(1);
+      if (!plan) {
+        throw new DomainError("PLAN_NOT_FOUND", 404, "Plan not found.");
+      }
 
-    const providerAdapter = getBillingProvider(parsed.provider);
-    const checkout = await providerAdapter.createCheckoutOrProforma({
-      tenantId: actor.tenantId,
-      tenantSlug: actor.tenantSlug,
-      planId: plan.id,
-      planCode: plan.code,
-      billingCycle: parsed.billingCycle,
-      amountMinor,
-      currency: plan.currency,
+      // Lock the subscription row so two proforma requests can't race each other.
+      const [sub] = await tx
+        .select()
+        .from(subscriptions)
+        .where(eq(subscriptions.tenantId, actor.tenantId))
+        .limit(1)
+        .for("update");
+      if (!sub) {
+        throw new DomainError("SUBSCRIPTION_NOT_FOUND", 404, "Subscription record missing.");
+      }
+
+      const open = await tx
+        .select()
+        .from(billingInvoices)
+        .where(
+          and(
+            eq(billingInvoices.tenantId, actor.tenantId),
+            inArray(billingInvoices.status, ["PROFORMA_PENDING", "SUBMITTED_FOR_REVIEW"])
+          )
+        );
+
+      const underReview = open.find((i) => i.status === "SUBMITTED_FOR_REVIEW");
+      if (underReview) {
+        throw new DomainError(
+          "INVOICE_UNDER_REVIEW",
+          409,
+          `Invoice ${underReview.invoiceNo} is awaiting payment verification. Wait for it to be approved or rejected before creating another.`
+        );
+      }
+
+      const amountMinor =
+        parsed.billingCycle === "ANNUAL" ? plan.annualPriceMinor : plan.monthlyPriceMinor;
+
+      // Reuse an identical open proforma instead of piling up duplicates.
+      const sameOpen = open.find(
+        (i) =>
+          i.status === "PROFORMA_PENDING" &&
+          i.planId === plan.id &&
+          i.billingCycle === parsed.billingCycle &&
+          i.amountMinor === amountMinor
+      );
+      if (sameOpen) return { invoice: sameOpen, plan, reused: true };
+
+      // Any other unpaid proforma is superseded by the new one.
+      if (open.length > 0) {
+        await tx
+          .update(billingInvoices)
+          .set({ status: "VOID", reviewNotes: "Superseded by a newer proforma.", updatedAt: new Date() })
+          .where(
+            and(
+              eq(billingInvoices.tenantId, actor.tenantId),
+              eq(billingInvoices.status, "PROFORMA_PENDING")
+            )
+          );
+      }
+
+      const seq = await tx.execute<{ n: string }>(sql`SELECT nextval('billing_invoice_no_seq') AS n`);
+      const invoiceNo = `INV-${new Date().getUTCFullYear()}-${String(seq.rows[0].n).padStart(6, "0")}`;
+      const dueDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+      const [invoice] = await tx
+        .insert(billingInvoices)
+        .values({
+          tenantId: actor.tenantId,
+          subscriptionId: sub.id,
+          planId: plan.id,
+          billingCycle: parsed.billingCycle,
+          invoiceNo,
+          provider: "MANUAL_IBFT",
+          amountMinor,
+          currency: plan.currency,
+          status: "PROFORMA_PENDING",
+          dueDate,
+        })
+        .returning();
+
+      return { invoice, plan, reused: false };
     });
 
-    const invoiceNo = `INV-${new Date().getFullYear()}-${Math.floor(
-      100000 + Math.random() * 899999
-    )}`;
-    const dueDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const checkout = await getBillingProvider("MANUAL_IBFT").createCheckoutOrProforma({
+      tenantId: actor.tenantId,
+      tenantSlug: actor.tenantSlug,
+      planId: result.plan.id,
+      planCode: result.plan.code,
+      billingCycle: parsed.billingCycle,
+      amountMinor: result.invoice.amountMinor,
+      currency: result.plan.currency,
+    });
 
-    const [invoice] = await db
-      .insert(billingInvoices)
-      .values({
-        tenantId: actor.tenantId,
-        subscriptionId: sub.id,
-        planId: plan.id,
-        billingCycle: parsed.billingCycle,
-        invoiceNo,
-        provider: parsed.provider,
-        amountMinor,
-        currency: plan.currency,
-        status: "PROFORMA_PENDING",
-        dueDate,
-      })
-      .returning();
-
-    return NextResponse.json({ invoice, checkout }, { status: 201 });
+    return NextResponse.json(
+      { invoice: result.invoice, checkout, reused: result.reused },
+      { status: result.reused ? 200 : 201 }
+    );
   } catch (err) {
     return toApiErrorResponse(err);
   }

@@ -79,10 +79,21 @@ export function resolvePgSsl(connectionString: string): ConnectionOptions | unde
   return { rejectUnauthorized: true };
 }
 
+/**
+ * Per-instance pool size. Serverless platforms (Vercel) run many instances,
+ * each with its own pool, so keep this small against the Supabase transaction
+ * pooler. Override with DATABASE_POOL_MAX for long-running servers.
+ */
+function poolMax(): number {
+  const configured = Number(process.env.DATABASE_POOL_MAX);
+  if (Number.isInteger(configured) && configured > 0) return configured;
+  return process.env.VERCEL ? 3 : 10;
+}
+
 export function createPgPool(connectionString: string): Pool {
   return new Pool({
     connectionString,
-    max: 10,
+    max: poolMax(),
     idleTimeoutMillis: 20_000,
     connectionTimeoutMillis: 10_000,
     ssl: resolvePgSsl(connectionString),
