@@ -4,6 +4,7 @@ import { z } from "zod";
 import { users } from "@/db/schema/tenant";
 import { hashPassword } from "@/core/auth/password";
 import { requireTenantSession } from "@/core/auth/session";
+import { assertCanAssignRole } from "@/core/auth/role-policy";
 import { sanitizeUserRow } from "@/core/auth/state-scoper";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
@@ -49,6 +50,7 @@ export async function POST(req: NextRequest) {
     const actor = await requireTenantSession("users:manage");
     const body = await req.json();
     const parsed = CreateUserSchema.parse(body);
+    assertCanAssignRole(actor.role, parsed.role);
 
     const created = await withTenantDb(
       actor.tenantId,

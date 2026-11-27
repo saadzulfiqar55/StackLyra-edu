@@ -481,6 +481,8 @@ export const PlatformService = {
         throw new DomainError("TENANT_NOT_FOUND", 404, "Tenant not found.");
       }
 
+      // Authorise the cascade through the append-only ledger guards (transaction-local).
+      await tx.execute(sql`SELECT set_config('app.allow_ledger_purge', 'on', true)`);
       await tx.delete(tenants).where(eq(tenants.id, tenantId));
 
       await tx.insert(platformAuditLogs).values({

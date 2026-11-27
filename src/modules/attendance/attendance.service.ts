@@ -1,11 +1,11 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import {
   attendanceRecords,
   attendanceSessions,
   type AttendanceStatus,
 } from "@/db/schema/attendance";
-import { sections } from "@/db/schema/sis";
+import { enrollments, sections } from "@/db/schema/sis";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
@@ -70,6 +70,28 @@ export const AttendanceService = {
 
     if (!section) {
       throw new DomainError("SECTION_NOT_FOUND", 404, "Section not found.");
+    }
+
+    // Every student in the roll call must be enrolled in this section of this tenant.
+    const requestedIds = Array.from(new Set(input.records.map((r) => r.studentId)));
+    const enrolled = await tx
+      .select({ studentId: enrollments.studentId })
+      .from(enrollments)
+      .where(
+        and(
+          eq(enrollments.tenantId, tenantId),
+          eq(enrollments.sectionId, section.id),
+          inArray(enrollments.studentId, requestedIds)
+        )
+      );
+    const enrolledSet = new Set(enrolled.map((e) => e.studentId));
+    const notEnrolled = requestedIds.filter((id) => !enrolledSet.has(id));
+    if (notEnrolled.length > 0) {
+      throw new DomainError(
+        "STUDENT_NOT_IN_SECTION",
+        400,
+        `${notEnrolled.length} student(s) in this roll call are not enrolled in the selected section.`
+      );
     }
 
     const sessionRes = await tx.execute<{ id: string }>(sql`

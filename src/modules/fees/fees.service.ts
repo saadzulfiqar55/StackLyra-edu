@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import {
   classFeeStructures,
@@ -16,8 +16,8 @@ import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
 import {
-  lookupIdempotencyResponse,
-  storeIdempotencyResponse,
+  claimIdempotencyKey,
+  completeIdempotencyKey,
 } from "@/core/db/idempotency";
 import { nextDocumentNumber } from "@/core/db/sequences";
 import { addMinor, multiplyMinorByRate, subtractMinor } from "@/core/money";
@@ -465,20 +465,19 @@ export const FeesService = {
       amountMinor: number;
       paymentMode: FeePaymentMode;
       referenceNo?: string;
-      idempotencyKey?: string;
+      idempotencyKey: string;
     },
     actor: AuthenticatedTenantActor
   ) {
-    if (input.idempotencyKey) {
-      const cached = await lookupIdempotencyResponse(
-        tx,
-        tenantId,
-        "FEE_PAYMENT",
-        input.idempotencyKey
-      );
-      if (cached) {
-        return { replayed: true, ...(cached.body as Record<string, unknown>) };
-      }
+    // Claim the key first so a concurrent retry blocks, then replays instead of double-charging.
+    const claim = await claimIdempotencyKey(
+      tx,
+      tenantId,
+      "FEE_PAYMENT",
+      input.idempotencyKey
+    );
+    if (claim.kind === "replay") {
+      return { ...(claim.body as Record<string, unknown>), replayed: true };
     }
 
     const amountMinor = Math.round(input.amountMinor);
@@ -490,13 +489,15 @@ export const FeesService = {
       );
     }
 
+    // Row lock serialises concurrent collections/voids on the same challan.
     const [challan] = await tx
       .select()
       .from(feeChallans)
       .where(
         and(eq(feeChallans.tenantId, tenantId), eq(feeChallans.id, input.challanId))
       )
-      .limit(1);
+      .limit(1)
+      .for("update");
 
     if (!challan) {
       throw new DomainError("CHALLAN_NOT_FOUND", 404, "Fee challan not found.");
@@ -579,26 +580,35 @@ export const FeesService = {
         referenceNo: input.referenceNo?.trim() || "",
         collectedByUserId: actor.id,
         journalEntryId: journalEntry.id,
-        idempotencyKey: input.idempotencyKey ?? null,
+        idempotencyKey: claim.key,
       })
       .returning();
 
-    const nextPaidMinor = addMinor(challan.paidMinor, amountMinor);
-    const nextBalanceMinor = subtractMinor(challan.netPayableMinor, nextPaidMinor);
-    const nextStatus = nextBalanceMinor <= 0 ? "PAID" : "PARTIAL";
-
+    // Relative, guarded update: never trusts the earlier read and can never overdraw.
     const [updatedChallan] = await tx
       .update(feeChallans)
       .set({
-        paidMinor: nextPaidMinor,
-        balanceMinor: Math.max(0, nextBalanceMinor),
-        status: nextStatus,
+        paidMinor: sql`${feeChallans.paidMinor} + ${amountMinor}`,
+        balanceMinor: sql`${feeChallans.balanceMinor} - ${amountMinor}`,
+        status: sql`CASE WHEN ${feeChallans.balanceMinor} - ${amountMinor} <= 0 THEN 'PAID' ELSE 'PARTIAL' END`,
         updatedAt: new Date(),
       })
       .where(
-        and(eq(feeChallans.tenantId, tenantId), eq(feeChallans.id, challan.id))
+        and(
+          eq(feeChallans.tenantId, tenantId),
+          eq(feeChallans.id, challan.id),
+          sql`${feeChallans.balanceMinor} >= ${amountMinor}`
+        )
       )
       .returning();
+
+    if (!updatedChallan) {
+      throw new DomainError(
+        "OVERPAYMENT_REJECTED",
+        409,
+        `Challan ${challan.challanNo} balance changed; payment would exceed the remaining balance.`
+      );
+    }
 
     const resultPayload = {
       replayed: false,
@@ -606,18 +616,108 @@ export const FeesService = {
       challan: updatedChallan,
     };
 
-    if (input.idempotencyKey) {
-      await storeIdempotencyResponse(
-        tx,
-        tenantId,
-        "FEE_PAYMENT",
-        input.idempotencyKey,
-        201,
-        resultPayload
+    await completeIdempotencyKey(
+      tx,
+      tenantId,
+      "FEE_PAYMENT",
+      claim.key,
+      201,
+      resultPayload
+    );
+
+    return resultPayload;
+  },
+
+  /**
+   * Reverses a collected fee receipt (cashier error, bounced cheque, refund).
+   * Posts the ledger reversal AND restores the challan balance in one transaction,
+   * so the general ledger and the fee sub-ledger can never drift apart.
+   */
+  async reverseFeePayment(
+    tx: DbTransaction,
+    tenantId: string,
+    paymentId: string,
+    reason: string,
+    actor: AuthenticatedTenantActor
+  ) {
+    const [payment] = await tx
+      .select()
+      .from(feePayments)
+      .where(and(eq(feePayments.tenantId, tenantId), eq(feePayments.id, paymentId)))
+      .limit(1)
+      .for("update");
+
+    if (!payment) {
+      throw new DomainError("PAYMENT_NOT_FOUND", 404, "Fee receipt not found.");
+    }
+    if (payment.isReversed) {
+      throw new DomainError(
+        "PAYMENT_ALREADY_REVERSED",
+        409,
+        `Receipt ${payment.receiptNo} has already been reversed.`
       );
     }
 
-    return resultPayload;
+    const [challan] = await tx
+      .select()
+      .from(feeChallans)
+      .where(and(eq(feeChallans.tenantId, tenantId), eq(feeChallans.id, payment.challanId)))
+      .limit(1)
+      .for("update");
+
+    if (!challan) {
+      throw new DomainError("CHALLAN_NOT_FOUND", 404, "Fee challan not found.");
+    }
+    if (challan.paidMinor < payment.amountMinor) {
+      throw new DomainError(
+        "CHALLAN_PAYMENT_MISMATCH",
+        409,
+        `Challan ${challan.challanNo} records less paid than receipt ${payment.receiptNo}; reconcile manually.`
+      );
+    }
+
+    const reversalEntry = payment.journalEntryId
+      ? await AccountingService.reverseJournalEntry(
+          tx,
+          tenantId,
+          payment.journalEntryId,
+          `Receipt ${payment.receiptNo} reversed: ${reason}`,
+          actor,
+          { allowedSourceTypes: ["FEE_PAYMENT"] }
+        )
+      : null;
+
+    await tx
+      .update(feePayments)
+      .set({ isReversed: true })
+      .where(and(eq(feePayments.tenantId, tenantId), eq(feePayments.id, payment.id)));
+
+    const nextPaid = subtractMinor(challan.paidMinor, payment.amountMinor);
+    const [updatedChallan] = await tx
+      .update(feeChallans)
+      .set({
+        paidMinor: nextPaid,
+        balanceMinor: subtractMinor(challan.netPayableMinor, nextPaid),
+        status: nextPaid > 0 ? "PARTIAL" : "UNPAID",
+        updatedAt: new Date(),
+      })
+      .where(and(eq(feeChallans.tenantId, tenantId), eq(feeChallans.id, challan.id)))
+      .returning();
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "FEES",
+      action: "REVERSE_PAYMENT",
+      entityType: "FeePayment",
+      entityId: payment.id,
+      summary: `Reversed receipt ${payment.receiptNo} (${payment.amountMinor} paisa) on ${challan.challanNo}: ${reason}`,
+      metadata: { reversalJournalEntryId: reversalEntry?.id ?? null },
+    });
+
+    return { payment: { ...payment, isReversed: true }, challan: updatedChallan, reversalEntry };
   },
 
   async listFeesSnapshot(tx: DbTransaction, tenantId: string) {
@@ -896,10 +996,14 @@ export const FeesService = {
       .select()
       .from(feeChallans)
       .where(and(eq(feeChallans.tenantId, tenantId), eq(feeChallans.id, challanId)))
-      .limit(1);
+      .limit(1)
+      .for("update");
 
     if (!existing) {
       throw new DomainError("CHALLAN_NOT_FOUND", 404, "Fee challan not found.");
+    }
+    if (existing.status === "VOID") {
+      throw new DomainError("CHALLAN_VOID", 409, `${existing.challanNo} is already void.`);
     }
     if (existing.paidMinor > 0) {
       throw new DomainError(
@@ -915,7 +1019,8 @@ export const FeesService = {
         tenantId,
         existing.journalEntryId,
         reason || `Voided challan ${existing.challanNo}`,
-        actor
+        actor,
+        { allowedSourceTypes: ["CHALLAN_ISSUE"] }
       );
     }
 

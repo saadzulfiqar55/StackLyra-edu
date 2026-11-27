@@ -5,28 +5,33 @@ import type { TenantRole } from "@/db/schema/tenant";
 export const TENANT_COOKIE_NAME = "stacklyra_edu_tenant_jwt";
 export const PLATFORM_COOKIE_NAME = "stacklyra_edu_platform_jwt";
 
-declare global {
-  // eslint-disable-next-line no-var
-  var __stacklyraEduEphemeralJwtSecret: string | undefined;
-}
+export const MIN_JWT_SECRET_LENGTH = 32;
+const DEV_ONLY_JWT_SECRET = "stacklyra_edu_dev_only_hmac_secret_not_for_production";
 
-function getJwtSecret(): string {
+let warnedDevSecret = false;
+
+/**
+ * Production fails closed: a missing or short JWT_SECRET throws instead of silently
+ * generating a per-process key (which logged users out across instances).
+ * Outside production a fixed dev key is used with a warning.
+ */
+export function getJwtSecret(): string {
   const configured = process.env.JWT_SECRET?.trim();
-  if (configured) return configured;
+  if (configured && configured.length >= MIN_JWT_SECRET_LENGTH) return configured;
 
   if (process.env.NODE_ENV === "production") {
-    if (!globalThis.__stacklyraEduEphemeralJwtSecret) {
-      globalThis.__stacklyraEduEphemeralJwtSecret = crypto
-        .randomBytes(32)
-        .toString("hex");
-      console.warn(
-        "[Security] JWT_SECRET is not set in production; generated an ephemeral per-process HMAC key."
-      );
-    }
-    return globalThis.__stacklyraEduEphemeralJwtSecret;
+    throw new Error(
+      `JWT_SECRET must be set to at least ${MIN_JWT_SECRET_LENGTH} characters in production (generate one with: openssl rand -hex 32).`
+    );
   }
 
-  return "stacklyra_edu_dev_hmac_sha256_secret_2026";
+  if (!warnedDevSecret) {
+    warnedDevSecret = true;
+    console.warn(
+      "[Security] JWT_SECRET is missing or too short; using the development-only signing key."
+    );
+  }
+  return DEV_ONLY_JWT_SECRET;
 }
 
 export interface TenantJWTPayload {

@@ -185,22 +185,41 @@ async function main() {
     }
     console.log("[db:migrate] Seeded SaaS plans: STARTER, GROWTH, ENTERPRISE.");
 
-    // Seed Platform Super Admin (`saad`)
-    const adminPass =
-      process.env.PLATFORM_ADMIN_PASSWORD?.trim() || "ChangeMeSaad!2026";
-    const passwordHash = hashPassword(adminPass);
-
-    await client.query(
-      `
-      INSERT INTO platform_users (username, email, full_name, password_hash, role, is_active)
-      VALUES ('saad', 'saad@stacklyra.com', 'Saad (Platform Owner)', $1, 'PLATFORM_SUPER_ADMIN', true)
-      ON CONFLICT (username) DO UPDATE SET
-        password_hash = EXCLUDED.password_hash,
-        is_active = true;
-      `,
-      [passwordHash]
+    // Bootstrap Platform Super Admin (`saad`): created once, never silently overwritten.
+    const existingAdmin = await client.query<{ id: string }>(
+      "SELECT id FROM platform_users WHERE username = 'saad' LIMIT 1"
     );
-    console.log("[db:migrate] Bootstrapped Platform Super Admin: `saad`.");
+    const adminPass = process.env.PLATFORM_ADMIN_PASSWORD?.trim() || "";
+    const rotate = process.env.PLATFORM_ADMIN_RESET_PASSWORD?.trim() === "true";
+
+    if (existingAdmin.rowCount === 0 || rotate) {
+      if (adminPass.length < 12) {
+        throw new Error(
+          existingAdmin.rowCount === 0
+            ? "PLATFORM_ADMIN_PASSWORD (min 12 chars) is required to bootstrap the platform super admin."
+            : "PLATFORM_ADMIN_RESET_PASSWORD=true requires PLATFORM_ADMIN_PASSWORD (min 12 chars)."
+        );
+      }
+      const passwordHash = hashPassword(adminPass);
+      if (existingAdmin.rowCount === 0) {
+        await client.query(
+          `
+          INSERT INTO platform_users (username, email, full_name, password_hash, role, is_active)
+          VALUES ('saad', 'saad@stacklyra.com', 'Saad (Platform Owner)', $1, 'PLATFORM_SUPER_ADMIN', true)
+          `,
+          [passwordHash]
+        );
+        console.log("[db:migrate] Bootstrapped Platform Super Admin: `saad`.");
+      } else {
+        await client.query(
+          "UPDATE platform_users SET password_hash = $1 WHERE username = 'saad'",
+          [passwordHash]
+        );
+        console.log("[db:migrate] Rotated Platform Super Admin password (PLATFORM_ADMIN_RESET_PASSWORD=true).");
+      }
+    } else {
+      console.log("[db:migrate] Platform Super Admin exists; password left unchanged.");
+    }
   } finally {
     client.release();
     await pool.end();

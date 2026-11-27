@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { users } from "@/db/schema/tenant";
 import { hashPassword } from "@/core/auth/password";
+import { assertCanAssignRole } from "@/core/auth/role-policy";
 import { requireTenantSession } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { toApiErrorResponse } from "@/core/db/http-errors";
@@ -22,7 +23,7 @@ const BulkUsersSchema = z.object({
         email: z.string().email(),
         phone: z.string().max(30).optional(),
         role: z.enum(["PRINCIPAL", "ACCOUNTANT", "TEACHER", "PARENT"]).default("TEACHER"),
-        password: z.string().min(6).max(128),
+        password: z.string().min(8).max(128),
       })
     )
     .min(1)
@@ -34,6 +35,7 @@ export async function POST(req: NextRequest) {
     const actor = await requireTenantSession("users:manage");
     const body = await req.json();
     const parsed = BulkUsersSchema.parse(body);
+    for (const r of parsed.rows) assertCanAssignRole(actor.role, r.role);
 
     const result = await withTenantDb(
       actor.tenantId,

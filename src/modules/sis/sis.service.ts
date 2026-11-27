@@ -354,7 +354,16 @@ export const SisService = {
     return updated;
   },
 
-  async listDirectory(tx: DbTransaction, tenantId: string) {
+  /**
+   * `includeSensitive` controls child/guardian identity data (B-Form number,
+   * date of birth, guardian address). Only roles that can edit student records
+   * should receive it.
+   */
+  async listDirectory(
+    tx: DbTransaction,
+    tenantId: string,
+    options: { includeSensitive: boolean }
+  ) {
     const classRows = await tx
       .select()
       .from(classes)
@@ -408,8 +417,11 @@ export const SisService = {
         const cls = enr ? classMap.get(enr.classId) : undefined;
         const sec = enr ? sectionMap.get(enr.sectionId) : undefined;
         const g = guardianByStudent.get(s.id);
+        const base = options.includeSensitive
+          ? s
+          : { ...s, bFormNo: "", dateOfBirth: null };
         return {
-          ...s,
+          ...base,
           enrollmentId: enr?.id ?? null,
           classId: cls?.id ?? null,
           className: cls?.name ?? "Unassigned",
@@ -418,7 +430,7 @@ export const SisService = {
           rollNumber: enr?.rollNumber ?? "-",
           guardianName: g?.fullName ?? "",
           guardianPhone: g?.phone ?? "",
-          guardianAddress: g?.address ?? "",
+          guardianAddress: options.includeSensitive ? g?.address ?? "" : "",
           guardianRelationship: g?.relationship ?? "FATHER",
         };
       }),

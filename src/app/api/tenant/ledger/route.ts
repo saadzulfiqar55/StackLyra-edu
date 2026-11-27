@@ -62,7 +62,9 @@ export async function POST(req: NextRequest) {
             actor.tenantId,
             parsed.entryId,
             parsed.reason,
-            actor
+            actor,
+            // Fee-generated journals must be reversed via the Fees module (void / payment reversal).
+            { allowedSourceTypes: ["MANUAL_VOUCHER"] }
           );
         },
         { mode: "write", actorUserId: actor.id }

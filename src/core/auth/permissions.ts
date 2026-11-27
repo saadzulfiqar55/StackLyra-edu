@@ -8,6 +8,7 @@ export type EduPermission =
   | "fees:challan:view"
   | "fees:challan:generate"
   | "fees:payment:collect"
+  | "fees:payment:reverse"
   | "fees:discount:manage"
   | "fees:structure:manage"
   | "attendance:view"
@@ -29,6 +30,7 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "fees:challan:view",
     "fees:challan:generate",
     "fees:payment:collect",
+    "fees:payment:reverse",
     "fees:discount:manage",
     "fees:structure:manage",
     "attendance:view",
@@ -61,6 +63,7 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "fees:challan:view",
     "fees:challan:generate",
     "fees:payment:collect",
+    "fees:payment:reverse",
     "fees:structure:manage",
     "accounting:ledger:view",
     "accounting:journal:post",
@@ -72,11 +75,10 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "attendance:view",
     "attendance:mark",
   ],
-  PARENT: [
-    "sis:students:view",
-    "fees:challan:view",
-    "attendance:view",
-  ],
+  // PARENT has no workspace permissions until a parent portal exists that
+  // scopes every read to the parent's own children (guardians.portal_user_id).
+  // Granting school-wide view permissions here would expose every student.
+  PARENT: [],
 };
 
 export function hasTenantPermission(

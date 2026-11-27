@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { users } from "@/db/schema/tenant";
 import { hashPassword } from "@/core/auth/password";
 import { requireTenantSession } from "@/core/auth/session";
+import { assertCanAssignRole, assertCanManageUser } from "@/core/auth/role-policy";
 import { sanitizeUserRow } from "@/core/auth/state-scoper";
+import type { DbTransaction } from "@/db";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
 import { withTenantDb } from "@/core/db/tenant-db";
@@ -17,6 +19,25 @@ const UpdateUserSchema = z.object({
   isActive: z.boolean().optional(),
   password: z.string().min(8).max(128).optional(),
 });
+
+async function countOtherActiveOwners(
+  tx: DbTransaction,
+  tenantId: string,
+  excludeUserId: string
+): Promise<number> {
+  const [row] = await tx
+    .select({ total: count() })
+    .from(users)
+    .where(
+      and(
+        eq(users.tenantId, tenantId),
+        eq(users.role, "TENANT_OWNER"),
+        eq(users.isActive, true),
+        ne(users.id, excludeUserId)
+      )
+    );
+  return Number(row?.total ?? 0);
+}
 
 export async function PATCH(
   req: NextRequest,
@@ -41,14 +62,48 @@ export async function PATCH(
           throw new DomainError("USER_NOT_FOUND", 404, "User profile not found.");
         }
 
+        const isSelf = existing.id === actor.id;
+        const nextRole = parsed.role ?? existing.role;
+        const nextActive = parsed.isActive ?? existing.isActive;
+        const roleChanged = nextRole !== existing.role;
+
+        if (isSelf) {
+          // Users may update their own profile/password, never their own role or status.
+          if (roleChanged || nextActive !== existing.isActive) {
+            throw new DomainError(
+              "CANNOT_CHANGE_OWN_ACCESS",
+              403,
+              "You cannot change your own role or activation status."
+            );
+          }
+        } else {
+          assertCanManageUser(actor.role, existing.role);
+          if (roleChanged) assertCanAssignRole(actor.role, nextRole);
+        }
+
+        const losesOwnerAccess =
+          existing.role === "TENANT_OWNER" &&
+          existing.isActive &&
+          (nextRole !== "TENANT_OWNER" || !nextActive);
+        if (
+          losesOwnerAccess &&
+          (await countOtherActiveOwners(tx, actor.tenantId, existing.id)) === 0
+        ) {
+          throw new DomainError(
+            "LAST_OWNER",
+            409,
+            "Cannot demote or deactivate the last active School Owner."
+          );
+        }
+
         const [row] = await tx
           .update(users)
           .set({
             fullName: parsed.fullName?.trim() || existing.fullName,
             email: parsed.email?.trim().toLowerCase() || existing.email,
             phone: parsed.phone !== undefined ? parsed.phone.trim() : existing.phone,
-            role: parsed.role ?? existing.role,
-            isActive: parsed.isActive ?? existing.isActive,
+            role: nextRole,
+            isActive: nextActive,
             passwordHash: parsed.password
               ? hashPassword(parsed.password)
               : existing.passwordHash,
@@ -67,6 +122,12 @@ export async function PATCH(
           entityType: "User",
           entityId: id,
           summary: `Updated user "${row.username}" (${row.role}).`,
+          metadata: {
+            roleChanged: roleChanged ? { from: existing.role, to: nextRole } : undefined,
+            activeChanged:
+              nextActive !== existing.isActive ? { to: nextActive } : undefined,
+            passwordReset: Boolean(parsed.password),
+          },
         });
 
         return sanitizeUserRow(row);
@@ -109,18 +170,10 @@ export async function DELETE(
           throw new DomainError("USER_NOT_FOUND", 404, "User profile not found.");
         }
 
-        if (existing.role === "TENANT_OWNER") {
-          const [ownerCount] = await tx
-            .select({ total: count() })
-            .from(users)
-            .where(
-              and(
-                eq(users.tenantId, actor.tenantId),
-                eq(users.role, "TENANT_OWNER"),
-                eq(users.isActive, true)
-              )
-            );
-          if (Number(ownerCount?.total ?? 0) <= 1) {
+        assertCanManageUser(actor.role, existing.role);
+
+        if (existing.role === "TENANT_OWNER" && existing.isActive) {
+          if ((await countOtherActiveOwners(tx, actor.tenantId, existing.id)) === 0) {
             throw new DomainError(
               "LAST_OWNER",
               409,

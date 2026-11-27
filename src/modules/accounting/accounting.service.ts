@@ -82,7 +82,35 @@ export const AccountingService = {
     },
     actor: AuthenticatedTenantActor
   ) {
-    assertBalancedJournal(params.lines);
+    try {
+      assertBalancedJournal(params.lines);
+    } catch (err) {
+      throw new DomainError(
+        "UNBALANCED_JOURNAL",
+        400,
+        err instanceof Error ? err.message : "Unbalanced journal entry."
+      );
+    }
+
+    // Foreign keys bypass RLS, so explicitly confirm every account belongs to this tenant.
+    const accountIds = Array.from(new Set(params.lines.map((l) => l.accountId)));
+    const ownedAccounts = await tx
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(
+        and(
+          eq(accounts.tenantId, params.tenantId),
+          eq(accounts.isActive, true),
+          inArray(accounts.id, accountIds)
+        )
+      );
+    if (ownedAccounts.length !== accountIds.length) {
+      throw new DomainError(
+        "INVALID_ACCOUNT",
+        400,
+        "One or more journal lines reference an unknown or inactive account."
+      );
+    }
 
     const fiscalPeriodKey = await this.assertFiscalPeriodOpen(
       tx,
@@ -144,18 +172,38 @@ export const AccountingService = {
     tenantId: string,
     entryId: string,
     reason: string,
-    actor: AuthenticatedTenantActor
+    actor: AuthenticatedTenantActor,
+    options: { allowedSourceTypes?: JournalSourceType[] } = {}
   ) {
+    // Lock the original so two concurrent reversals cannot both pass the isReversed check.
     const [original] = await tx
       .select()
       .from(journalEntries)
       .where(
         and(eq(journalEntries.tenantId, tenantId), eq(journalEntries.id, entryId))
       )
-      .limit(1);
+      .limit(1)
+      .for("update");
 
     if (!original) {
       throw new DomainError("JOURNAL_NOT_FOUND", 404, "Journal entry not found.");
+    }
+    if (original.sourceType === "FEE_REVERSAL") {
+      throw new DomainError(
+        "CANNOT_REVERSE_REVERSAL",
+        409,
+        `Journal ${original.voucherNo} is itself a reversal and cannot be reversed.`
+      );
+    }
+    if (
+      options.allowedSourceTypes &&
+      !options.allowedSourceTypes.includes(original.sourceType)
+    ) {
+      throw new DomainError(
+        "REVERSAL_NOT_ALLOWED_HERE",
+        409,
+        `Journal ${original.voucherNo} was created by ${original.sourceType}; reverse it from the Fees module so the challan/receipt stays in sync.`
+      );
     }
     if (original.isReversed) {
       throw new DomainError(

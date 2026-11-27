@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { requireTenantSession } from "@/core/auth/session";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { sanitizeUserRow } from "@/core/auth/state-scoper";
@@ -26,7 +26,12 @@ export async function GET() {
           .from(campuses)
           .where(eq(campuses.tenantId, tenant.id));
 
-        const directory = await SisService.listDirectory(tx, tenant.id);
+        const canViewStudents = hasTenantPermission(actor.role, "sis:students:view");
+        const directory = canViewStudents
+          ? await SisService.listDirectory(tx, tenant.id, {
+              includeSensitive: hasTenantPermission(actor.role, "sis:students:write"),
+            })
+          : { classes: [], sections: [], students: [] };
 
         const canViewFees = hasTenantPermission(actor.role, "fees:challan:view");
         const fees = canViewFees
@@ -58,15 +63,32 @@ export async function GET() {
           : [];
 
         const todayIso = new Date().toISOString().slice(0, 10);
-        const todaySessions = await tx
-          .select()
-          .from(attendanceSessions)
-          .where(eq(attendanceSessions.attendanceDate, todayIso));
+        const canViewAttendance = hasTenantPermission(actor.role, "attendance:view");
+        const todaySessions = canViewAttendance
+          ? await tx
+              .select()
+              .from(attendanceSessions)
+              .where(
+                and(
+                  eq(attendanceSessions.tenantId, tenant.id),
+                  eq(attendanceSessions.attendanceDate, todayIso)
+                )
+              )
+          : [];
 
-        const todayRecords = await tx
-          .select()
-          .from(attendanceRecords)
-          .limit(500);
+        const todaySessionIds = todaySessions.map((s) => s.id);
+        const todayRecords =
+          todaySessionIds.length > 0
+            ? await tx
+                .select()
+                .from(attendanceRecords)
+                .where(
+                  and(
+                    eq(attendanceRecords.tenantId, tenant.id),
+                    inArray(attendanceRecords.sessionId, todaySessionIds)
+                  )
+                )
+            : [];
 
         const [subRow] = await tx
           .select()

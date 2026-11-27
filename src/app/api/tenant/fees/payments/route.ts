@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireTenantSession } from "@/core/auth/session";
-import { toApiErrorResponse } from "@/core/db/http-errors";
+import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
 import { withTenantDb } from "@/core/db/tenant-db";
 import { toMinorUnits } from "@/core/money";
 import { FeesService } from "@/modules/fees/fees.service";
@@ -22,7 +22,14 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const parsed = CollectPaymentSchema.parse(body);
     const idempotencyKey =
-      parsed.idempotencyKey || req.headers.get("idempotency-key") || undefined;
+      parsed.idempotencyKey?.trim() || req.headers.get("idempotency-key")?.trim();
+    if (!idempotencyKey || idempotencyKey.length > 120) {
+      throw new DomainError(
+        "IDEMPOTENCY_KEY_REQUIRED",
+        400,
+        "An Idempotency-Key (max 120 chars) is required for fee collection."
+      );
+    }
 
     const result = await withTenantDb(
       actor.tenantId,

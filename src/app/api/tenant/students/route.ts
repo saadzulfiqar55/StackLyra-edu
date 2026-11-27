@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { hasTenantPermission } from "@/core/auth/permissions";
 import { requireTenantSession } from "@/core/auth/session";
 import { toApiErrorResponse } from "@/core/db/http-errors";
 import { withTenantDb } from "@/core/db/tenant-db";
@@ -32,7 +33,10 @@ export async function GET() {
     const actor = await requireTenantSession("sis:students:view");
     const directory = await withTenantDb(
       actor.tenantId,
-      (tx) => SisService.listDirectory(tx, actor.tenantId),
+      (tx) =>
+        SisService.listDirectory(tx, actor.tenantId, {
+          includeSensitive: hasTenantPermission(actor.role, "sis:students:write"),
+        }),
       { mode: "read", actorUserId: actor.id }
     );
     return NextResponse.json(directory);

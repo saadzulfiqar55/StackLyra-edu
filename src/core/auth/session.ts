@@ -64,6 +64,8 @@ export async function tryResolveTenantSession(): Promise<AuthenticatedTenantActo
       .limit(1);
 
     if (!user || !user.isActive) return null;
+    // Parent portal is not available yet; parent accounts get no workspace session.
+    if (user.role === "PARENT") return null;
     return {
       ...user,
       tenantSlug: tenant.slug,

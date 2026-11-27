@@ -84,6 +84,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (user.role === "PARENT") {
+      throw new AuthError(
+        "FORBIDDEN",
+        403,
+        "The parent portal is not available yet. Please contact the school office."
+      );
+    }
+
     const { token } = signTenantJwt({
       sub: user.id,
       tenantId: targetTenant.id,

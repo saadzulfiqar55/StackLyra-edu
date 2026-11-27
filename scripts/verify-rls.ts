@@ -186,9 +186,20 @@ async function main() {
   } finally {
     // Cleanup temporary test tenants using migration pool
     const cleanupPool = createPgPool(migrationUrl);
-    await cleanupPool.query("DELETE FROM tenants WHERE id = ANY($1::uuid[])", [
-      [schoolA.tenant.id, schoolB.tenant.id],
-    ]);
+    const cleanupClient = await cleanupPool.connect();
+    try {
+      await cleanupClient.query("BEGIN");
+      await cleanupClient.query("SELECT set_config('app.allow_ledger_purge', 'on', true)");
+      await cleanupClient.query("DELETE FROM tenants WHERE id = ANY($1::uuid[])", [
+        [schoolA.tenant.id, schoolB.tenant.id],
+      ]);
+      await cleanupClient.query("COMMIT");
+    } catch (cleanupErr) {
+      await cleanupClient.query("ROLLBACK");
+      throw cleanupErr;
+    } finally {
+      cleanupClient.release();
+    }
     await cleanupPool.end();
     if (globalThis.__stacklyraEduPool) {
       await globalThis.__stacklyraEduPool.end();
