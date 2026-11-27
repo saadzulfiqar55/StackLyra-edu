@@ -3,6 +3,7 @@ import fs from "node:fs";
 import type { ConnectionOptions } from "node:tls";
 import { Pool } from "pg";
 import * as schema from "./schema";
+import { SUPABASE_ROOT_2021_CA } from "./supabase-ca";
 
 export type AppDatabase = NodePgDatabase<typeof schema>;
 export type DbTransaction = Parameters<Parameters<AppDatabase["transaction"]>[0]>[0];
@@ -27,11 +28,21 @@ export function shouldUseSsl(connectionString: string): boolean {
   return true;
 }
 
+export function isSupabaseHost(connectionString: string): boolean {
+  try {
+    const host = new URL(connectionString).hostname.toLowerCase();
+    return host.endsWith(".supabase.com") || host.endsWith(".supabase.co");
+  } catch {
+    return false;
+  }
+}
+
 /**
- * TLS for PostgreSQL always verifies the server certificate.
- * - DATABASE_CA_CERT: PEM contents (literal "\n" sequences are accepted), or
- * - DATABASE_CA_CERT_PATH: path to a PEM file (e.g. Supabase "prod-ca-2021.crt").
- * Without either, Node's default public CA bundle is used.
+ * TLS for PostgreSQL always verifies the server certificate. CA resolution order:
+ * 1. DATABASE_CA_CERT: PEM contents (literal "\n" sequences are accepted)
+ * 2. DATABASE_CA_CERT_PATH: path to a PEM file, if it exists on this machine
+ * 3. Supabase hosts: the embedded Supabase Root 2021 CA (works on Vercel with no config)
+ * 4. Otherwise Node's default public CA bundle.
  * DATABASE_SSL_ALLOW_SELF_SIGNED=true disables verification and is refused in production.
  */
 export function resolvePgSsl(connectionString: string): ConnectionOptions | undefined {
@@ -43,7 +54,14 @@ export function resolvePgSsl(connectionString: string): ConnectionOptions | unde
     return { ca: inlineCa.replace(/\\n/g, "\n"), rejectUnauthorized: true };
   }
   if (caPath) {
-    return { ca: fs.readFileSync(caPath, "utf-8"), rejectUnauthorized: true };
+    if (fs.existsSync(caPath)) {
+      return { ca: fs.readFileSync(caPath, "utf-8"), rejectUnauthorized: true };
+    }
+    // Serverless bundles don't include arbitrary files; fall through to the embedded CA.
+    console.warn(`[db] DATABASE_CA_CERT_PATH "${caPath}" not found; falling back.`);
+  }
+  if (isSupabaseHost(connectionString)) {
+    return { ca: SUPABASE_ROOT_2021_CA, rejectUnauthorized: true };
   }
 
   if (process.env.DATABASE_SSL_ALLOW_SELF_SIGNED?.trim() === "true") {
