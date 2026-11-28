@@ -475,16 +475,16 @@ export default function PlatformAdminShell() {
 
   if (needsAuth || !data) {
     return (
-      <div className="min-h-screen bg-md-surface text-md-on-surface flex items-center justify-center p-4 relative">
+      <div className="min-h-screen m3-expressive-canvas text-md-on-surface flex items-center justify-center p-4 relative">
         <div className="absolute top-4 right-4">
           <ThemeToggle />
         </div>
-        <Card className="w-full max-w-md space-y-5">
-          <div className="flex items-center gap-3">
-            <StackLyraLogo size={44} />
+        <Card className="w-full max-w-md space-y-5 shadow-(--md-elevation-3) rounded-[32px] md-anim-rise">
+          <div className="flex items-center gap-3.5">
+            <StackLyraLogo size={48} className="shrink-0 drop-shadow-xs" />
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-lg font-semibold">
+                <h1 className="font-display text-xl font-extrabold tracking-tight">
                   Platform Control Plane
                 </h1>
                 <StatusChip label={EDU_VERSION_TAG} variant="primary" />
@@ -857,8 +857,8 @@ export default function PlatformAdminShell() {
 
       {/* Provision New School Modal */}
       {showProvisionModal && (
-        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4 overflow-y-auto">
-          <Card className="w-full max-w-2xl my-8 space-y-5">
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto md-anim-fade">
+          <Card className="w-full max-w-2xl my-8 space-y-5 rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 className="text-lg font-semibold">Provision New School Workspace</h3>
@@ -1048,8 +1048,8 @@ export default function PlatformAdminShell() {
 
       {/* Edit Tenant Modal */}
       {editingTenant && (
-        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4">
-          <Card className="w-full max-w-md space-y-4">
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
+          <Card className="w-full max-w-md space-y-4 rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">
                 Edit School ({editingTenant.slug})
@@ -1098,8 +1098,8 @@ export default function PlatformAdminShell() {
       )}
 
       {overrideTenantId && (
-        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4">
-          <Card className="w-full max-w-md space-y-4">
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
+          <Card className="w-full max-w-md space-y-4 rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <h3 className="text-lg font-semibold">
               Set Tenant Entitlement Override
             </h3>

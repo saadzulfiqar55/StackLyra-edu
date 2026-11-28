@@ -334,7 +334,7 @@ export default function DashboardView({
         <Card className="lg:col-span-8 flex flex-col justify-between">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
             <div>
-              <h2 className="text-[22px] leading-[28px] font-normal text-md-on-surface">
+              <h2 className="font-display text-[22px] leading-[28px] font-bold text-md-on-surface">
                 Fee Revenue &amp; Billing
               </h2>
               <p className="text-xs text-md-on-surface-variant mt-0.5">
@@ -397,9 +397,9 @@ export default function DashboardView({
 
                     <div
                       style={{ height: `${heightPct}%` }}
-                      className={`w-full max-w-[36px] rounded-t-lg transition-all duration-200 ${
+                      className={`w-full max-w-[36px] rounded-t-xl transition-all duration-300 ${
                         point.isCurrent
-                          ? "bg-md-primary-strong"
+                          ? "bg-md-primary shadow-[0_4px_14px_rgba(255,91,31,0.32)]"
                           : "bg-md-primary-container group-hover:bg-md-primary"
                       }`}
                     />
@@ -433,7 +433,7 @@ export default function DashboardView({
         <Card className={`${canViewFees ? "lg:col-span-4" : "lg:col-span-12"} flex flex-col justify-between`}>
           <div>
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-[22px] leading-[28px] font-normal text-md-on-surface">
+              <h2 className="font-display text-[22px] leading-[28px] font-bold text-md-on-surface">
                 Waiting for you
               </h2>
               <StatusChip
@@ -508,7 +508,7 @@ export default function DashboardView({
         <Card className="lg:col-span-8">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-[22px] leading-[28px] font-normal text-md-on-surface">
+              <h2 className="font-display text-[22px] leading-[28px] font-bold text-md-on-surface">
                 Recent fee challans
               </h2>
               <p className="text-xs text-md-on-surface-variant mt-0.5">
@@ -527,7 +527,7 @@ export default function DashboardView({
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-left text-sm md-table">
                 <thead>
                   <tr className="border-b border-md-divider text-xs font-medium text-md-on-surface-variant">
                     <th className="py-3 pr-4">Challan</th>
@@ -580,7 +580,7 @@ export default function DashboardView({
         <Card className={`${canViewFees ? "lg:col-span-4" : "lg:col-span-12"} space-y-4`}>
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-[22px] leading-[28px] font-normal text-md-on-surface">
+              <h2 className="font-display text-[22px] leading-[28px] font-bold text-md-on-surface">
                 Class capacity
               </h2>
               <p className="text-xs text-md-on-surface-variant mt-0.5">

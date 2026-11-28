@@ -48,7 +48,7 @@ const STACK_TAGS = [
   "React 19",
   "TypeScript 5",
   "Tailwind CSS v4",
-  "Material Design 3",
+  "Material 3 Expressive",
   "PostgreSQL + RLS",
   "Drizzle ORM",
   "HS256 JWT + scrypt",
@@ -81,7 +81,7 @@ export default function AboutView() {
               </span>
             </div>
             <p className="text-sm text-md-on-surface-variant leading-relaxed">
-              Material Design 3 Multi-Tenant School Management System featuring PostgreSQL
+              Material 3 Expressive Multi-Tenant School Management System featuring PostgreSQL
               Row-Level Security, Integer-Paisa Double-Entry Fee Ledger, Student Admissions,
               Offline-Resilient Attendance, and Pakistan IBFT / Stripe / Paddle SaaS Billing.
             </p>

@@ -13,7 +13,7 @@ import {
   downloadCsvTemplate,
   parseTabularText,
 } from "@/lib/csv-import";
-import { Button, Card, StatusChip } from "./m3";
+import { Button, StatusChip } from "./m3";
 
 export interface BulkImportPreset {
   label: string;
@@ -114,21 +114,21 @@ export function BulkImportModal<T>({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto md-anim-fade"
       onClick={() => !busy && onClose()}
     >
-      <Card className="w-full max-w-3xl my-6 space-y-5">
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="space-y-4"
-        >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-3xl my-6 rounded-[32px] bg-md-surface-container-lowest shadow-(--md-elevation-3) p-6 space-y-5 md-anim-dialog"
+      >
+        <div className="space-y-4">
           <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-md-primary-container text-md-on-primary-container flex items-center justify-center shrink-0">
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-[16px] bg-md-primary-container text-md-on-primary-container flex items-center justify-center shrink-0">
                 <FileSpreadsheet className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-md-on-surface">
+                <h3 className="font-display text-xl font-bold text-md-on-surface">
                   {title}
                 </h3>
                 <p className="text-xs text-md-on-surface-variant">{subtitle}</p>
@@ -317,7 +317,7 @@ export function BulkImportModal<T>({
             </Button>
           </div>
         </div>
-      </Card>
+      </div>
     </div>
   );
 }

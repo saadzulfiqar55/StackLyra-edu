@@ -82,21 +82,21 @@ export default function TenantLoginForm({
   }
 
   return (
-    <div className="min-h-screen bg-md-surface flex items-center justify-center p-4 sm:p-8">
-      <div className="max-w-5xl w-full bg-md-surface-container-lowest border-0 shadow-(--md-card-shadow) rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12">
-        {/* Left 7 Cols: Brand Identity, Scope Mode & RBAC Hierarchy Preview (Exact StackLyra ERP Layout) */}
+    <div className="min-h-screen m3-expressive-canvas flex items-center justify-center p-4 sm:p-8">
+      <div className="max-w-5xl w-full bg-md-surface-container-lowest border-0 shadow-(--md-elevation-3) rounded-[32px] overflow-hidden grid grid-cols-1 lg:grid-cols-12 md-anim-rise">
+        {/* Left 7 Cols: Brand Identity, Scope Mode & RBAC Hierarchy Preview */}
         <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-md-divider">
           <div>
             {/* Brand Row */}
             <div className="flex items-start justify-between gap-4 mb-6">
               <div className="flex items-center gap-4">
-                <StackLyraLogo size={48} className="shrink-0" />
+                <StackLyraLogo size={52} className="shrink-0 drop-shadow-xs" />
                 <div>
                   <div className="flex items-center gap-2.5 flex-wrap">
-                    <h1 className="text-[22px] leading-[28px] font-normal text-md-on-surface">
+                    <h1 className="font-display text-[26px] leading-[30px] font-extrabold text-md-on-surface tracking-tight">
                       StackLyra Edu
                     </h1>
-                    <StatusChip label="Material 3" variant="primary" />
+                    <StatusChip label="Material 3 Expressive" variant="primary" />
                     <StatusChip label={EDU_VERSION_TAG} variant="neutral" />
                   </div>
                   <p className="text-sm text-md-on-surface-variant mt-0.5">
@@ -210,10 +210,10 @@ export default function TenantLoginForm({
             className="space-y-5 max-w-xs mx-auto w-full"
           >
             <div className="text-center">
-              <div className="w-12 h-12 rounded-2xl bg-md-primary-container text-md-on-primary-container flex items-center justify-center mx-auto mb-3">
-                <UserCheck className="w-5 h-5" strokeWidth={1.8} />
+              <div className="w-13 h-13 rounded-[18px] bg-md-primary text-md-on-primary shadow-[0_6px_16px_rgba(255,91,31,0.32)] flex items-center justify-center mx-auto mb-3.5">
+                <UserCheck className="w-5 h-5" strokeWidth={2} />
               </div>
-              <h3 className="text-[22px] leading-[28px] font-normal text-md-on-surface">
+              <h3 className="font-display text-[24px] leading-[30px] font-bold text-md-on-surface">
                 School Sign-In
               </h3>
               <p className="text-sm text-md-on-surface-variant mt-1">
@@ -248,7 +248,7 @@ export default function TenantLoginForm({
                       setTenantSlug(e.target.value);
                     }}
                     placeholder="e.g. alnoor-grammar"
-                    className="w-full h-12 px-3.5 rounded-[10px] bg-md-surface-container-lowest border border-md-outline-variant/85 focus:border-md-primary focus:ring-3 focus:ring-md-primary/12 text-sm font-mono text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none transition-all"
+                    className="w-full h-12 px-3.5 rounded-[14px] bg-md-surface-container-lowest border border-md-outline-variant focus:border-md-primary focus:ring-3 focus:ring-md-primary/15 text-sm font-mono text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none transition-all"
                   />
                 </div>
               )}
@@ -271,7 +271,7 @@ export default function TenantLoginForm({
                     setUsername(e.target.value);
                   }}
                   placeholder="Enter username"
-                  className="w-full h-12 px-3.5 rounded-[10px] bg-md-surface-container-lowest border border-md-outline-variant/85 focus:border-md-primary focus:ring-3 focus:ring-md-primary/12 text-sm font-mono text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none transition-all"
+                  className="w-full h-12 px-3.5 rounded-[14px] bg-md-surface-container-lowest border border-md-outline-variant focus:border-md-primary focus:ring-3 focus:ring-md-primary/15 text-sm font-mono text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none transition-all"
                 />
               </div>
 
@@ -282,7 +282,7 @@ export default function TenantLoginForm({
                 >
                   Password
                 </label>
-                <div className="relative flex items-center rounded-[10px] bg-md-surface-container-lowest border border-md-outline-variant/85 focus-within:border-md-primary focus-within:ring-3 focus-within:ring-md-primary/12 transition-all">
+                <div className="relative flex items-center rounded-[14px] bg-md-surface-container-lowest border border-md-outline-variant focus-within:border-md-primary focus-within:ring-3 focus-within:ring-md-primary/15 transition-all">
                   <input
                     id="edu-password"
                     type={showPassword ? "text" : "password"}

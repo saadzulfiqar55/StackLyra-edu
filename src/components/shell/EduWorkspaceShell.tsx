@@ -389,9 +389,9 @@ export default function EduWorkspaceShell({
         <div className="space-y-4 overflow-y-auto">
           {/* Brand Row */}
           <div className="flex items-center gap-3 px-2 py-2">
-            <StackLyraLogo size={40} className="shrink-0" />
+            <StackLyraLogo size={40} className="shrink-0 drop-shadow-2xs" />
             <div className="hidden lg:block min-w-0">
-              <div className="font-medium text-base text-md-on-surface truncate leading-tight">
+              <div className="font-display font-extrabold text-base text-md-on-surface truncate leading-tight tracking-tight">
                 {EDU_BRAND_CONFIG.productName}
               </div>
               <div className="text-xs text-md-on-surface-variant truncate">
@@ -404,7 +404,7 @@ export default function EduWorkspaceShell({
           <div className="relative">
             <div className="hidden lg:block">
               <ExtendedFab
-                icon={<Plus className="w-5 h-5" strokeWidth={2} />}
+                icon={<Plus className="w-5 h-5" strokeWidth={2.2} />}
                 label="Create"
                 onClick={() => setCreateMenuOpen((prev) => !prev)}
               />
@@ -412,14 +412,14 @@ export default function EduWorkspaceShell({
             <div className="lg:hidden flex justify-center">
               <ExtendedFab
                 collapsed
-                icon={<Plus className="w-5 h-5" strokeWidth={2} />}
+                icon={<Plus className="w-5 h-5" strokeWidth={2.2} />}
                 label="Create"
                 onClick={() => setCreateMenuOpen((prev) => !prev)}
               />
             </div>
 
             {createMenuOpen && (
-              <div className="absolute left-0 top-16 z-40 w-56 rounded-2xl bg-md-surface-container-lowest border border-md-outline-variant shadow-lg py-2 text-sm">
+              <div className="absolute left-0 top-16 z-40 w-60 rounded-[22px] bg-md-surface-container-lowest border border-md-outline-variant/60 shadow-(--md-elevation-3) p-1.5 text-sm md-anim-fade">
                 {hasTenantPermission(data.actor.role, "sis:students:write") && (
                   <button
                     type="button"
@@ -553,18 +553,18 @@ export default function EduWorkspaceShell({
       {/* Mobile Modal Drawer (<600px) */}
       {mobileDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 bg-md-on-surface/40 sm:hidden"
+          className="fixed inset-0 z-50 bg-(--md-scrim) backdrop-blur-[2px] sm:hidden md-anim-fade"
           onClick={() => setMobileDrawerOpen(false)}
         >
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="w-[264px] h-full bg-md-surface-container-low p-4 flex flex-col justify-between"
+            className="w-[264px] h-full bg-md-surface-container-low p-4 flex flex-col justify-between shadow-(--md-elevation-3)"
           >
             <div className="space-y-4 overflow-y-auto">
               <div className="flex items-center justify-between px-2">
                 <div className="flex items-center gap-3">
                   <StackLyraLogo size={40} className="shrink-0" />
-                  <span className="font-medium text-base">
+                  <span className="font-display font-extrabold text-base tracking-tight">
                     {EDU_BRAND_CONFIG.productName}
                   </span>
                 </div>
@@ -603,7 +603,7 @@ export default function EduWorkspaceShell({
       {/* =================================================================== */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-20 bg-md-surface/95 px-4 sm:px-8 py-3 flex items-center justify-between gap-4 border-b border-md-divider">
+        <header className="sticky top-0 z-20 bg-md-surface/90 backdrop-blur-md px-4 sm:px-8 py-3 flex items-center justify-between gap-4 border-b border-md-divider">
           <div className="flex items-center gap-3 flex-1 max-w-2xl">
             <Button
               variant="icon"
@@ -681,7 +681,7 @@ export default function EduWorkspaceShell({
             </button>
 
             {avatarMenuOpen && (
-              <div className="absolute right-0 top-14 z-40 w-60 rounded-2xl bg-md-surface-container-lowest border border-md-outline-variant shadow-lg py-2 text-sm">
+              <div className="absolute right-0 top-14 z-40 w-64 rounded-[22px] bg-md-surface-container-lowest border border-md-outline-variant/60 shadow-(--md-elevation-3) p-1.5 text-sm md-anim-fade">
                 <div className="px-4 py-2.5 border-b border-md-divider">
                   <div className="font-medium text-md-on-surface">
                     {data.actor.fullName}

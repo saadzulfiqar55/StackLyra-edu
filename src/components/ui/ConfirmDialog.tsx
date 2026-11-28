@@ -3,7 +3,6 @@
 import React from "react";
 import { AlertTriangle, X } from "lucide-react";
 import { Button } from "./Button";
-import { Card } from "./Card";
 
 export function ConfirmDialog({
   open,
@@ -32,65 +31,61 @@ export function ConfirmDialog({
     <div
       role="alertdialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade"
       onClick={() => !busy && onCancel()}
     >
-      <Card
-        className="w-full max-w-md space-y-4"
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-[32px] bg-md-surface-container-lowest shadow-(--md-elevation-3) p-6 space-y-4 md-anim-dialog"
       >
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="space-y-4"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div
-                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  danger
-                    ? "bg-md-error-container text-md-on-error-container"
-                    : "bg-md-primary-container text-md-on-primary-container"
-                }`}
-              >
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <h3 className="text-base font-semibold text-md-on-surface">
-                {title}
-              </h3>
-            </div>
-            <Button
-              variant="icon"
-              aria-label="Close confirmation"
-              disabled={busy}
-              onClick={onCancel}
-              className="w-8! h-8!"
-            >
-              <X className="w-4 h-4" />
-            </Button>
-          </div>
-
-          <p className="text-sm text-md-on-surface-variant leading-relaxed">
-            {description}
-          </p>
-
-          <div className="flex justify-end gap-2 pt-1">
-            <Button variant="text" disabled={busy} onClick={onCancel}>
-              {cancelLabel}
-            </Button>
-            <Button
-              variant="filled"
-              disabled={busy}
-              onClick={() => void onConfirm()}
-              className={
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3.5">
+            <div
+              className={`w-11 h-11 rounded-[16px] flex items-center justify-center shrink-0 ${
                 danger
-                  ? "bg-md-error! text-white! hover:opacity-90"
-                  : ""
-              }
+                  ? "bg-md-error-container text-md-on-error-container"
+                  : "bg-md-primary-container text-md-on-primary-container"
+              }`}
             >
-              {busy ? "Processing…" : confirmLabel}
-            </Button>
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <h3 className="font-display text-lg font-bold text-md-on-surface leading-snug">
+              {title}
+            </h3>
           </div>
+          <Button
+            variant="icon"
+            aria-label="Close confirmation"
+            disabled={busy}
+            onClick={onCancel}
+            className="w-9! h-9!"
+          >
+            <X className="w-4 h-4" />
+          </Button>
         </div>
-      </Card>
+
+        <p className="text-sm text-md-on-surface-variant leading-relaxed">
+          {description}
+        </p>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="text" disabled={busy} onClick={onCancel}>
+            {cancelLabel}
+          </Button>
+          <Button
+            variant="filled"
+            disabled={busy}
+            onClick={() => void onConfirm()}
+            className={
+              danger
+                ? "bg-md-error! text-white! shadow-[0_4px_14px_rgba(200,35,51,0.32)]! hover:opacity-90"
+                : ""
+            }
+          >
+            {busy ? "Processing…" : confirmLabel}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

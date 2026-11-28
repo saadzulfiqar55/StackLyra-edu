@@ -71,15 +71,15 @@ export default function CommandPalette({
       role="dialog"
       aria-modal="true"
       aria-label="Global school command palette"
-      className="fixed inset-0 z-50 flex items-start justify-center bg-md-on-surface/40 pt-20 p-4"
+      className="fixed inset-0 z-[60] flex items-start justify-center bg-(--md-scrim) backdrop-blur-[2px] pt-20 p-4 md-anim-fade"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl rounded-2xl bg-md-surface-container-lowest border border-md-outline-variant shadow-xl overflow-hidden"
+        className="w-full max-w-2xl rounded-[28px] bg-md-surface-container-lowest border border-md-outline-variant/60 shadow-(--md-elevation-3) overflow-hidden md-anim-dialog"
       >
         <div className="h-14 px-5 flex items-center gap-3 border-b border-md-divider bg-md-surface-container-low">
-          <Search className="w-5 h-5 text-md-on-surface-variant shrink-0" />
+          <Search className="w-5 h-5 text-md-primary shrink-0" strokeWidth={2} />
           <input
             type="text"
             autoFocus

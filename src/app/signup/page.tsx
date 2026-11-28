@@ -105,34 +105,34 @@ function SignupWizardInner() {
   }
 
   return (
-    <div className="min-h-screen bg-md-surface text-md-on-surface flex flex-col">
-      <header className="h-16 px-4 sm:px-8 border-b border-md-divider flex items-center justify-between">
+    <div className="min-h-screen m3-expressive-canvas text-md-on-surface flex flex-col">
+      <header className="h-16 px-4 sm:px-8 border-b border-md-divider bg-md-surface/85 backdrop-blur-md flex items-center justify-between">
         <Link href="/" className="flex items-center gap-2.5">
-          <StackLyraLogo size={34} />
-          <span className="font-semibold text-base">StackLyra Edu</span>
+          <StackLyraLogo size={36} />
+          <span className="font-display font-extrabold text-base tracking-tight">StackLyra Edu</span>
         </Link>
         <div className="flex items-center gap-2">
           <ThemeToggle />
           <Link
             href="/login"
-            className="h-9 px-4 inline-flex items-center rounded-full text-xs font-medium bg-md-surface-container-low hover:bg-md-secondary-container transition"
+            className="h-9 px-4 inline-flex items-center rounded-full text-xs font-semibold bg-md-surface-container-low hover:bg-md-secondary-container transition"
           >
             Already have a school? Sign In
           </Link>
         </div>
       </header>
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-10 space-y-6">
+      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-10 space-y-6 md-anim-rise">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 text-xs text-md-primary hover:underline mb-2"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-md-primary hover:underline mb-2"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Back to StackLyra Edu
             </Link>
-            <h1 className="text-3xl font-normal tracking-tight">
+            <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em]">
               Create Your School Workspace
             </h1>
             <p className="text-sm text-md-on-surface-variant mt-1">

@@ -29,6 +29,11 @@ export interface OutlinedTextFieldProps {
   inputRef?: React.Ref<HTMLInputElement>;
 }
 
+/**
+ * Material 3 Expressive OutlinedTextField
+ * Generous 14px rounded outline, notched top label, warm hairline border,
+ * and Flame Orange focus ring.
+ */
 export function OutlinedTextField({
   label,
   value,
@@ -61,16 +66,16 @@ export function OutlinedTextField({
     ? "border-md-error ring-2 ring-md-error/15"
     : readOnly
     ? "border-md-outline-variant/60 bg-md-surface-container-low/50"
-    : "border-md-outline-variant/85 hover:border-md-outline/70 focus-within:border-md-primary focus-within:ring-3 focus-within:ring-md-primary/12";
+    : "border-md-outline-variant hover:border-md-outline/80 focus-within:border-md-primary focus-within:ring-3 focus-within:ring-md-primary/15";
 
   const labelColorStyles = hasError
     ? "text-md-error"
-    : "text-md-on-surface-variant group-focus-within:text-md-primary font-medium";
+    : "text-md-on-surface-variant group-focus-within:text-md-primary font-semibold";
 
   return (
     <div className={`group flex flex-col ${className}`}>
       <div
-        className={`relative rounded-[10px] bg-md-surface-container-lowest border transition-all duration-200 ${containerStateStyles}`}
+        className={`relative rounded-[14px] bg-md-surface-container-lowest border transition-all duration-200 ${containerStateStyles}`}
       >
         <label
           htmlFor={options ? undefined : fieldId}
@@ -103,7 +108,7 @@ export function OutlinedTextField({
             readOnly={readOnly}
             placeholder={placeholder}
             onChange={(e) => onChange?.(e.target.value)}
-            className="w-full px-3.5 py-3 rounded-[10px] bg-transparent text-sm text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none resize-y"
+            className="w-full px-3.5 py-3 rounded-[14px] bg-transparent text-sm text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none resize-y"
           />
         ) : (
           <input
@@ -123,7 +128,7 @@ export function OutlinedTextField({
             onBlur={onBlur}
             placeholder={placeholder}
             onChange={(e) => onChange?.(e.target.value)}
-            className={`w-full h-12 px-3.5 pt-0.5 rounded-[10px] bg-transparent text-sm text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none ${
+            className={`w-full h-12 px-3.5 pt-0.5 rounded-[14px] bg-transparent text-sm text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none ${
               mono ? "font-mono" : ""
             } ${readOnly ? "text-md-on-surface-variant" : ""}`}
           />
@@ -145,6 +150,9 @@ export function OutlinedTextField({
   );
 }
 
+/**
+ * Compact Table / Toolbar Input (14px rounded, Flame Orange focus glow)
+ */
 export function CompactField({
   value,
   onChange,
@@ -172,7 +180,7 @@ export function CompactField({
       value={value}
       placeholder={placeholder}
       onChange={(e) => onChange(e.target.value)}
-      className={`h-10 px-3.5 rounded-[10px] bg-md-surface-container-lowest border border-md-outline-variant/80 hover:border-md-outline/70 focus:border-md-primary focus:ring-3 focus:ring-md-primary/12 text-sm text-md-on-surface placeholder:text-md-on-surface-variant/65 outline-none transition-all duration-200 ${
+      className={`h-10 px-3.5 rounded-[14px] bg-md-surface-container-lowest border border-md-outline-variant hover:border-md-outline/80 focus:border-md-primary focus:ring-3 focus:ring-md-primary/15 text-sm text-md-on-surface placeholder:text-md-on-surface-variant/65 outline-none transition-all duration-200 ${
         mono ? "font-mono tabular-nums" : ""
       } ${className}`}
     />
