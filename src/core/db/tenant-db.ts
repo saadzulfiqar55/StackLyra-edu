@@ -84,12 +84,26 @@ export async function withTenantDb<T>(
   const mode = options.mode ?? "read";
   const db = getDb();
 
+  const actorId =
+    options.actorUserId && UUID_RE.test(options.actorUserId) ? options.actorUserId : "";
+
   return db.transaction(async (tx) => {
-    const [tenant] = await tx
-      .select()
+    // One round trip instead of four: read the tenant row (as the owner role,
+    // permission-checked before execution), then pin the RLS context and drop
+    // to the NOBYPASSRLS role. set_config(..., true) == SET LOCAL, so all of it
+    // resets at COMMIT/ROLLBACK and is safe on the transaction pooler.
+    // If the tenant doesn't exist no row is produced and nothing is set.
+    const [row] = await tx
+      .select({
+        tenant: tenants,
+        _tenantCtx: sql<string>`set_config('app.current_tenant', ${tenantId}, true)`,
+        _actorCtx: sql<string>`set_config('app.current_actor', ${actorId}, true)`,
+        _role: sql<string>`set_config('role', 'stacklyra_app', true)`,
+      })
       .from(tenants)
       .where(eq(tenants.id, tenantId))
       .limit(1);
+    const tenant = row?.tenant;
 
     if (!tenant) {
       throw new TenantBoundaryError(
@@ -106,17 +120,6 @@ export async function withTenantDb<T>(
         "Workspace is in read-only mode due to subscription status. Your school data is preserved; renew billing to resume edits."
       );
     }
-
-    await tx.execute(
-      sql`SELECT set_config('app.current_tenant', ${tenantId}, true)`
-    );
-    if (options.actorUserId && UUID_RE.test(options.actorUserId)) {
-      await tx.execute(
-        sql`SELECT set_config('app.current_actor', ${options.actorUserId}, true)`
-      );
-    }
-
-    await tx.execute(sql`SET LOCAL ROLE stacklyra_app`);
 
     return fn(tx, tenant);
   });

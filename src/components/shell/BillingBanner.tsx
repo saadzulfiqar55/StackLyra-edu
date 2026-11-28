@@ -14,7 +14,8 @@ export function BillingBanner({
   status: TenantStatus;
   trialEndsAt: string | null;
   isReadOnlyLocked: boolean;
-  onOpenBilling: () => void;
+  /** Omit when the signed-in role can't manage billing: the banner then shows no action button. */
+  onOpenBilling?: () => void;
 }) {
   if (status === "ACTIVE" && !isReadOnlyLocked) return null;
 
@@ -29,9 +30,11 @@ export function BillingBanner({
             your subscription is renewed.
           </div>
         </div>
-        <Button variant="filled" size="sm" onClick={onOpenBilling}>
+        {onOpenBilling && (
+<Button variant="filled" size="sm" onClick={onOpenBilling}>
           Renew Subscription
         </Button>
+)}
       </div>
     );
   }
@@ -47,9 +50,11 @@ export function BillingBanner({
             payment to avoid read-only lock.
           </div>
         </div>
-        <Button variant="tonal" size="sm" onClick={onOpenBilling}>
+        {onOpenBilling && (
+<Button variant="tonal" size="sm" onClick={onOpenBilling}>
           Resolve Billing
         </Button>
+)}
       </div>
     );
   }
@@ -73,9 +78,11 @@ export function BillingBanner({
           seamlessly when you activate a plan.
         </span>
       </div>
-      <Button variant="text" size="sm" onClick={onOpenBilling}>
+      {onOpenBilling && (
+<Button variant="text" size="sm" onClick={onOpenBilling}>
         Activate Plan
       </Button>
+)}
     </div>
   );
 }

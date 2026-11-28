@@ -4,7 +4,7 @@ import { getDb } from "@/db";
 import { platformUsers, type PlatformRole } from "@/db/schema/platform";
 import { users, type TenantRole } from "@/db/schema/tenant";
 import { AuthError } from "@/core/db/http-errors";
-import { withTenantDb } from "@/core/db/tenant-db";
+import { TenantBoundaryError, withTenantDb } from "@/core/db/tenant-db";
 import { resolveRequestTenant } from "@/core/saas/tenant-host";
 import {
   PLATFORM_COOKIE_NAME,
@@ -12,7 +12,11 @@ import {
   verifyPlatformJwt,
   verifyTenantJwt,
 } from "./jwt";
-import { hasTenantPermission, type EduPermission } from "./permissions";
+import {
+  describeMissingPermission,
+  hasTenantPermission,
+  type EduPermission,
+} from "./permissions";
 
 export interface AuthenticatedTenantActor {
   id: string;
@@ -33,6 +37,24 @@ export interface AuthenticatedPlatformActor {
   role: PlatformRole;
 }
 
+/**
+ * The signed (HMAC-verified) claims from the tenant session cookie, WITHOUT the
+ * database checks (user still active, current role, host binding). Only use it
+ * to start work early; never return data until requireTenantSession() confirms.
+ */
+export async function readTenantSessionClaims(): Promise<{
+  userId: string;
+  tenantId: string;
+  role: TenantRole;
+} | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(TENANT_COOKIE_NAME)?.value;
+  if (!token) return null;
+  const decoded = verifyTenantJwt(token);
+  if (!decoded) return null;
+  return { userId: decoded.sub, tenantId: decoded.tenantId, role: decoded.role };
+}
+
 export async function tryResolveTenantSession(): Promise<AuthenticatedTenantActor | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(TENANT_COOKIE_NAME)?.value;
@@ -47,7 +69,8 @@ export async function tryResolveTenantSession(): Promise<AuthenticatedTenantActo
     return null;
   }
 
-  return withTenantDb(decoded.tenantId, async (tx, tenant) => {
+  try {
+    return await withTenantDb(decoded.tenantId, async (tx, tenant) => {
     const [user] = await tx
       .select({
         id: users.id,
@@ -70,7 +93,14 @@ export async function tryResolveTenantSession(): Promise<AuthenticatedTenantActo
       ...user,
       tenantSlug: tenant.slug,
     };
-  });
+    });
+  } catch (err) {
+    // A token for a school that no longer exists is just an invalid session.
+    if (err instanceof TenantBoundaryError && err.code !== "TENANT_SUSPENDED_READ_ONLY") {
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function requireTenantSession(
@@ -89,7 +119,7 @@ export async function requireTenantSession(
     throw new AuthError(
       "FORBIDDEN",
       403,
-      `Access denied: role "${actor.role}" lacks "${requiredPermission}".`
+      describeMissingPermission(actor.role, requiredPermission)
     );
   }
 

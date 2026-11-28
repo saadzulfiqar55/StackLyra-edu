@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
   BookOpen,
@@ -86,6 +86,8 @@ export default function EduWorkspaceShell({
   const [syncing, setSyncing] = useState(false);
   const [autoSyncRequested, setAutoSyncRequested] = useState(false);
 
+  const lastTenantIdRef = useRef<string | null>(null);
+
   const loadBootstrap = useCallback(async () => {
     try {
       const res = await fetch("/api/tenant/bootstrap", { cache: "no-store" });
@@ -111,11 +113,12 @@ export default function EduWorkspaceShell({
         setAutoSyncRequested(true);
       }
     } catch {
-      if (data?.tenant.id) {
-        const { cacheKey } = tenantStorageKeys(data.tenant.id);
+      const lastTenantId = lastTenantIdRef.current;
+      if (lastTenantId) {
+        const { cacheKey } = tenantStorageKeys(lastTenantId);
         const cached =
           await readDurableTenantSnapshotAsync<WorkspaceBootstrapData>(
-            data.tenant.id,
+            lastTenantId,
             cacheKey
           );
         if (cached) {
@@ -126,6 +129,12 @@ export default function EduWorkspaceShell({
     } finally {
       setLoading(false);
     }
+    // Stable identity: depending on `data` here made the mount effect below
+    // re-run after the first load and fetch the whole workspace a second time.
+  }, []);
+
+  useEffect(() => {
+    lastTenantIdRef.current = data?.tenant.id ?? lastTenantIdRef.current;
   }, [data?.tenant.id]);
 
   useEffect(() => {
@@ -301,6 +310,18 @@ export default function EduWorkspaceShell({
     );
   }, [data]);
 
+  // Views call this to jump between tabs; never open a tab the role can't use.
+  const navigateTo = useCallback(
+    (next: WorkspaceTab) => {
+      if (permittedNavItems.some((n) => n.key === next)) {
+        setTab(next);
+      } else {
+        setSnackbar("That section isn't available for your role.");
+      }
+    },
+    [permittedNavItems]
+  );
+
   const primaryNavItems = useMemo(
     () => permittedNavItems.filter((i) => i.section === "PRIMARY"),
     [permittedNavItems]
@@ -399,36 +420,45 @@ export default function EduWorkspaceShell({
 
             {createMenuOpen && (
               <div className="absolute left-0 top-16 z-40 w-56 rounded-2xl bg-md-surface-container-lowest border border-md-outline-variant shadow-lg py-2 text-sm">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab("students");
-                    setCreateMenuOpen(false);
-                  }}
-                  className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface font-medium"
-                >
-                  New student / bulk import
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab("fees");
-                    setCreateMenuOpen(false);
-                  }}
-                  className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface"
-                >
-                  Collect fee (POS) / challans
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab("attendance");
-                    setCreateMenuOpen(false);
-                  }}
-                  className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface"
-                >
-                  Mark daily attendance
-                </button>
+                {hasTenantPermission(data.actor.role, "sis:students:write") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab("students");
+                      setCreateMenuOpen(false);
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface font-medium"
+                  >
+                    New student / bulk import
+                  </button>
+                )}
+                {(hasTenantPermission(data.actor.role, "fees:payment:collect") ||
+                  hasTenantPermission(data.actor.role, "fees:challan:generate")) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab("fees");
+                      setCreateMenuOpen(false);
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface"
+                  >
+                    {hasTenantPermission(data.actor.role, "fees:payment:collect")
+                      ? "Collect fee (POS) / challans"
+                      : "Generate challans"}
+                  </button>
+                )}
+                {hasTenantPermission(data.actor.role, "attendance:mark") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab("attendance");
+                      setCreateMenuOpen(false);
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface"
+                  >
+                    Mark daily attendance
+                  </button>
+                )}
                 {hasTenantPermission(data.actor.role, "users:manage") && (
                   <button
                     type="button"
@@ -706,7 +736,11 @@ export default function EduWorkspaceShell({
             status={data.tenant.status}
             trialEndsAt={data.tenant.trialEndsAt}
             isReadOnlyLocked={data.tenant.isReadOnlyLocked}
-            onOpenBilling={() => setTab("billing")}
+            onOpenBilling={
+              hasTenantPermission(data.actor.role, "billing:manage")
+                ? () => setTab("billing")
+                : undefined
+            }
           />
 
           {myFailed.length > 0 && (
@@ -747,14 +781,14 @@ export default function EduWorkspaceShell({
           )}
 
           {tab === "dashboard" && (
-            <DashboardView data={data} onNavigate={setTab} />
+            <DashboardView data={data} onNavigate={navigateTo} />
           )}
           {tab === "students" && (
             <StudentsView
               data={data}
               onReload={loadBootstrap}
               onNotify={setSnackbar}
-              onNavigate={setTab}
+              onNavigate={navigateTo}
             />
           )}
           {tab === "fees" && (
@@ -778,7 +812,7 @@ export default function EduWorkspaceShell({
               data={data}
               onReload={loadBootstrap}
               onNotify={setSnackbar}
-              onNavigate={setTab}
+              onNavigate={navigateTo}
             />
           )}
           {tab === "users" && (
@@ -802,7 +836,7 @@ export default function EduWorkspaceShell({
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
-        onNavigate={setTab}
+        onNavigate={navigateTo}
         data={data}
       />
       <Snackbar message={snackbar} onClose={() => setSnackbar("")} />

@@ -44,14 +44,11 @@ export async function POST(req: NextRequest) {
     const parsed = PlatformLoginSchema.parse(body);
     const username = parsed.username.trim().toLowerCase();
     const accountKey = `login:platform:acct:${username}`;
-    await assertNotLockedOut(accountKey, 5, LOGIN_LIMITS.perAccountFailures.windowSec);
-
     const db = getDb();
-    const [admin] = await db
-      .select()
-      .from(platformUsers)
-      .where(eq(platformUsers.username, username))
-      .limit(1);
+    const [previousFailures, [admin]] = await Promise.all([
+      assertNotLockedOut(accountKey, 5, LOGIN_LIMITS.perAccountFailures.windowSec),
+      db.select().from(platformUsers).where(eq(platformUsers.username, username)).limit(1),
+    ]);
 
     const passwordOk = admin
       ? await verifyPassword(parsed.password, admin.passwordHash)
@@ -65,7 +62,7 @@ export async function POST(req: NextRequest) {
         "Invalid Platform Control Plane credentials."
       );
     }
-    await clearBucket(accountKey);
+    if (previousFailures > 0) await clearBucket(accountKey);
 
     await db
       .update(platformUsers)

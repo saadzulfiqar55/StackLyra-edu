@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { hasTenantPermission, type EduPermission } from "@/core/auth/permissions";
 import {
   AlertCircle,
   CalendarClock,
@@ -211,8 +212,20 @@ export default function DashboardView({
       });
     }
 
-    return items;
+    // Only suggest work the signed-in role is allowed to do.
+    const TASK_PERMISSION: Record<string, EduPermission> = {
+      "setup-classes": "sis:academics:manage",
+      "setup-students": "sis:students:write",
+      "setup-faculty": "users:manage",
+      "open-challans": "fees:payment:collect",
+      "daily-attendance": "attendance:mark",
+    };
+    return items.filter((item) => {
+      const needed = TASK_PERMISSION[item.id];
+      return !needed || hasTenantPermission(data.actor.role, needed);
+    });
   }, [
+    data.actor.role,
     data.classes.length,
     data.students.length,
     data.users.length,
@@ -243,6 +256,9 @@ export default function DashboardView({
     });
   }, [data.classes, data.sections, activeStudents]);
 
+  // Fee figures are only meaningful (and only loaded) for roles with fee access.
+  const canViewFees = hasTenantPermission(data.actor.role, "fees:challan:view");
+
   return (
     <div className="space-y-6">
       {/* 1. PageHeader with Right-Aligned SegmentedButton (Exact StackLyra ERP parity) */}
@@ -265,6 +281,7 @@ export default function DashboardView({
 
       {/* 2. KPI Row — 4 Material 3 StatCards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+        {canViewFees && (
         <StatCard
           label="Fee revenue (live ledger)"
           value={formatPkr(displayedCollectedMinor)}
@@ -273,6 +290,7 @@ export default function DashboardView({
           chipVariant="primary"
           caption="Counter POS + bank IBFT"
         />
+        )}
         <StatCard
           label="Active students & classes"
           value={`${activeStudents.length}`}
@@ -285,6 +303,7 @@ export default function DashboardView({
           chipVariant="primary"
           caption={`${data.classes.length} classes · ${data.sections.length} sections`}
         />
+        {canViewFees && (
         <StatCard
           label="Receivables outstanding"
           value={formatPkr(totalReceivableMinor)}
@@ -293,6 +312,7 @@ export default function DashboardView({
           chipVariant={openChallans.length > 0 ? "error" : "success"}
           caption="across unpaid & partial challans"
         />
+        )}
         <StatCard
           label="Faculty & today's roll call"
           value={`${data.users.length}`}
@@ -310,6 +330,7 @@ export default function DashboardView({
       {/* 3. Row 1 (2:1 split): 12-Month Fee Revenue Bar Chart + "Waiting for you" Card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Left 8 Cols (2/3): 12-Month Revenue Bar Chart */}
+        {canViewFees && (
         <Card className="lg:col-span-8 flex flex-col justify-between">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
             <div>
@@ -406,9 +427,10 @@ export default function DashboardView({
             </div>
           </div>
         </Card>
+        )}
 
         {/* Right 4 Cols (1/3): "Waiting for you" Actionable Card */}
-        <Card className="lg:col-span-4 flex flex-col justify-between">
+        <Card className={`${canViewFees ? "lg:col-span-4" : "lg:col-span-12"} flex flex-col justify-between`}>
           <div>
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-[22px] leading-[28px] font-normal text-md-on-surface">
@@ -482,6 +504,7 @@ export default function DashboardView({
       {/* 4. Row 2 (2:1 split): Recent Fee Challans & Receipts Table + Class Enrollment Capacity Card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left 8 Cols (2/3): Recent Fee Challans Table */}
+        {canViewFees && (
         <Card className="lg:col-span-8">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -551,9 +574,10 @@ export default function DashboardView({
             </div>
           )}
         </Card>
+        )}
 
         {/* Right 4 Cols (1/3): Class Enrollment & Plan Capacity Card */}
-        <Card className="lg:col-span-4 space-y-4">
+        <Card className={`${canViewFees ? "lg:col-span-4" : "lg:col-span-12"} space-y-4`}>
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-[22px] leading-[28px] font-normal text-md-on-surface">

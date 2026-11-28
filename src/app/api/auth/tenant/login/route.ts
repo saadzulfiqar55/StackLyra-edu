@@ -38,21 +38,14 @@ const INVALID_CREDENTIALS = "Invalid school, username or password.";
 
 export async function POST(req: NextRequest) {
   try {
-    await enforceRateLimit(
-      `login:tenant:ip:${clientIp(req)}`,
-      LOGIN_LIMITS.perIp.limit,
-      LOGIN_LIMITS.perIp.windowSec,
-      "sign-in attempts from your network"
-    );
-
     const body = await req.json();
     const parsed = LoginSchema.parse(body);
     const username = parsed.username.trim().toLowerCase();
 
-    const hostTenant = await resolveRequestTenant();
-    let targetTenant = hostTenant;
-
-    if (!targetTenant) {
+    // Independent lookups run concurrently: each is a full round trip to the DB.
+    const resolveTarget = async () => {
+      const hostTenant = await resolveRequestTenant();
+      if (hostTenant) return hostTenant;
       if (!parsed.tenantSlug?.trim()) {
         throw new DomainError(
           "TENANT_REQUIRED",
@@ -60,37 +53,50 @@ export async function POST(req: NextRequest) {
           "Enter your school workspace slug (e.g. alnoor-academy)."
         );
       }
-      const db = getDb();
-      const [found] = await db
+      const [found] = await getDb()
         .select()
         .from(tenants)
         .where(eq(tenants.slug, parsed.tenantSlug.trim().toLowerCase()))
         .limit(1);
-      if (!found) {
-        // Same work and same message as a wrong password: no slug/user enumeration.
-        await burnPasswordCheck(parsed.password);
-        throw new AuthError("UNAUTHENTICATED", 401, INVALID_CREDENTIALS);
-      }
-      targetTenant = found;
+      return found ?? null;
+    };
+    const [, targetTenant] = await Promise.all([
+      enforceRateLimit(
+        `login:tenant:ip:${clientIp(req)}`,
+        LOGIN_LIMITS.perIp.limit,
+        LOGIN_LIMITS.perIp.windowSec,
+        "sign-in attempts from your network"
+      ),
+      resolveTarget(),
+    ]);
+
+    if (!targetTenant) {
+      // Same work and same message as a wrong password: no slug/user enumeration.
+      await burnPasswordCheck(parsed.password);
+      throw new AuthError("UNAUTHENTICATED", 401, INVALID_CREDENTIALS);
     }
 
-    const accountKey = `login:tenant:acct:${targetTenant.id}:${username}`;
-    await assertNotLockedOut(
-      accountKey,
-      LOGIN_LIMITS.perAccountFailures.limit,
-      LOGIN_LIMITS.perAccountFailures.windowSec
-    );
+    const tenantForLogin = targetTenant;
+    const accountKey = `login:tenant:acct:${tenantForLogin.id}:${username}`;
 
-    // Fetch the row inside the RLS transaction, but run the slow password
-    // check after it so a DB connection isn't held during hashing.
-    const candidate = await withTenantDb(targetTenant.id, async (tx) => {
-      const [u] = await tx
-        .select()
-        .from(users)
-        .where(and(eq(users.tenantId, targetTenant.id), eq(users.username, username)))
-        .limit(1);
-      return u ?? null;
-    });
+    // Lockout check and user lookup in parallel. The user row is fetched inside
+    // the RLS transaction; the slow password check runs after it so a DB
+    // connection isn't held during hashing.
+    const [previousFailures, candidate] = await Promise.all([
+      assertNotLockedOut(
+        accountKey,
+        LOGIN_LIMITS.perAccountFailures.limit,
+        LOGIN_LIMITS.perAccountFailures.windowSec
+      ),
+      withTenantDb(tenantForLogin.id, async (tx) => {
+        const [u] = await tx
+          .select()
+          .from(users)
+          .where(and(eq(users.tenantId, tenantForLogin.id), eq(users.username, username)))
+          .limit(1);
+        return u ?? null;
+      }),
+    ]);
 
     const passwordOk = candidate
       ? await verifyPassword(parsed.password, candidate.passwordHash)
@@ -101,7 +107,7 @@ export async function POST(req: NextRequest) {
       await recordFailure(accountKey, LOGIN_LIMITS.perAccountFailures.windowSec);
       throw new AuthError("UNAUTHENTICATED", 401, INVALID_CREDENTIALS);
     }
-    await clearBucket(accountKey);
+    if (previousFailures > 0) await clearBucket(accountKey);
 
     if (user.role === "PARENT") {
       throw new AuthError(

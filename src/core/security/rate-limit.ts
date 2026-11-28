@@ -73,14 +73,18 @@ export async function enforceRateLimit(
   if (state.hits > limit) throw tooMany(state.retryAfterSec, what);
 }
 
-/** Throws 429 if the key already reached `limit` (does not count this request). */
+/**
+ * Throws 429 if the key already reached `limit` (does not count this request).
+ * Returns the current count so callers can skip clearing an empty bucket.
+ */
 export async function assertNotLockedOut(
   key: string,
   limit: number,
   windowSec: number
-): Promise<void> {
+): Promise<number> {
   const state = await readBucket(key, windowSec);
   if (state.hits >= limit) throw tooMany(state.retryAfterSec, "failed sign-in attempts for this account");
+  return state.hits;
 }
 
 export async function recordFailure(key: string, windowSec: number): Promise<void> {

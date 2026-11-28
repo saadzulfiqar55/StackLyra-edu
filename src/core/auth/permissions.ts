@@ -87,3 +87,48 @@ export function hasTenantPermission(
 ): boolean {
   return ROLE_PERMISSION_MATRIX[role]?.includes(permission) ?? false;
 }
+
+export const ROLE_LABELS: Record<TenantRole, string> = {
+  TENANT_OWNER: "School Owner",
+  PRINCIPAL: "Principal",
+  ACCOUNTANT: "Accountant",
+  TEACHER: "Teacher",
+  PARENT: "Parent",
+};
+
+/** Plain-language description of each permission, used in "access denied" messages. */
+export const PERMISSION_LABELS: Record<EduPermission, string> = {
+  "sis:students:view": "view student records",
+  "sis:students:write": "add, edit or delete students",
+  "sis:students:transfer": "transfer or withdraw students",
+  "sis:academics:manage": "add or change classes and sections",
+  "fees:challan:view": "view fee challans",
+  "fees:challan:generate": "generate, edit or void fee challans",
+  "fees:payment:collect": "collect fee payments",
+  "fees:payment:reverse": "reverse fee receipts",
+  "fees:discount:manage": "manage scholarships and discounts",
+  "fees:structure:manage": "set class fee structures",
+  "attendance:view": "view attendance",
+  "attendance:mark": "mark attendance",
+  "accounting:ledger:view": "view the accounting ledger",
+  "accounting:journal:post": "post journal vouchers",
+  "accounting:journal:reverse": "reverse journal vouchers",
+  "accounting:period:close": "close or reopen accounting periods",
+  "users:manage": "manage staff accounts",
+  "billing:manage": "manage the school's subscription",
+  "settings:manage": "change school settings",
+};
+
+/** e.g. "Your role (Teacher) can't add or change classes and sections. Ask your Principal or School Owner." */
+export function describeMissingPermission(role: TenantRole, permission: EduPermission): string {
+  const allowed = (Object.keys(ROLE_PERMISSION_MATRIX) as TenantRole[])
+    .filter((r) => ROLE_PERMISSION_MATRIX[r].includes(permission))
+    .map((r) => ROLE_LABELS[r]);
+  const who =
+    allowed.length === 0
+      ? "the school owner"
+      : allowed.length === 1
+      ? `your ${allowed[0]}`
+      : `your ${allowed.slice(0, -1).join(", ")} or ${allowed[allowed.length - 1]}`;
+  return `Your role (${ROLE_LABELS[role]}) can't ${PERMISSION_LABELS[permission]}. Ask ${who} to do this or to change your access.`;
+}

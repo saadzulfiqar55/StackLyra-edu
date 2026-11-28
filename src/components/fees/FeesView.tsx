@@ -104,6 +104,10 @@ export default function FeesView({
     data.actor.role,
     "fees:discount:manage"
   );
+  // Only offer actions the signed-in role can perform (the API enforces the same).
+  const canCollectPayments = hasTenantPermission(data.actor.role, "fees:payment:collect");
+  const canManageChallans = hasTenantPermission(data.actor.role, "fees:challan:generate");
+  const canManageStructures = hasTenantPermission(data.actor.role, "fees:structure:manage");
   const [editingDiscount, setEditingDiscount] = useState<
     WorkspaceBootstrapData["fees"]["discounts"][number] | null
   >(null);
@@ -514,7 +518,7 @@ export default function FeesView({
                         </td>
                         <td className="py-3 px-3 text-right">
                           <div className="inline-flex items-center gap-1">
-                            {c.balanceMinor > 0 && c.status !== "VOID" && (
+                            {canCollectPayments && c.balanceMinor > 0 && c.status !== "VOID" && (
                               <Button
                                 variant="filled"
                                 size="sm"
@@ -529,7 +533,7 @@ export default function FeesView({
                                 Collect
                               </Button>
                             )}
-                            {c.status !== "VOID" && (
+                            {canManageChallans && c.status !== "VOID" && (
                               <Button
                                 variant="icon"
                                 aria-label="Edit due date"
@@ -543,7 +547,7 @@ export default function FeesView({
                                 <Pencil className="w-3.5 h-3.5" />
                               </Button>
                             )}
-                            {c.paidMinor === 0 && c.status !== "VOID" && (
+                            {canManageChallans && c.paidMinor === 0 && c.status !== "VOID" && (
                               <Button
                                 variant="icon"
                                 aria-label="Void challan"
@@ -580,6 +584,11 @@ export default function FeesView({
             </div>
           </div>
 
+          {!canManageChallans ? (
+            <p className="text-sm text-md-on-surface-variant">
+              Your role can view challans but not generate them. Ask the accountant, principal or school owner.
+            </p>
+          ) : (
           <form onSubmit={handleGenerateChallans} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <OutlinedTextField
@@ -616,6 +625,7 @@ export default function FeesView({
               {saving ? "Generating…" : "Generate & Post Challans"}
             </Button>
           </form>
+          )}
         </Card>
       )}
 
@@ -623,6 +633,7 @@ export default function FeesView({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <Card className="space-y-4">
             <h3 className="text-base font-semibold">Class Fee Structures</h3>
+            {canManageStructures && (
             <form onSubmit={handleSaveStructure} className="space-y-3">
               <OutlinedTextField
                 label="Class"
@@ -667,6 +678,7 @@ export default function FeesView({
                 Save Fee Structure
               </Button>
             </form>
+            )}
 
             {data.fees.structures.length > 0 && (
               <div className="border-t border-md-divider pt-3 space-y-2">
@@ -690,6 +702,7 @@ export default function FeesView({
                         <span className="font-mono font-semibold">
                           {formatPkr(st.amountMinor)}
                         </span>
+                        {canManageStructures && (
                         <button
                           type="button"
                           aria-label="Delete structure"
@@ -698,6 +711,7 @@ export default function FeesView({
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
+                        )}
                       </div>
                     </div>
                   ))}

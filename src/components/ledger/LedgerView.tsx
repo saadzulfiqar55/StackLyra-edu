@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { hasTenantPermission } from "@/core/auth/permissions";
 import { Lock, RotateCcw, ShieldAlert, Unlock } from "lucide-react";
 import {
   Button,
@@ -24,6 +25,9 @@ export default function LedgerView({
   onNavigate: (tab: WorkspaceTab) => void;
 }) {
   const [busy, setBusy] = useState(false);
+
+  const canClosePeriods = hasTenantPermission(data.actor.role, "accounting:period:close");
+  const canReverse = hasTenantPermission(data.actor.role, "accounting:journal:reverse");
 
   if (!data.entitlements.features.ledger) {
     return (
@@ -147,6 +151,7 @@ export default function LedgerView({
                 label={fp.isLocked ? "LOCKED" : "OPEN"}
                 variant={fp.isLocked ? "error" : "success"}
               />
+              {canClosePeriods && (
               <Button
                 variant="outlined"
                 size="sm"
@@ -162,6 +167,7 @@ export default function LedgerView({
               >
                 {fp.isLocked ? "Reopen" : "Close Period"}
               </Button>
+              )}
             </div>
           ))}
         </div>
@@ -197,7 +203,8 @@ export default function LedgerView({
                       {entry.entryDate}
                     </span>
                   </div>
-                  {!entry.isReversed && (
+                  {/* Fee journals are reversed from the Fees module so challans stay in sync. */}
+                  {canReverse && !entry.isReversed && entry.sourceType === "MANUAL_VOUCHER" && (
                     <Button
                       variant="outlined"
                       size="sm"

@@ -1,4 +1,4 @@
-import { and, count, eq, gt, isNull, or } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import {
   plans,
@@ -35,6 +35,8 @@ export async function resolveTenantEntitlements(
   tx: DbTransaction,
   tenantId: string
 ): Promise<ResolvedEntitlements> {
+  const now = new Date();
+  // Plan + active overrides in a single round trip.
   const [subRow] = await tx
     .select({
       planCode: plans.code,
@@ -43,6 +45,14 @@ export async function resolveTenantEntitlements(
       maxStaff: plans.maxStaff,
       maxCampuses: plans.maxCampuses,
       features: plans.features,
+      overrides: sql<Array<{ overrideKey: string; overrideValue: unknown }>>`(
+        SELECT COALESCE(json_agg(json_build_object(
+                 'overrideKey', o.override_key,
+                 'overrideValue', o.override_value)), '[]'::json)
+          FROM ${tenantEntitlementOverrides} o
+         WHERE o.tenant_id = ${tenantId}
+           AND (o.expires_at IS NULL OR o.expires_at > ${now.toISOString()}::timestamptz)
+      )`,
     })
     .from(subscriptions)
     .innerJoin(plans, eq(subscriptions.planId, plans.id))
@@ -67,19 +77,7 @@ export async function resolveTenantEntitlements(
         features: { ...DEFAULT_STARTER_FEATURES },
       };
 
-  const now = new Date();
-  const overrides = await tx
-    .select()
-    .from(tenantEntitlementOverrides)
-    .where(
-      and(
-        eq(tenantEntitlementOverrides.tenantId, tenantId),
-        or(
-          isNull(tenantEntitlementOverrides.expiresAt),
-          gt(tenantEntitlementOverrides.expiresAt, now)
-        )
-      )
-    );
+  const overrides = subRow?.overrides ?? [];
 
   for (const ov of overrides) {
     if (ov.overrideKey === "max_students") {

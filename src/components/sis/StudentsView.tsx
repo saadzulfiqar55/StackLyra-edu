@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { hasTenantPermission } from "@/core/auth/permissions";
 import {
   ArrowRightLeft,
   BadgeCheck,
@@ -80,6 +81,12 @@ export default function StudentsView({
   onNotify: (msg: string) => void;
   onNavigate: (tab: WorkspaceTab) => void;
 }) {
+  // Only offer actions the signed-in role can perform (the API enforces the same).
+  const role = data.actor.role;
+  const canManageAcademics = hasTenantPermission(role, "sis:academics:manage");
+  const canWriteStudents = hasTenantPermission(role, "sis:students:write");
+  const canTransferStudents = hasTenantPermission(role, "sis:students:transfer");
+
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ACTIVE");
@@ -403,40 +410,50 @@ export default function StudentsView({
         title="Classes, Admissions & Student SIS"
         subtitle="Bulk import classes & students from CSV/Excel, or manage individual records"
         actions={
-          <div className="flex items-center gap-2 flex-wrap">
-            <Button
-              variant="outlined"
-              size="sm"
-              icon={<FileSpreadsheet className="w-4 h-4" />}
-              onClick={() => setShowBulkClasses(true)}
-            >
-              Bulk Import Classes
-            </Button>
-            <Button
-              variant="tonal"
-              size="sm"
-              icon={<Plus className="w-4 h-4" />}
-              onClick={openAddClass}
-            >
-              Add Class
-            </Button>
-            <Button
-              variant="tonal"
-              size="sm"
-              icon={<FileSpreadsheet className="w-4 h-4" />}
-              onClick={() => setShowBulkStudents(true)}
-            >
-              Bulk Import Students
-            </Button>
-            <Button
-              variant="filled"
-              size="sm"
-              icon={<UserPlus className="w-4 h-4" />}
-              onClick={openAdmitStudent}
-            >
-              Admit Student
-            </Button>
-          </div>
+          canManageAcademics || canWriteStudents ? (
+            <div className="flex items-center gap-2 flex-wrap">
+              {canManageAcademics && (
+                <>
+                  <Button
+                    variant="outlined"
+                    size="sm"
+                    icon={<FileSpreadsheet className="w-4 h-4" />}
+                    onClick={() => setShowBulkClasses(true)}
+                  >
+                    Bulk Import Classes
+                  </Button>
+                  <Button
+                    variant="tonal"
+                    size="sm"
+                    icon={<Plus className="w-4 h-4" />}
+                    onClick={openAddClass}
+                  >
+                    Add Class
+                  </Button>
+                </>
+              )}
+              {canWriteStudents && (
+                <>
+                  <Button
+                    variant="tonal"
+                    size="sm"
+                    icon={<FileSpreadsheet className="w-4 h-4" />}
+                    onClick={() => setShowBulkStudents(true)}
+                  >
+                    Bulk Import Students
+                  </Button>
+                  <Button
+                    variant="filled"
+                    size="sm"
+                    icon={<UserPlus className="w-4 h-4" />}
+                    onClick={openAdmitStudent}
+                  >
+                    Admit Student
+                  </Button>
+                </>
+              )}
+            </div>
+          ) : undefined
         }
       />
 
@@ -455,7 +472,7 @@ export default function StudentsView({
           <span className="text-sm font-semibold text-md-on-surface">
             Academic Classes &amp; Sections ({data.classes.length})
           </span>
-          {data.classes.length === 0 && (
+          {data.classes.length === 0 && canManageAcademics && (
             <Button
               variant="text"
               size="sm"
@@ -467,7 +484,13 @@ export default function StudentsView({
         </div>
         {data.classes.length === 0 ? (
           <div className="text-xs text-md-on-surface-variant">
-            No classes yet. Click <strong>Bulk Import Classes</strong> (includes 1-click Playgroup–Grade 10 preset) or <strong>Add Class</strong>.
+            {canManageAcademics ? (
+              <>
+                No classes yet. Click <strong>Bulk Import Classes</strong> (includes 1-click Playgroup–Grade 10 preset) or <strong>Add Class</strong>.
+              </>
+            ) : (
+              "No classes have been set up yet. Ask the principal or school owner to add them."
+            )}
           </div>
         ) : (
           <div className="flex flex-wrap gap-2.5">
@@ -490,6 +513,8 @@ export default function StudentsView({
                   <span className="font-mono text-md-primary font-medium">
                     {formatPkr(cls.monthlyTuitionMinor)}/mo
                   </span>
+                  {canManageAcademics && (
+                  <>
                   <button
                     type="button"
                     aria-label={`Edit ${cls.name}`}
@@ -506,6 +531,8 @@ export default function StudentsView({
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
+                  </>
+                  )}
                 </div>
               );
             })}
@@ -556,8 +583,13 @@ export default function StudentsView({
         {filteredStudents.length === 0 ? (
           <EmptyState
             title="No students match this view"
-            subtitle="Import hundreds of students in seconds from Excel/CSV or admit an individual student."
+            subtitle={
+              canWriteStudents
+                ? "Import hundreds of students in seconds from Excel/CSV or admit an individual student."
+                : "No student records to show for this filter."
+            }
             action={
+              canWriteStudents ? (
               <div className="flex gap-2">
                 <Button
                   variant="tonal"
@@ -576,6 +608,7 @@ export default function StudentsView({
                   Admit Student
                 </Button>
               </div>
+              ) : undefined
             }
           />
         ) : (
@@ -620,15 +653,17 @@ export default function StudentsView({
                     </td>
                     <td className="py-3 px-3 text-right">
                       <div className="inline-flex items-center gap-1">
-                        <Button
-                          variant="icon"
-                          aria-label="Edit student"
-                          title="Edit student"
-                          className="w-8! h-8!"
-                          onClick={() => openEditStudent(s)}
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </Button>
+                        {canWriteStudents && (
+                          <Button
+                            variant="icon"
+                            aria-label="Edit student"
+                            title="Edit student"
+                            className="w-8! h-8!"
+                            onClick={() => openEditStudent(s)}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </Button>
+                        )}
                         <Button
                           variant="icon"
                           aria-label="Print ID Card"
@@ -638,7 +673,7 @@ export default function StudentsView({
                         >
                           <CreditCard className="w-3.5 h-3.5" />
                         </Button>
-                        {s.status === "ACTIVE" && (
+                        {s.status === "ACTIVE" && canTransferStudents && (
                           <Button
                             variant="icon"
                             aria-label="Transfer or withdraw"
@@ -649,15 +684,17 @@ export default function StudentsView({
                             <ArrowRightLeft className="w-3.5 h-3.5" />
                           </Button>
                         )}
-                        <Button
-                          variant="icon"
-                          aria-label="Delete student"
-                          title="Delete student"
-                          className="w-8! h-8! hover:text-md-error!"
-                          onClick={() => setDeletingStudent(s)}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
+                        {canWriteStudents && (
+                          <Button
+                            variant="icon"
+                            aria-label="Delete student"
+                            title="Delete student"
+                            className="w-8! h-8! hover:text-md-error!"
+                            onClick={() => setDeletingStudent(s)}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>

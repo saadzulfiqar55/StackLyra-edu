@@ -87,7 +87,8 @@ export function resolvePgSsl(connectionString: string): ConnectionOptions | unde
 function poolMax(): number {
   const configured = Number(process.env.DATABASE_POOL_MAX);
   if (Number.isInteger(configured) && configured > 0) return configured;
-  return process.env.VERCEL ? 3 : 10;
+  // 5 lets one workspace load run its 4 parallel read groups without queueing.
+  return process.env.VERCEL ? 5 : 10;
 }
 
 export function createPgPool(connectionString: string): Pool {
