@@ -4,10 +4,8 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
-  Building2,
   Eye,
   EyeOff,
-  Lock,
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
@@ -15,7 +13,6 @@ import {
   Button,
   Card,
   FilterChip,
-  SegmentedButton,
   StatusChip,
   ThemeToggle,
 } from "@/components/ui/m3";
@@ -43,9 +40,6 @@ export default function TenantLoginForm({
   onSuccess?: () => void;
 }) {
   const router = useRouter();
-  const [authMode, setAuthMode] = useState<"TENANT_WORKSPACE" | "PLATFORM_ADMIN">(
-    "TENANT_WORKSPACE"
-  );
   const [previewRole, setPreviewRole] = useState<TenantRole>("TENANT_OWNER");
 
   const [tenantSlug, setTenantSlug] = useState(boundSlug || "");
@@ -60,25 +54,6 @@ export default function TenantLoginForm({
     setError("");
     setLoading(true);
     try {
-      if (authMode === "PLATFORM_ADMIN") {
-        const res = await fetch("/api/auth/platform/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            username: username.trim(),
-            password,
-          }),
-        });
-        const json = await res.json();
-        if (!res.ok) {
-          setError(json.error || "Platform Admin sign-in failed.");
-          return;
-        }
-        router.push("/platform-admin");
-        router.refresh();
-        return;
-      }
-
       const res = await fetch("/api/auth/tenant/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -132,33 +107,6 @@ export default function TenantLoginForm({
               <ThemeToggle />
             </div>
 
-            {/* Scope Switcher: School Workspace vs Platform Control Plane */}
-            <div className="mb-6">
-              <SegmentedButton
-                value={authMode}
-                onChange={(mode) => {
-                  setAuthMode(mode);
-                  setError("");
-                  if (mode === "PLATFORM_ADMIN" && !username) {
-                    setUsername("saad");
-                  }
-                }}
-                options={[
-                  {
-                    value: "TENANT_WORKSPACE",
-                    label: "School Workspace",
-                    icon: <Building2 className="w-3.5 h-3.5" strokeWidth={1.8} />,
-                  },
-                  {
-                    value: "PLATFORM_ADMIN",
-                    label: "Platform Admin",
-                    icon: <Lock className="w-3.5 h-3.5" strokeWidth={1.8} />,
-                  },
-                ]}
-              />
-            </div>
-
-            {authMode === "TENANT_WORKSPACE" ? (
               <div className="space-y-4">
                 <Card variant="tonal" className="space-y-3">
                   <div className="flex items-center justify-between flex-wrap gap-2">
@@ -207,61 +155,15 @@ export default function TenantLoginForm({
                   </div>
                 </div>
               </div>
-            ) : (
-              <Card variant="tonal" className="space-y-3">
-                <div className="flex items-center gap-2.5">
-                  <StatusChip label="PLATFORM CONTROL PLANE" variant="primary" />
-                  <span className="text-xs font-medium text-md-on-surface-variant">
-                    admin.edu.stacklyra.com · Saad
-                  </span>
-                </div>
-                <p className="text-sm text-md-on-surface leading-relaxed">
-                  Platform Super Admin credentials use salted{" "}
-                  <code className="font-mono text-xs bg-md-surface-container-high px-1.5 py-0.5 rounded">
-                    scrypt
-                  </code>{" "}
-                  hashing and issue an isolated{" "}
-                  <code className="font-mono text-xs bg-md-surface-container-high px-1.5 py-0.5 rounded">
-                    scope: &quot;platform&quot;
-                  </code>{" "}
-                  JWT cookie.
-                </p>
-                <p className="text-xs text-md-on-surface-variant">
-                  Full control over school provisioning, MRR &amp; student quotas, Pakistan IBFT proforma approvals, trial extensions, and entitlement overrides.
-                </p>
-              </Card>
-            )}
           </div>
 
           {/* Role Capabilities Box (Matches StackLyra ERP AuthScreen bottom box) */}
           <Card variant="tonal" className="mt-6 p-4! space-y-1.5">
             <div className="text-sm font-medium text-md-on-surface flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-md-primary" strokeWidth={1.8} />
-              {authMode === "PLATFORM_ADMIN"
-                ? "PLATFORM SUPER ADMIN"
-                : previewRole}{" "}
+              {previewRole === "TENANT_OWNER" ? "OWNER" : previewRole}{" "}
               RBAC Hierarchy Permissions:
             </div>
-            {authMode === "PLATFORM_ADMIN" ? (
-              <div className="grid grid-cols-2 gap-1.5 text-xs text-md-on-surface-variant pt-1">
-                <span>
-                  • Provision &amp; Suspend Schools:{" "}
-                  <strong className="text-md-on-surface">Full Control</strong>
-                </span>
-                <span>
-                  • IBFT Proforma Approvals:{" "}
-                  <strong className="text-md-on-surface">Allowed</strong>
-                </span>
-                <span>
-                  • Quota &amp; Feature Overrides:{" "}
-                  <strong className="text-md-on-surface">Allowed</strong>
-                </span>
-                <span>
-                  • Platform Audit Trail:{" "}
-                  <strong className="text-md-on-surface">Full Visibility</strong>
-                </span>
-              </div>
-            ) : (
               <div className="grid grid-cols-2 gap-1.5 text-xs text-md-on-surface-variant pt-1">
                 <span>
                   • Ledger, Faculty &amp; Billing:{" "}
@@ -298,7 +200,6 @@ export default function TenantLoginForm({
                   </strong>
                 </span>
               </div>
-            )}
           </Card>
         </div>
 
@@ -310,21 +211,13 @@ export default function TenantLoginForm({
           >
             <div className="text-center">
               <div className="w-12 h-12 rounded-2xl bg-md-primary-container text-md-on-primary-container flex items-center justify-center mx-auto mb-3">
-                {authMode === "PLATFORM_ADMIN" ? (
-                  <Lock className="w-5 h-5" strokeWidth={1.8} />
-                ) : (
-                  <UserCheck className="w-5 h-5" strokeWidth={1.8} />
-                )}
+                <UserCheck className="w-5 h-5" strokeWidth={1.8} />
               </div>
               <h3 className="text-[22px] leading-[28px] font-normal text-md-on-surface">
-                {authMode === "PLATFORM_ADMIN"
-                  ? "Control Plane Sign-In"
-                  : "Workspace Sign-In"}
+                School Sign-In
               </h3>
               <p className="text-sm text-md-on-surface-variant mt-1">
-                {authMode === "PLATFORM_ADMIN"
-                  ? "Enter Platform Super Admin credentials"
-                  : boundSlug
+                {boundSlug
                   ? `Workspace: ${boundSlug}.edu.stacklyra.com`
                   : "Enter your school slug, username & password"}
               </p>
@@ -337,7 +230,7 @@ export default function TenantLoginForm({
             )}
 
             <div className="space-y-4">
-              {authMode === "TENANT_WORKSPACE" && !boundSlug && (
+              {!boundSlug && (
                 <div className="space-y-1.5">
                   <label
                     htmlFor="edu-school-slug"
@@ -377,11 +270,7 @@ export default function TenantLoginForm({
                     setError("");
                     setUsername(e.target.value);
                   }}
-                  placeholder={
-                    authMode === "PLATFORM_ADMIN"
-                      ? "saad"
-                      : "Enter username"
-                  }
+                  placeholder="Enter username"
                   className="w-full h-12 px-3.5 rounded-[10px] bg-md-surface-container-lowest border border-md-outline-variant/85 focus:border-md-primary focus:ring-3 focus:ring-md-primary/12 text-sm font-mono text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none transition-all"
                 />
               </div>
@@ -430,17 +319,11 @@ export default function TenantLoginForm({
                   loading ||
                   !username.trim() ||
                   !password ||
-                  (authMode === "TENANT_WORKSPACE" &&
-                    !boundSlug &&
-                    !tenantSlug.trim())
+                  (!boundSlug && !tenantSlug.trim())
                 }
                 className="w-full"
               >
-                {loading
-                  ? "Verifying…"
-                  : authMode === "PLATFORM_ADMIN"
-                  ? "Sign In as Platform Admin"
-                  : "Sign In to Workspace"}
+                {loading ? "Verifying…" : "Sign In to Workspace"}
               </Button>
             </div>
           </form>

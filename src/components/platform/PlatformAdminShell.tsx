@@ -169,7 +169,7 @@ export default function PlatformAdminShell() {
   const [loading, setLoading] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(false);
   const [data, setData] = useState<PlatformOverviewPayload | null>(null);
-  const [username, setUsername] = useState("saad");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -490,7 +490,7 @@ export default function PlatformAdminShell() {
                 <StatusChip label={EDU_VERSION_TAG} variant="primary" />
               </div>
               <p className="text-xs text-md-on-surface-variant">
-                admin.edu.stacklyra.com · Owner (Saad) Operator Auth
+                Restricted to StackLyra platform operators. School staff sign in at /login.
               </p>
             </div>
           </div>
@@ -504,6 +504,8 @@ export default function PlatformAdminShell() {
           <form onSubmit={handleLogin} className="space-y-4">
             <OutlinedTextField
               label="Platform Operator Username"
+              name="username"
+              autoComplete="username"
               mono
               required
               value={username}
@@ -511,7 +513,9 @@ export default function PlatformAdminShell() {
             />
             <OutlinedTextField
               label="Password"
+              name="password"
               type="password"
+              autoComplete="current-password"
               required
               value={password}
               onChange={setPassword}
