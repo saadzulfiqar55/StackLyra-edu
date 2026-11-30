@@ -426,6 +426,7 @@ export const SisService = {
           classId: cls?.id ?? null,
           className: cls?.name ?? "Unassigned",
           sectionId: sec?.id ?? null,
+          studyGroupId: enr?.studyGroupId ?? null,
           sectionName: sec?.name ?? "-",
           rollNumber: enr?.rollNumber ?? "-",
           guardianName: g?.fullName ?? "",

@@ -1,0 +1,88 @@
+"use client";
+
+import React from "react";
+
+/**
+ * Paper-style wrapper for printable pages: always black-on-white (ignores the app's
+ * dark theme), A4 margins, and a toolbar that is hidden when printing.
+ */
+export function PrintShell({
+  title,
+  loading,
+  error,
+  children,
+}: {
+  title: string;
+  loading: boolean;
+  error: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="print-root min-h-screen bg-white text-black">
+      <style>{`
+        @page { size: A4; margin: 12mm; }
+        @media print {
+          .no-print { display: none !important; }
+          .print-root { padding: 0 !important; }
+          .page-break { break-after: page; page-break-after: always; }
+          body { background: #fff !important; }
+        }
+        .print-root, .print-root * { color-scheme: light; }
+        .print-root table { border-collapse: collapse; width: 100%; }
+        .print-root th, .print-root td { border: 1px solid #333; padding: 4px 6px; font-size: 12px; }
+        .print-root th { background: #f1f1f1; text-align: left; }
+      `}</style>
+      <div className="no-print sticky top-0 z-10 flex items-center justify-between gap-3 px-6 py-3 bg-gray-100 border-b border-gray-300">
+        <span className="text-sm font-semibold">{title}</span>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            disabled={loading || Boolean(error)}
+            className="px-4 py-1.5 rounded-full bg-black text-white text-sm font-medium disabled:opacity-40"
+          >
+            Print
+          </button>
+          <button type="button" onClick={() => window.close()} className="px-4 py-1.5 rounded-full border border-gray-400 text-sm">
+            Close
+          </button>
+        </div>
+      </div>
+      <div className="px-6 py-6 max-w-[210mm] mx-auto">
+        {loading ? (
+          <p className="text-sm text-gray-600">Loading…</p>
+        ) : error ? (
+          <p className="text-sm text-red-700 font-medium">{error}</p>
+        ) : (
+          children
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function SchoolHeader({
+  school,
+  subtitle,
+}: {
+  school: { name: string; address: string; phone: string } | null;
+  subtitle: string;
+}) {
+  return (
+    <div className="text-center border-b-2 border-black pb-2 mb-4">
+      <div className="text-xl font-bold uppercase tracking-wide">{school?.name ?? ""}</div>
+      {(school?.address || school?.phone) && (
+        <div className="text-xs">
+          {[school?.address, school?.phone].filter(Boolean).join(" · ")}
+        </div>
+      )}
+      <div className="text-sm font-semibold mt-1">{subtitle}</div>
+    </div>
+  );
+}
+
+export function formatDate(iso: string | null) {
+  if (!iso) return "—";
+  const d = new Date(`${iso}T00:00:00`);
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short", year: "numeric" });
+}

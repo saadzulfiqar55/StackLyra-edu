@@ -12,6 +12,9 @@ export type EduPermission =
   | "fees:discount:manage"
   | "fees:structure:manage"
   | "attendance:view"
+  | "exams:manage"
+  | "exams:marks:enter"
+  | "exams:results:view"
   | "attendance:mark"
   | "accounting:ledger:view"
   | "accounting:journal:post"
@@ -42,6 +45,9 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "users:manage",
     "billing:manage",
     "settings:manage",
+    "exams:manage",
+    "exams:marks:enter",
+    "exams:results:view",
   ],
   PRINCIPAL: [
     "sis:students:view",
@@ -57,6 +63,9 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "accounting:ledger:view",
     "users:manage",
     "settings:manage",
+    "exams:manage",
+    "exams:marks:enter",
+    "exams:results:view",
   ],
   ACCOUNTANT: [
     "sis:students:view",
@@ -74,6 +83,8 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "sis:students:view",
     "attendance:view",
     "attendance:mark",
+    "exams:marks:enter",
+    "exams:results:view",
   ],
   // PARENT has no workspace permissions until a parent portal exists that
   // scopes every read to the parent's own children (guardians.portal_user_id).
@@ -110,6 +121,9 @@ export const PERMISSION_LABELS: Record<EduPermission, string> = {
   "fees:structure:manage": "set class fee structures",
   "attendance:view": "view attendance",
   "attendance:mark": "mark attendance",
+  "exams:manage": "set up exams, subjects and grading",
+  "exams:marks:enter": "enter exam marks",
+  "exams:results:view": "view exam results",
   "accounting:ledger:view": "view the accounting ledger",
   "accounting:journal:post": "post journal vouchers",
   "accounting:journal:reverse": "reverse journal vouchers",

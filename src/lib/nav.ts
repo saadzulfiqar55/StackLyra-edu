@@ -30,6 +30,12 @@ export const EDU_NAV_ITEMS: EduNavItemConfig[] = [
     section: "PRIMARY",
   },
   {
+    key: "exams",
+    label: "Exams & Results",
+    permission: "exams:results:view",
+    section: "PRIMARY",
+  },
+  {
     key: "ledger",
     label: "Accounting & Ledger",
     permission: "accounting:ledger:view",

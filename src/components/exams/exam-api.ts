@@ -1,0 +1,168 @@
+"use client";
+
+/** Small fetch wrapper: returns parsed JSON or throws an Error with the server's message. */
+export async function examApi<T>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  const { json, ...rest } = init ?? {};
+  const res = await fetch(url, {
+    cache: "no-store",
+    ...rest,
+    headers: { ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...(rest.headers ?? {}) },
+    body: json !== undefined ? JSON.stringify(json) : rest.body,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `Request failed (HTTP ${res.status}).`);
+  return body as T;
+}
+
+export interface Subject {
+  id: string;
+  name: string;
+  code: string;
+  displayOrder: number;
+  isActive: boolean;
+}
+
+export interface StudyGroup {
+  id: string;
+  classId: string;
+  name: string;
+}
+
+export interface ClassSubject {
+  id: string;
+  classId: string;
+  subjectId: string;
+  studyGroupId: string | null;
+  teacherUserId: string | null;
+  displayOrder: number;
+}
+
+export interface GradeBand {
+  label: string;
+  minPercent: number;
+  remark: string;
+  isFail: boolean;
+}
+
+export interface AcademicsOverview {
+  subjects: Subject[];
+  studyGroups: StudyGroup[];
+  classSubjects: ClassSubject[];
+  teachers: Array<{ id: string; fullName: string; role: string }>;
+  gradeBands: GradeBand[];
+  commonSubjects: string[];
+}
+
+export interface ExamTerm {
+  id: string;
+  name: string;
+  startDate: string | null;
+  endDate: string | null;
+  status: "DRAFT" | "PUBLISHED";
+  marksLocked: boolean;
+  paperCount: number;
+  marksCount: number;
+}
+
+export interface ExamPaper {
+  id: string;
+  termId: string;
+  classId: string;
+  subjectId: string;
+  studyGroupId: string | null;
+  totalMarks: number;
+  passMarks: number;
+  examDate: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  teacherUserId: string | null;
+  syllabus: string;
+  subjectName: string;
+  className: string;
+  studyGroupName: string | null;
+  teacherName: string | null;
+  marksEntered: number;
+}
+
+export interface MarksSheet {
+  school: { name: string; address: string; phone: string; principalName: string } | null;
+  term: { id: string; name: string; marksLocked: boolean; status: string };
+  paper: {
+    id: string;
+    subjectName: string;
+    className: string;
+    teacherName: string | null;
+    totalMarks: number;
+    passMarks: number;
+    examDate: string | null;
+  };
+  sections: Array<{ id: string; name: string }>;
+  roster: Array<{
+    studentId: string;
+    name: string;
+    admissionNo: string;
+    rollNumber: string;
+    sectionId: string;
+    sectionName: string;
+    obtained: number | null;
+    isAbsent: boolean;
+    remarks: string;
+  }>;
+}
+
+export interface SubjectResult {
+  paperId: string;
+  subjectName: string;
+  totalMarks: number;
+  passMarks: number;
+  obtained: number | null;
+  isAbsent: boolean;
+  pending: boolean;
+  percent: number | null;
+  grade: string | null;
+  passed: boolean | null;
+  remarks: string;
+}
+
+export interface StudentResult {
+  studentId: string;
+  name: string;
+  admissionNo: string;
+  rollNumber: string;
+  sectionId: string;
+  sectionName: string;
+  subjects: SubjectResult[];
+  totalMarks: number;
+  obtainedMarks: number;
+  percent: number;
+  grade: string;
+  gradeRemark: string;
+  complete: boolean;
+  failedSubjects: number;
+  status: "PASS" | "FAIL" | "INCOMPLETE";
+  sectionPosition: number | null;
+  classPosition: number | null;
+  teacherRemarks: string;
+  principalRemarks: string;
+}
+
+export interface ClassResults {
+  school: { name: string; address: string; phone: string; principalName: string };
+  term: { id: string; name: string; status: string; marksLocked: boolean };
+  className: string;
+  classSize: number;
+  gradeBands: GradeBand[];
+  papers: Array<{ id: string; subjectName: string; totalMarks: number; marksEntered: number }>;
+  summary: { students: number; complete: number; passed: number; failed: number; averagePercent: number | null };
+  results: StudentResult[];
+}
+
+export const inputClass =
+  "h-9 px-2.5 rounded-[10px] bg-md-surface-container-lowest border border-md-outline-variant/80 hover:border-md-outline/70 focus:border-md-primary focus:ring-3 focus:ring-md-primary/12 text-sm text-md-on-surface outline-none transition-all";
+
+export const ordinal = (n: number | null) => {
+  if (n === null) return "-";
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
+};

@@ -11,6 +11,7 @@ export type WorkspaceTab =
   | "ledger"
   | "users"
   | "billing"
+  | "exams"
   | "about";
 
 export interface WorkspaceBootstrapData {
@@ -102,6 +103,7 @@ export interface WorkspaceBootstrapData {
     classId: string | null;
     className: string;
     sectionId: string | null;
+    studyGroupId: string | null;
     sectionName: string;
     rollNumber: string;
     guardianName: string;

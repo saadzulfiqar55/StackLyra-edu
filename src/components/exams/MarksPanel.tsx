@@ -1,0 +1,274 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Printer, Save } from "lucide-react";
+import { Button, Card, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
+import { examApi, inputClass, type ExamPaper, type ExamTerm, type MarksSheet } from "./exam-api";
+
+type Entry = { obtained: string; isAbsent: boolean; remarks: string };
+
+export default function MarksPanel({
+  terms,
+  termId,
+  onSelectTerm,
+  canManage,
+  onNotify,
+}: {
+  terms: ExamTerm[];
+  termId: string;
+  onSelectTerm: (id: string) => void;
+  canManage: boolean;
+  onNotify: (msg: string) => void;
+}) {
+  const [papers, setPapers] = useState<ExamPaper[]>([]);
+  const [papersLoading, setPapersLoading] = useState(false);
+  const [paperId, setPaperId] = useState("");
+  const [sectionId, setSectionId] = useState("");
+  const [sheet, setSheet] = useState<MarksSheet | null>(null);
+  const [entries, setEntries] = useState<Record<string, Entry>>({});
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setPaperId("");
+    setSheet(null);
+    setPapers([]);
+    if (!termId) return;
+    // Teachers only ever get their own papers here; principals see every paper.
+    setPapersLoading(true);
+    examApi<{ papers: ExamPaper[] }>(`/api/tenant/exams/${termId}/papers${canManage ? "" : "?mine=1"}`)
+      .then((res) => setPapers(res.papers))
+      .catch((e) => onNotify((e as Error).message))
+      .finally(() => setPapersLoading(false));
+  }, [termId, canManage, onNotify]);
+
+  const loadSheet = useCallback(async () => {
+    if (!paperId) return setSheet(null);
+    try {
+      const res = await examApi<MarksSheet>(
+        `/api/tenant/exams/papers/${paperId}/marks${sectionId ? `?sectionId=${sectionId}` : ""}`
+      );
+      setSheet(res);
+      setEntries(
+        Object.fromEntries(
+          res.roster.map((r) => [
+            r.studentId,
+            { obtained: r.obtained === null ? "" : String(r.obtained), isAbsent: r.isAbsent, remarks: r.remarks },
+          ])
+        )
+      );
+      setDirty(false);
+    } catch (e) {
+      onNotify((e as Error).message);
+    }
+  }, [paperId, sectionId, onNotify]);
+
+  useEffect(() => {
+    void loadSheet();
+  }, [loadSheet]);
+
+  const paperOptions = useMemo(
+    () => [
+      {
+        value: "",
+        label: papersLoading ? "Loading papers…" : papers.length ? "Choose a paper…" : "No papers available",
+      },
+      ...papers.map((p) => ({
+        value: p.id,
+        label: `${p.className} · ${p.subjectName}${p.studyGroupName ? ` (${p.studyGroupName})` : ""}`,
+      })),
+    ],
+    [papers, papersLoading]
+  );
+
+  const total = sheet?.paper.totalMarks ?? 0;
+  const invalid = sheet
+    ? sheet.roster.filter((r) => {
+        const e = entries[r.studentId];
+        if (!e || e.isAbsent || e.obtained === "") return false;
+        const n = Number(e.obtained);
+        return Number.isNaN(n) || n < 0 || n > total;
+      })
+    : [];
+
+  async function save() {
+    if (!sheet) return;
+    if (invalid.length) {
+      onNotify(`Fix ${invalid.length} mark(s) outside 0–${total} first.`);
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await examApi<{ saved: number; cleared: number }>(`/api/tenant/exams/papers/${sheet.paper.id}/marks`, {
+        method: "PUT",
+        json: {
+          entries: sheet.roster.map((r) => {
+            const e = entries[r.studentId];
+            return {
+              studentId: r.studentId,
+              obtained: e.isAbsent || e.obtained === "" ? null : Number(e.obtained),
+              isAbsent: e.isAbsent,
+              remarks: e.remarks,
+            };
+          }),
+        },
+      });
+      onNotify(`Saved marks for ${res.saved} student(s).`);
+      await loadSheet();
+    } catch (e) {
+      onNotify((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const locked = Boolean(sheet?.term.marksLocked);
+  const update = (studentId: string, patch: Partial<Entry>) => {
+    setEntries((prev) => ({ ...prev, [studentId]: { ...prev[studentId], ...patch } }));
+    setDirty(true);
+  };
+  const enteredCount = sheet ? sheet.roster.filter((r) => entries[r.studentId]?.isAbsent || entries[r.studentId]?.obtained !== "").length : 0;
+
+  return (
+    <div className="space-y-6">
+      <Card className="space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <span className="block text-xs text-md-on-surface-variant mb-1">Exam term</span>
+            <M3Select
+              ariaLabel="Exam term"
+              value={termId}
+              onChange={onSelectTerm}
+              options={[{ value: "", label: terms.length ? "Choose a term…" : "No terms yet" }, ...terms.map((t) => ({ value: t.id, label: t.name }))]}
+            />
+          </div>
+          <div>
+            <span className="block text-xs text-md-on-surface-variant mb-1">Paper</span>
+            <M3Select ariaLabel="Paper" value={paperId} onChange={(v) => { setPaperId(v); setSectionId(""); }} options={paperOptions} disabled={!termId} />
+          </div>
+          <div>
+            <span className="block text-xs text-md-on-surface-variant mb-1">Section</span>
+            <M3Select
+              ariaLabel="Section"
+              value={sectionId}
+              onChange={setSectionId}
+              disabled={!sheet}
+              options={[{ value: "", label: "All sections" }, ...(sheet?.sections ?? []).map((s) => ({ value: s.id, label: s.name }))]}
+            />
+          </div>
+        </div>
+        {!canManage && termId && !papersLoading && papers.length === 0 && (
+          <p className="text-xs text-md-on-surface-variant">
+            No papers in this term are assigned to you. Ask the principal to assign you as the teacher for your subjects.
+          </p>
+        )}
+      </Card>
+
+      {!sheet ? (
+        <Card>
+          <EmptyState title="Choose a paper" subtitle="Pick an exam term and a paper to enter or review marks." />
+        </Card>
+      ) : (
+        <Card className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-semibold">
+                {sheet.paper.className} · {sheet.paper.subjectName}
+              </h3>
+              <p className="text-xs text-md-on-surface-variant">
+                {sheet.term.name} · Total {sheet.paper.totalMarks} · Pass {sheet.paper.passMarks}
+                {sheet.paper.teacherName ? ` · ${sheet.paper.teacherName}` : ""} · {enteredCount}/{sheet.roster.length} entered
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {locked && <StatusChip label="Marks locked" variant="warning" />}
+              <Button
+                variant="outlined"
+                size="sm"
+                icon={<Printer className="w-4 h-4" />}
+                onClick={() => window.open(`/print/exams/award-list?paperId=${sheet.paper.id}${sectionId ? `&sectionId=${sectionId}` : ""}`, "_blank")}
+              >
+                Award list
+              </Button>
+              <Button variant="filled" size="sm" disabled={busy || locked || !dirty} onClick={save} icon={<Save className="w-4 h-4" />}>
+                {busy ? "Saving…" : "Save marks"}
+              </Button>
+            </div>
+          </div>
+          {locked && (
+            <div className="p-3 rounded-xl bg-md-warning-container text-md-on-warning-container text-sm">
+              Marks for this term are locked. Ask the principal to unlock them to make changes.
+            </div>
+          )}
+          {sheet.roster.length === 0 ? (
+            <p className="text-sm text-md-on-surface-variant">No active students are enrolled for this paper.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
+                    <th className="py-2 px-2 text-left font-medium">Roll</th>
+                    <th className="py-2 px-2 text-left font-medium">Student</th>
+                    <th className="py-2 px-2 text-left font-medium">Section</th>
+                    <th className="py-2 px-2 text-left font-medium">Marks / {total}</th>
+                    <th className="py-2 px-2 text-left font-medium">Absent</th>
+                    <th className="py-2 px-2 text-left font-medium">Remarks</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-md-divider/60">
+                  {sheet.roster.map((r) => {
+                    const e = entries[r.studentId];
+                    const bad = invalid.some((x) => x.studentId === r.studentId);
+                    const failing = !e.isAbsent && e.obtained !== "" && Number(e.obtained) < sheet.paper.passMarks;
+                    return (
+                      <tr key={r.studentId}>
+                        <td className="py-1.5 px-2 font-mono text-xs">{r.rollNumber}</td>
+                        <td className="py-1.5 px-2 font-medium">{r.name}</td>
+                        <td className="py-1.5 px-2 text-xs text-md-on-surface-variant">{r.sectionName}</td>
+                        <td className="py-1.5 px-2">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min={0}
+                            max={total}
+                            step="0.5"
+                            disabled={locked || e.isAbsent}
+                            value={e.isAbsent ? "" : e.obtained}
+                            aria-label={`Marks for ${r.name}`}
+                            aria-invalid={bad || undefined}
+                            onChange={(ev) => update(r.studentId, { obtained: ev.target.value })}
+                            className={`${inputClass} w-24 font-mono ${bad ? "border-md-error ring-2 ring-md-error/15" : failing ? "text-md-error" : ""}`}
+                          />
+                        </td>
+                        <td className="py-1.5 px-2">
+                          <input
+                            type="checkbox"
+                            disabled={locked}
+                            checked={e.isAbsent}
+                            aria-label={`${r.name} absent`}
+                            onChange={(ev) => update(r.studentId, { isAbsent: ev.target.checked })}
+                            className="w-4 h-4"
+                          />
+                        </td>
+                        <td className="py-1.5 px-2">
+                          <input
+                            disabled={locked}
+                            value={e.remarks}
+                            maxLength={200}
+                            aria-label={`Remarks for ${r.name}`}
+                            onChange={(ev) => update(r.studentId, { remarks: ev.target.value })}
+                            className={`${inputClass} w-full min-w-[160px]`}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
+    </div>
+  );
+}

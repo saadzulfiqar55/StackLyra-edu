@@ -24,6 +24,7 @@ const TENANT_PATHS = [
   "/login",
   "/signup",
   "/workspace",
+  "/print",
   "/api/tenant/",
   "/api/auth/tenant/",
   "/api/saas/",

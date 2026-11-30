@@ -2,7 +2,7 @@
   "name": "stacklyra-edu",
   "version": "0.5.1",
   "private": true,
-  "description": "Multi-Tenant SaaS School Management System — StackLyra Edu (Next.js App Router + Drizzle ORM + PostgreSQL RLS + Material Design 3)",
+  "description": "Multi-Tenant SaaS School Management System \u2014 StackLyra Edu (Next.js App Router + Drizzle ORM + PostgreSQL RLS + Material Design 3)",
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/db-migrate.ts",
-    "db:verify-rls": "tsx scripts/verify-rls.ts"
+    "db:verify-rls": "tsx scripts/verify-rls.ts",
+    "db:verify-exams": "tsx scripts/verify-exams.ts"
   },
   "dependencies": {
     "dotenv": "^16.4.7",

@@ -178,6 +178,19 @@ export const studentGuardians = pgTable(
   ]
 );
 
+/** Streams within a class, e.g. Science / Arts / Computer (migration 0004). */
+export const studyGroups = pgTable("study_groups", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id")
+    .notNull()
+    .references(() => tenants.id, { onDelete: "cascade" }),
+  classId: uuid("class_id")
+    .notNull()
+    .references(() => classes.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const enrollments = pgTable(
   "enrollments",
   {
@@ -201,6 +214,9 @@ export const enrollments = pgTable(
       .notNull()
       .references(() => sections.id, { onDelete: "restrict" }),
     rollNumber: text("roll_number").notNull(),
+    studyGroupId: uuid("study_group_id").references(() => studyGroups.id, {
+      onDelete: "set null",
+    }),
     status: text("status")
       .$type<EnrollmentStatus>()
       .notNull()

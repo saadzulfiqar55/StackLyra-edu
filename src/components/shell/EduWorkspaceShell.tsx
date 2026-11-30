@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Award,
   Bell,
   BookOpen,
   CalendarCheck2,
@@ -49,6 +50,7 @@ import DashboardView from "@/components/dashboard/DashboardView";
 import StudentsView from "@/components/sis/StudentsView";
 import FeesView from "@/components/fees/FeesView";
 import AttendanceView from "@/components/attendance/AttendanceView";
+import ExamsView from "@/components/exams/ExamsView";
 import LedgerView from "@/components/ledger/LedgerView";
 import StaffUsersView from "@/components/users/StaffUsersView";
 import BillingView from "@/components/billing/BillingView";
@@ -59,6 +61,7 @@ const TAB_ICON: Record<WorkspaceTab, React.ReactNode> = {
   students: <GraduationCap className="w-5 h-5" strokeWidth={1.8} />,
   fees: <Receipt className="w-5 h-5" strokeWidth={1.8} />,
   attendance: <CalendarCheck2 className="w-5 h-5" strokeWidth={1.8} />,
+  exams: <Award className="w-5 h-5" strokeWidth={1.8} />,
   ledger: <BookOpen className="w-5 h-5" strokeWidth={1.8} />,
   users: <Users className="w-5 h-5" strokeWidth={1.8} />,
   billing: <CreditCard className="w-5 h-5" strokeWidth={1.8} />,
@@ -807,6 +810,7 @@ export default function EduWorkspaceShell({
               onEnqueueOffline={enqueueOffline}
             />
           )}
+          {tab === "exams" && <ExamsView data={data} onNotify={setSnackbar} />}
           {tab === "ledger" && (
             <LedgerView
               data={data}
