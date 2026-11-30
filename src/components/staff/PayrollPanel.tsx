@@ -1,0 +1,538 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Banknote, CheckCircle2, Printer, RefreshCw, RotateCcw, Save, Trash2, Wallet } from "lucide-react";
+import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
+import {
+  fromRupeeInput,
+  inputClass,
+  MODE_LABEL,
+  pkr,
+  staffApi,
+  toRupeeInput,
+  todayIso,
+  type PaymentMode,
+  type Payslip,
+  type PayrollRunDetail,
+  type PayrollRunSummary,
+} from "./staff-api";
+
+type Adjust = { bonus: string; other: string; advance: string; absence: string; remarks: string };
+
+function previousMonthKey() {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+const statusChip = (s: Payslip["status"]) =>
+  s === "PAID" ? <StatusChip label="Paid" variant="success" /> : s === "PARTIAL" ? <StatusChip label="Part paid" variant="warning" /> : <StatusChip label="Unpaid" variant="neutral" />;
+
+export default function PayrollPanel({ canManage, onNotify }: { canManage: boolean; onNotify: (msg: string) => void }) {
+  const [runs, setRuns] = useState<PayrollRunSummary[] | null>(null);
+  const [runId, setRunId] = useState("");
+  const [detail, setDetail] = useState<PayrollRunDetail | null>(null);
+  const [month, setMonth] = useState(previousMonthKey());
+  const [deductAbsences, setDeductAbsences] = useState(true);
+  const [adjust, setAdjust] = useState<Record<string, Adjust>>({});
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<null | "FINALIZE" | "DELETE" | "REOPEN">(null);
+  const [pay, setPay] = useState<null | { slips: Payslip[]; amount: string; mode: PaymentMode; date: string; ref: string }>(null);
+
+  const loadRuns = useCallback(async () => {
+    try {
+      const res = await staffApi<{ runs: PayrollRunSummary[] }>("/api/tenant/payroll/runs");
+      setRuns(res.runs);
+      setRunId((cur) => (cur && res.runs.some((r) => r.id === cur) ? cur : res.runs[0]?.id ?? ""));
+    } catch (e) {
+      onNotify((e as Error).message);
+      setRuns([]);
+    }
+  }, [onNotify]);
+
+  const loadDetail = useCallback(async () => {
+    if (!runId) return setDetail(null);
+    try {
+      const res = await staffApi<PayrollRunDetail>(`/api/tenant/payroll/runs/${runId}`);
+      setDetail(res);
+      setAdjust(
+        Object.fromEntries(
+          res.payslips.map((p) => [
+            p.id,
+            {
+              bonus: toRupeeInput(p.bonusMinor),
+              other: toRupeeInput(p.otherDeductionMinor),
+              advance: toRupeeInput(p.advanceRecoveryMinor),
+              absence: toRupeeInput(p.absenceDeductionMinor),
+              remarks: p.remarks,
+            },
+          ])
+        )
+      );
+    } catch (e) {
+      onNotify((e as Error).message);
+    }
+  }, [runId, onNotify]);
+
+  useEffect(() => {
+    void loadRuns();
+  }, [loadRuns]);
+  useEffect(() => {
+    void loadDetail();
+  }, [loadDetail]);
+
+  const refresh = async () => {
+    await Promise.all([loadRuns(), loadDetail()]);
+  };
+
+  async function act<T>(fn: () => Promise<T>, ok: (r: T) => string) {
+    setBusy(true);
+    try {
+      const r = await fn();
+      onNotify(ok(r));
+      await refresh();
+      return true;
+    } catch (e) {
+      onNotify((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createRun() {
+    setBusy(true);
+    try {
+      const res = await staffApi<{ run: { id: string }; payslipCount: number }>("/api/tenant/payroll/runs", {
+        method: "POST",
+        json: { periodKey: month, deductAbsences },
+      });
+      onNotify(`Generated ${res.payslipCount} payslip(s). Review them, then finalise.`);
+      setRunId(res.run.id);
+      await loadRuns();
+    } catch (e) {
+      onNotify((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const isDraft = detail?.run.status === "DRAFT";
+  const changed = (p: Payslip) => {
+    const a = adjust[p.id];
+    if (!a) return false;
+    return (
+      fromRupeeInput(a.bonus) !== p.bonusMinor ||
+      fromRupeeInput(a.other) !== p.otherDeductionMinor ||
+      fromRupeeInput(a.advance) !== p.advanceRecoveryMinor ||
+      fromRupeeInput(a.absence) !== p.absenceDeductionMinor ||
+      a.remarks !== p.remarks
+    );
+  };
+  const anyChanged = detail?.payslips.some(changed) ?? false;
+
+  async function saveSlip(p: Payslip) {
+    const a = adjust[p.id];
+    const vals = [a.bonus, a.other, a.advance, a.absence].map(fromRupeeInput);
+    if (vals.some(Number.isNaN)) return onNotify("Enter amounts as numbers, e.g. 2500.");
+    await act(
+      () =>
+        staffApi(`/api/tenant/payroll/payslips/${p.id}`, {
+          method: "PATCH",
+          json: {
+            bonusMinor: vals[0],
+            otherDeductionMinor: vals[1],
+            advanceRecoveryMinor: vals[2],
+            absenceDeductionMinor: vals[3],
+            remarks: a.remarks,
+          },
+        }),
+      () => `Updated ${p.staffName}'s payslip.`
+    );
+  }
+
+  const unpaid = useMemo(() => detail?.payslips.filter((p) => p.netMinor - p.paidMinor > 0) ?? [], [detail]);
+
+  async function submitPay() {
+    if (!pay) return;
+    const single = pay.slips.length === 1;
+    const amount = single ? fromRupeeInput(pay.amount) : undefined;
+    if (single && (!amount || Number.isNaN(amount))) return onNotify("Enter the amount to pay.");
+    const ok = await act(
+      () =>
+        staffApi<{ paidCount: number; totalMinor: number; voucherNo: string }>("/api/tenant/payroll/pay", {
+          method: "POST",
+          json: {
+            payments: pay.slips.map((s) => ({ payslipId: s.id, ...(single ? { amountMinor: amount } : {}) })),
+            paymentMode: pay.mode,
+            paidOn: pay.date,
+            referenceNo: pay.ref,
+          },
+        }),
+      (r) => `Paid ${pkr(r.totalMinor)} to ${r.paidCount} staff member(s) · voucher ${r.voucherNo}.`
+    );
+    if (ok) setPay(null);
+  }
+
+  const runOptions = (runs ?? []).map((r) => ({
+    value: r.id,
+    label: `${r.label} · ${r.status === "DRAFT" ? "Draft" : r.paidMinor >= r.netMinor ? "Paid" : "Finalised"}`,
+  }));
+
+  return (
+    <div className="space-y-6">
+      <Card className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <label className="block text-xs space-y-1 min-w-[240px]">
+            <span className="text-md-on-surface-variant">Payroll month</span>
+            <M3Select
+              ariaLabel="Payroll run"
+              value={runId}
+              onChange={setRunId}
+              options={runOptions.length ? runOptions : [{ value: "", label: runs ? "No payroll runs yet" : "Loading…" }]}
+            />
+          </label>
+          {canManage && (
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">New run for</span>
+                <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className={`${inputClass} w-40`} />
+              </label>
+              <label className="flex items-center gap-2 text-xs h-9">
+                <input type="checkbox" checked={deductAbsences} onChange={(e) => setDeductAbsences(e.target.checked)} className="w-4 h-4" />
+                Deduct absences
+              </label>
+              <Button variant="filled" size="sm" disabled={busy || !month} onClick={createRun} icon={<Wallet className="w-4 h-4" />}>
+                Generate payroll
+              </Button>
+            </div>
+          )}
+        </div>
+      </Card>
+
+      {!detail ? (
+        <Card>
+          <EmptyState
+            title={runs?.length ? "Choose a payroll month" : "No payroll yet"}
+            subtitle={
+              canManage
+                ? "Set each staff member's salary under the Staff tab, mark attendance, then generate payroll for a month."
+                : "Payroll runs appear here once the accountant generates them."
+            }
+          />
+        </Card>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard label="Gross pay" value={pkr(detail.totals.grossMinor)} icon={<Wallet className="w-5 h-5" />} chipLabel={`${detail.payslips.length} staff`} chipVariant="primary" />
+            <StatCard label="Deductions" value={pkr(detail.totals.deductionsMinor)} icon={<RotateCcw className="w-5 h-5" />} chipLabel="Absence, tax, advances" chipVariant="neutral" />
+            <StatCard label="Net payable" value={pkr(detail.totals.netMinor)} icon={<Banknote className="w-5 h-5" />} chipLabel={isDraft ? "Draft" : "Finalised"} chipVariant={isDraft ? "warning" : "success"} />
+            <StatCard
+              label="Paid so far"
+              value={pkr(detail.totals.paidMinor)}
+              icon={<CheckCircle2 className="w-5 h-5" />}
+              chipLabel={detail.totals.paidMinor >= detail.totals.netMinor && !isDraft ? "All paid" : `${pkr(detail.totals.netMinor - detail.totals.paidMinor)} due`}
+              chipVariant={detail.totals.paidMinor >= detail.totals.netMinor && !isDraft ? "success" : "warning"}
+            />
+          </div>
+
+          <Card className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold">Payroll · {detail.run.label}</h3>
+                <p className="text-xs text-md-on-surface-variant">
+                  {detail.run.daysInPeriod} days · absences {detail.run.deductAbsences ? "deducted" : "not deducted"} · posts to the ledger on {detail.run.postingDate}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(`/print/payroll/salary-sheet?runId=${detail.run.id}`, "_blank")}>
+                  Salary sheet
+                </Button>
+                <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(`/print/payroll/payslips?runId=${detail.run.id}`, "_blank")}>
+                  Payslips
+                </Button>
+                {canManage && isDraft && (
+                  <>
+                    <Button variant="text" size="sm" disabled={busy} icon={<Trash2 className="w-4 h-4" />} onClick={() => setConfirm("DELETE")}>
+                      Delete
+                    </Button>
+                    <Button
+                      variant="outlined"
+                      size="sm"
+                      disabled={busy}
+                      icon={<RefreshCw className="w-4 h-4" />}
+                      onClick={() =>
+                        act(
+                          () => staffApi<{ payslipCount: number }>(`/api/tenant/payroll/runs/${detail.run.id}/recalculate`, { method: "POST" }),
+                          (r) => `Recalculated ${r.payslipCount} payslip(s) from current salaries and attendance.`
+                        )
+                      }
+                    >
+                      Recalculate
+                    </Button>
+                    <Button variant="filled" size="sm" disabled={busy || anyChanged} title={anyChanged ? "Save your payslip changes first" : undefined} icon={<CheckCircle2 className="w-4 h-4" />} onClick={() => setConfirm("FINALIZE")}>
+                      Finalise
+                    </Button>
+                  </>
+                )}
+                {canManage && !isDraft && (
+                  <>
+                    {detail.payments.length === 0 && (
+                      <Button variant="text" size="sm" disabled={busy} icon={<RotateCcw className="w-4 h-4" />} onClick={() => setConfirm("REOPEN")}>
+                        Reopen
+                      </Button>
+                    )}
+                    {unpaid.length > 0 && (
+                      <Button
+                        variant="filled"
+                        size="sm"
+                        disabled={busy}
+                        icon={<Banknote className="w-4 h-4" />}
+                        onClick={() => setPay({ slips: unpaid, amount: "", mode: "BANK_TRANSFER", date: todayIso(), ref: "" })}
+                      >
+                        Pay all due ({unpaid.length})
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+
+            {isDraft && canManage && (
+              <div className="p-3 rounded-xl bg-md-surface-container text-xs">
+                Draft: adjust bonuses, other deductions (fines), advance recovery or the absence deduction, then save each row.
+                Finalising posts the salary expense to the ledger and recovers advances; after that, salaries can be paid.
+              </div>
+            )}
+
+            {detail.payslips.length === 0 ? (
+              <p className="text-sm text-md-on-surface-variant">No payslips in this run.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
+                      <th className="py-2 px-2 text-left font-medium">Staff</th>
+                      <th className="py-2 px-2 text-right font-medium">Basic + allow.</th>
+                      <th className="py-2 px-2 text-right font-medium">Absence</th>
+                      <th className="py-2 px-2 text-right font-medium">Bonus</th>
+                      <th className="py-2 px-2 text-right font-medium">Tax etc.</th>
+                      <th className="py-2 px-2 text-right font-medium">Other ded.</th>
+                      <th className="py-2 px-2 text-right font-medium">Advance</th>
+                      <th className="py-2 px-2 text-right font-medium">Net</th>
+                      <th className="py-2 px-2 text-left font-medium">{isDraft ? "" : "Paid"}</th>
+                      <th className="py-2 px-2" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-md-divider/60">
+                    {detail.payslips.map((p) => {
+                      const a = adjust[p.id];
+                      const edit = isDraft && canManage && a;
+                      const moneyInput = (k: keyof Adjust, label: string) => (
+                        <input
+                          inputMode="decimal"
+                          value={a[k]}
+                          placeholder="0"
+                          aria-label={`${label} for ${p.staffName}`}
+                          onChange={(e) => setAdjust({ ...adjust, [p.id]: { ...a, [k]: e.target.value } })}
+                          className={`${inputClass} w-24 text-right font-mono ${Number.isNaN(fromRupeeInput(a[k])) ? "border-md-error" : ""}`}
+                        />
+                      );
+                      return (
+                        <tr key={p.id} className="align-top">
+                          <td className="py-2 px-2">
+                            <div className="font-medium">{p.staffName}</div>
+                            <div className="text-xs text-md-on-surface-variant">
+                              {p.employeeCode}
+                              {p.designation ? ` · ${p.designation}` : ""}
+                              {p.unpaidDays ? ` · ${p.unpaidDays} unpaid day(s)` : ""}
+                            </div>
+                          </td>
+                          <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{pkr(p.basicMinor + p.allowancesMinor)}</td>
+                          <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{edit ? moneyInput("absence", "Absence deduction") : p.absenceDeductionMinor ? pkr(p.absenceDeductionMinor) : "—"}</td>
+                          <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{edit ? moneyInput("bonus", "Bonus") : p.bonusMinor ? pkr(p.bonusMinor) : "—"}</td>
+                          <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{p.withholdingsMinor ? pkr(p.withholdingsMinor) : "—"}</td>
+                          <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{edit ? moneyInput("other", "Other deduction") : p.otherDeductionMinor ? pkr(p.otherDeductionMinor) : "—"}</td>
+                          <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{edit ? moneyInput("advance", "Advance recovery") : p.advanceRecoveryMinor ? pkr(p.advanceRecoveryMinor) : "—"}</td>
+                          <td className="py-2 px-2 text-right font-mono font-semibold whitespace-nowrap">{pkr(p.netMinor)}</td>
+                          <td className="py-2 px-2">
+                            {!isDraft && (
+                              <div className="space-y-1">
+                                {statusChip(p.status)}
+                                {p.status === "PARTIAL" && <div className="text-[11px] font-mono">{pkr(p.paidMinor)}</div>}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2 px-2">
+                            <div className="flex justify-end gap-1">
+                              {edit && (
+                                <Button variant="text" size="sm" disabled={busy || !changed(p)} onClick={() => saveSlip(p)} icon={<Save className="w-4 h-4" />}>
+                                  Save
+                                </Button>
+                              )}
+                              <Button variant="icon" size="sm" aria-label={`Print payslip for ${p.staffName}`} title="Print payslip" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(`/print/payroll/payslips?runId=${p.runId}&payslipId=${p.id}`, "_blank")} />
+                              {canManage && !isDraft && p.netMinor > p.paidMinor && (
+                                <Button
+                                  variant="text"
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    setPay({ slips: [p], amount: toRupeeInput(p.netMinor - p.paidMinor), mode: p.paymentMode, date: todayIso(), ref: "" })
+                                  }
+                                >
+                                  Pay
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+
+          {detail.payments.length > 0 && (
+            <Card className="space-y-3">
+              <h3 className="text-base font-semibold">Salary payments</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
+                      <th className="py-2 px-2 text-left font-medium">Date</th>
+                      <th className="py-2 px-2 text-left font-medium">Staff</th>
+                      <th className="py-2 px-2 text-left font-medium">Mode</th>
+                      <th className="py-2 px-2 text-left font-medium">Reference</th>
+                      <th className="py-2 px-2 text-right font-medium">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-md-divider/60">
+                    {detail.payments.map((x) => (
+                      <tr key={x.id}>
+                        <td className="py-2 px-2 text-xs">{x.paidOn}</td>
+                        <td className="py-2 px-2">{x.staffName}</td>
+                        <td className="py-2 px-2 text-xs">{MODE_LABEL[x.paymentMode]}</td>
+                        <td className="py-2 px-2 text-xs">{x.referenceNo || "—"}</td>
+                        <td className="py-2 px-2 text-right font-mono">{pkr(x.amountMinor)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+        </>
+      )}
+
+      {pay && (
+        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4">
+          <Card className="w-full max-w-md space-y-4">
+            <h3 className="text-base font-semibold">
+              {pay.slips.length === 1 ? `Pay ${pay.slips[0].staffName}` : `Pay ${pay.slips.length} staff members`}
+            </h3>
+            {pay.slips.length === 1 ? (
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">
+                  Amount (PKR) · due {pkr(pay.slips[0].netMinor - pay.slips[0].paidMinor)}
+                </span>
+                <input
+                  inputMode="decimal"
+                  value={pay.amount}
+                  autoFocus
+                  onChange={(e) => setPay({ ...pay, amount: e.target.value })}
+                  className={`${inputClass} w-full font-mono`}
+                />
+              </label>
+            ) : (
+              <p className="text-sm">
+                Total <strong className="font-mono">{pkr(pay.slips.reduce((t, s) => t + s.netMinor - s.paidMinor, 0))}</strong>, the full balance of every unpaid payslip.
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Paid by</span>
+                <M3Select
+                  ariaLabel="Paid by"
+                  value={pay.mode}
+                  onChange={(v) => setPay({ ...pay, mode: v as PaymentMode })}
+                  options={(["BANK_TRANSFER", "CASH"] as const).map((m) => ({ value: m, label: MODE_LABEL[m] }))}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Date</span>
+                <input type="date" value={pay.date} max={todayIso()} onChange={(e) => setPay({ ...pay, date: e.target.value })} className={`${inputClass} w-full`} />
+              </label>
+            </div>
+            <label className="block text-xs space-y-1">
+              <span className="text-md-on-surface-variant">Reference (cheque / transfer no.)</span>
+              <input value={pay.ref} maxLength={60} onChange={(e) => setPay({ ...pay, ref: e.target.value })} className={`${inputClass} w-full`} />
+            </label>
+            <div className="flex justify-end gap-2">
+              <Button variant="text" onClick={() => setPay(null)} disabled={busy}>
+                Cancel
+              </Button>
+              <Button variant="filled" onClick={submitPay} disabled={busy}>
+                {busy ? "Paying…" : "Record payment"}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirm !== null}
+        title={
+          confirm === "FINALIZE"
+            ? `Finalise payroll for ${detail?.run.label}?`
+            : confirm === "DELETE"
+            ? `Delete the draft payroll for ${detail?.run.label}?`
+            : `Reopen payroll for ${detail?.run.label}?`
+        }
+        description={
+          confirm === "FINALIZE"
+            ? `This posts ${pkr(detail?.totals.netMinor ?? 0)} of net salaries to the ledger, recovers advances, and locks staff attendance for the month.`
+            : confirm === "DELETE"
+            ? "The draft payslips are removed. Nothing has been posted to the ledger yet."
+            : "The salary journal is reversed, recovered advances are restored, and the payslips become editable again."
+        }
+        confirmLabel={confirm === "FINALIZE" ? "Finalise" : confirm === "DELETE" ? "Delete" : "Reopen"}
+        danger={confirm !== "FINALIZE"}
+        busy={busy}
+        onCancel={() => setConfirm(null)}
+        onConfirm={async () => {
+          if (!detail) return;
+          const id = detail.run.id;
+          const kind = confirm;
+          setConfirm(null);
+          if (kind === "FINALIZE") {
+            await act(
+              () => staffApi<{ voucherNo: string | null }>(`/api/tenant/payroll/runs/${id}/finalize`, { method: "POST" }),
+              (r) => `Payroll finalised${r.voucherNo ? ` · voucher ${r.voucherNo}` : ""}. You can now pay salaries.`
+            );
+          } else if (kind === "DELETE") {
+            setBusy(true);
+            try {
+              await staffApi(`/api/tenant/payroll/runs/${id}`, { method: "DELETE" });
+              onNotify("Draft payroll deleted.");
+              setRunId("");
+              setDetail(null);
+              await loadRuns();
+            } catch (e) {
+              onNotify((e as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          } else if (kind === "REOPEN") {
+            await act(
+              () => staffApi(`/api/tenant/payroll/runs/${id}/reopen`, { method: "POST", json: { reason: "Reopened for corrections" } }),
+              () => "Payroll reopened. The ledger entry was reversed."
+            );
+          }
+        }}
+      />
+    </div>
+  );
+}

@@ -36,6 +36,12 @@ export const EDU_NAV_ITEMS: EduNavItemConfig[] = [
     section: "PRIMARY",
   },
   {
+    key: "staff",
+    label: "Staff & Payroll",
+    permission: "staff:view",
+    section: "PRIMARY",
+  },
+  {
     key: "ledger",
     label: "Accounting & Ledger",
     permission: "accounting:ledger:view",
@@ -43,7 +49,7 @@ export const EDU_NAV_ITEMS: EduNavItemConfig[] = [
   },
   {
     key: "users",
-    label: "Teachers & Faculty",
+    label: "Logins & Access",
     permission: "users:manage",
     section: "PRIMARY",
   },

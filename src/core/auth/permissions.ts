@@ -15,6 +15,11 @@ export type EduPermission =
   | "exams:manage"
   | "exams:marks:enter"
   | "exams:results:view"
+  | "staff:view"
+  | "staff:manage"
+  | "staff:attendance:mark"
+  | "payroll:view"
+  | "payroll:manage"
   | "attendance:mark"
   | "accounting:ledger:view"
   | "accounting:journal:post"
@@ -48,6 +53,11 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "exams:manage",
     "exams:marks:enter",
     "exams:results:view",
+    "staff:view",
+    "staff:manage",
+    "staff:attendance:mark",
+    "payroll:view",
+    "payroll:manage",
   ],
   PRINCIPAL: [
     "sis:students:view",
@@ -66,6 +76,9 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "exams:manage",
     "exams:marks:enter",
     "exams:results:view",
+    "staff:view",
+    "staff:manage",
+    "staff:attendance:mark",
   ],
   ACCOUNTANT: [
     "sis:students:view",
@@ -78,6 +91,9 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "accounting:journal:post",
     "accounting:journal:reverse",
     "accounting:period:close",
+    "staff:view",
+    "payroll:view",
+    "payroll:manage",
   ],
   TEACHER: [
     "sis:students:view",
@@ -124,6 +140,11 @@ export const PERMISSION_LABELS: Record<EduPermission, string> = {
   "exams:manage": "set up exams, subjects and grading",
   "exams:marks:enter": "enter exam marks",
   "exams:results:view": "view exam results",
+  "staff:view": "view the staff directory",
+  "staff:manage": "add or edit staff profiles",
+  "staff:attendance:mark": "mark staff attendance",
+  "payroll:view": "view salaries and payroll",
+  "payroll:manage": "set salaries, issue advances and run payroll",
   "accounting:ledger:view": "view the accounting ledger",
   "accounting:journal:post": "post journal vouchers",
   "accounting:journal:reverse": "reverse journal vouchers",

@@ -1,0 +1,30 @@
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { readJson, tenantRoute } from "@/core/http/tenant-route";
+import { StaffService } from "@/modules/payroll/staff.service";
+
+const Body = z.object({
+  staffId: z.string().uuid(),
+  amountMinor: z.number().int("Amounts must be whole paisa.").min(0).max(100_000_000_000).refine((n) => n > 0, "Enter the advance amount."),
+  monthlyInstallmentMinor: z.number().int("Amounts must be whole paisa.").min(0).max(100_000_000_000).refine((n) => n > 0, "Enter the monthly instalment."),
+  issuedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date."),
+  paymentMode: z.enum(["CASH", "BANK_TRANSFER"]),
+  notes: z.string().trim().max(300).optional(),
+});
+
+export async function GET() {
+  return tenantRoute("payroll:view", "read", async ({ tx, actor }) => ({
+    advances: await StaffService.listAdvances(tx, actor.tenantId),
+  }));
+}
+
+export async function POST(req: NextRequest) {
+  return tenantRoute(
+    "payroll:manage",
+    "write",
+    async ({ tx, actor }) => ({
+      advance: await StaffService.issueAdvance(tx, actor.tenantId, Body.parse(await readJson(req)), actor),
+    }),
+    201
+  );
+}

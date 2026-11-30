@@ -11,16 +11,19 @@ export function PrintShell({
   loading,
   error,
   children,
+  landscape = false,
 }: {
   title: string;
   loading: boolean;
   error: string;
   children: React.ReactNode;
+  /** A4 landscape page, for wide tables such as the salary sheet. */
+  landscape?: boolean;
 }) {
   return (
     <div className="print-root min-h-screen bg-white text-black">
       <style>{`
-        @page { size: A4; margin: 12mm; }
+        @page { size: A4${landscape ? " landscape" : ""}; margin: ${landscape ? "10mm" : "12mm"}; }
         @media print {
           .no-print { display: none !important; }
           .print-root { padding: 0 !important; }
@@ -48,7 +51,7 @@ export function PrintShell({
           </button>
         </div>
       </div>
-      <div className="px-6 py-6 max-w-[210mm] mx-auto">
+      <div className={`px-6 py-6 mx-auto ${landscape ? "max-w-[297mm]" : "max-w-[210mm]"}`}>
         {loading ? (
           <p className="text-sm text-gray-600">Loading…</p>
         ) : error ? (

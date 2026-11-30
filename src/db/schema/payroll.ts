@@ -1,0 +1,174 @@
+import {
+  pgTable,
+  uuid,
+  text,
+  integer,
+  bigint,
+  boolean,
+  date,
+  numeric,
+  jsonb,
+  timestamp,
+} from "drizzle-orm/pg-core";
+import { tenants } from "./platform";
+import { campuses, users } from "./tenant";
+import { journalEntries } from "./finance";
+
+// Tables from migration 0005_staff_payroll.sql. Unique/functional indexes,
+// CHECK constraints and RLS policies live in that SQL file.
+
+export type StaffStatus = "ACTIVE" | "LEFT";
+export type SalaryPaymentMode = "CASH" | "BANK_TRANSFER";
+export type SalaryComponentKind = "EARNING" | "DEDUCTION";
+export type StaffAttendanceStatus = "PRESENT" | "ABSENT" | "LATE" | "HALF_DAY" | "LEAVE";
+export type PayrollRunStatus = "DRAFT" | "FINALIZED";
+export type PayslipStatus = "UNPAID" | "PARTIAL" | "PAID";
+
+export interface PayslipLine {
+  name: string;
+  kind: SalaryComponentKind;
+  amountMinor: number;
+}
+
+export interface PayslipAttendance {
+  present: number;
+  absent: number;
+  late: number;
+  halfDay: number;
+  leave: number;
+  unmarked: number;
+}
+
+export interface AdvanceAllocation {
+  advanceId: string;
+  amountMinor: number;
+}
+
+const money = (name: string) => bigint(name, { mode: "number" });
+
+export const staffMembers = pgTable("staff_members", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  campusId: uuid("campus_id").references(() => campuses.id, { onDelete: "set null" }),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  employeeCode: text("employee_code").notNull(),
+  fullName: text("full_name").notNull(),
+  fatherName: text("father_name").notNull().default(""),
+  cnic: text("cnic").notNull().default(""),
+  phone: text("phone").notNull().default(""),
+  email: text("email").notNull().default(""),
+  address: text("address").notNull().default(""),
+  designation: text("designation").notNull().default(""),
+  department: text("department").notNull().default(""),
+  joinDate: date("join_date"),
+  leaveDate: date("leave_date"),
+  status: text("status").$type<StaffStatus>().notNull().default("ACTIVE"),
+  basicSalaryMinor: money("basic_salary_minor").notNull().default(0),
+  salaryPaymentMode: text("salary_payment_mode").$type<SalaryPaymentMode>().notNull().default("CASH"),
+  bankName: text("bank_name").notNull().default(""),
+  bankAccount: text("bank_account").notNull().default(""),
+  notes: text("notes").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const salaryComponents = pgTable("salary_components", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  kind: text("kind").$type<SalaryComponentKind>().notNull(),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const staffSalaryItems = pgTable("staff_salary_items", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  staffId: uuid("staff_id").notNull().references(() => staffMembers.id, { onDelete: "cascade" }),
+  componentId: uuid("component_id").notNull().references(() => salaryComponents.id, { onDelete: "restrict" }),
+  amountMinor: money("amount_minor").notNull(),
+});
+
+export const staffAttendance = pgTable("staff_attendance", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  staffId: uuid("staff_id").notNull().references(() => staffMembers.id, { onDelete: "cascade" }),
+  attendanceDate: date("attendance_date").notNull(),
+  status: text("status").$type<StaffAttendanceStatus>().notNull(),
+  remarks: text("remarks").notNull().default(""),
+  markedByUserId: uuid("marked_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const staffAdvances = pgTable("staff_advances", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  staffId: uuid("staff_id").notNull().references(() => staffMembers.id, { onDelete: "restrict" }),
+  issuedOn: date("issued_on").notNull(),
+  amountMinor: money("amount_minor").notNull(),
+  monthlyInstallmentMinor: money("monthly_installment_minor").notNull(),
+  recoveredMinor: money("recovered_minor").notNull().default(0),
+  paymentMode: text("payment_mode").$type<SalaryPaymentMode>().notNull(),
+  notes: text("notes").notNull().default(""),
+  journalEntryId: uuid("journal_entry_id").references(() => journalEntries.id, { onDelete: "set null" }),
+  issuedByUserId: uuid("issued_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const payrollRuns = pgTable("payroll_runs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  periodKey: text("period_key").notNull(),
+  status: text("status").$type<PayrollRunStatus>().notNull().default("DRAFT"),
+  daysInPeriod: integer("days_in_period").notNull(),
+  deductAbsences: boolean("deduct_absences").notNull().default(true),
+  postingDate: date("posting_date").notNull(),
+  journalEntryId: uuid("journal_entry_id").references(() => journalEntries.id, { onDelete: "set null" }),
+  finalizedAt: timestamp("finalized_at", { withTimezone: true }),
+  finalizedByUserId: uuid("finalized_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const payslips = pgTable("payslips", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  runId: uuid("run_id").notNull().references(() => payrollRuns.id, { onDelete: "cascade" }),
+  staffId: uuid("staff_id").notNull().references(() => staffMembers.id, { onDelete: "restrict" }),
+  employeeCode: text("employee_code").notNull(),
+  staffName: text("staff_name").notNull(),
+  designation: text("designation").notNull().default(""),
+  basicMinor: money("basic_minor").notNull(),
+  allowancesMinor: money("allowances_minor").notNull().default(0),
+  unpaidDays: numeric("unpaid_days", { precision: 4, scale: 1 }).notNull().default("0"),
+  absenceDeductionMinor: money("absence_deduction_minor").notNull().default(0),
+  bonusMinor: money("bonus_minor").notNull().default(0),
+  withholdingsMinor: money("withholdings_minor").notNull().default(0),
+  otherDeductionMinor: money("other_deduction_minor").notNull().default(0),
+  advanceRecoveryMinor: money("advance_recovery_minor").notNull().default(0),
+  grossMinor: money("gross_minor").notNull(),
+  netMinor: money("net_minor").notNull(),
+  paidMinor: money("paid_minor").notNull().default(0),
+  status: text("status").$type<PayslipStatus>().notNull().default("UNPAID"),
+  attendance: jsonb("attendance").$type<PayslipAttendance>().notNull(),
+  lines: jsonb("lines").$type<PayslipLine[]>().notNull(),
+  advanceAllocations: jsonb("advance_allocations").$type<AdvanceAllocation[]>().notNull(),
+  remarks: text("remarks").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const salaryPayments = pgTable("salary_payments", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  payslipId: uuid("payslip_id").notNull().references(() => payslips.id, { onDelete: "restrict" }),
+  staffId: uuid("staff_id").notNull().references(() => staffMembers.id, { onDelete: "restrict" }),
+  amountMinor: money("amount_minor").notNull(),
+  paymentMode: text("payment_mode").$type<SalaryPaymentMode>().notNull(),
+  referenceNo: text("reference_no").notNull().default(""),
+  paidOn: date("paid_on").notNull(),
+  journalEntryId: uuid("journal_entry_id").references(() => journalEntries.id, { onDelete: "set null" }),
+  paidByUserId: uuid("paid_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});

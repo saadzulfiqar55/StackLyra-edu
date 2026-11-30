@@ -30,6 +30,8 @@ export type JournalSourceType =
   | "FEE_PAYMENT"
   | "FEE_REVERSAL"
   | "PAYROLL_RUN"
+  | "SALARY_PAYMENT"
+  | "STAFF_ADVANCE"
   | "MANUAL_VOUCHER";
 
 export const accounts = pgTable(
