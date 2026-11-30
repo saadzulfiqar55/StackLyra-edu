@@ -392,7 +392,7 @@ export default function EduWorkspaceShell({
       {/*    Matches AlbarkaMaterial3ERP.tsx 1:1                              */}
       {/* =================================================================== */}
       <aside className="hidden sm:flex flex-col justify-between shrink-0 sticky top-0 h-screen z-30 bg-md-surface-container-low border-r border-md-divider w-20 lg:w-[264px] p-3">
-        <div className="space-y-4 overflow-y-auto">
+        <div className="space-y-4 overflow-y-auto -mx-1.5 px-1.5 pb-2">
           {/* Brand Row */}
           <div className="flex items-center gap-3 px-2 py-2">
             <StackLyraLogo size={40} className="shrink-0 drop-shadow-2xs" />
@@ -566,7 +566,7 @@ export default function EduWorkspaceShell({
             onClick={(e) => e.stopPropagation()}
             className="w-[264px] h-full bg-md-surface-container-low p-4 flex flex-col justify-between shadow-(--md-elevation-3)"
           >
-            <div className="space-y-4 overflow-y-auto">
+            <div className="space-y-4 overflow-y-auto -mx-1.5 px-1.5 pb-2">
               <div className="flex items-center justify-between px-2">
                 <div className="flex items-center gap-3">
                   <StackLyraLogo size={40} className="shrink-0" />
@@ -609,13 +609,13 @@ export default function EduWorkspaceShell({
       {/* =================================================================== */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-20 bg-md-surface/90 backdrop-blur-md px-4 sm:px-8 py-3 flex items-center justify-between gap-4 border-b border-md-divider">
-          <div className="flex items-center gap-3 flex-1 max-w-2xl">
+        <header className="sticky top-0 z-20 bg-md-surface/90 backdrop-blur-md px-3 sm:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4 border-b border-md-divider">
+          <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-2xl">
             <Button
               variant="icon"
               aria-label="Open navigation menu"
               onClick={() => setMobileDrawerOpen(true)}
-              className="sm:hidden"
+              className="sm:hidden shrink-0"
             >
               <Menu className="w-5 h-5" strokeWidth={1.8} />
             </Button>
@@ -626,21 +626,21 @@ export default function EduWorkspaceShell({
             />
           </div>
 
-          {/* Right Side 48px Touch-Target Action Icons & User Menu */}
-          <div className="flex items-center gap-1 sm:gap-2 relative">
+          {/* Right Side Touch-Target Action Icons & User Menu */}
+          <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0 relative">
             {(!isOnline || myPending.length > 0) && (
               <button
                 type="button"
                 onClick={() => void flushOutbox()}
                 title="Click to sync pending offline changes"
-                className={`px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1.5 transition ${
+                className={`px-2.5 py-1 rounded-full text-xs font-semibold border flex items-center shrink-0 whitespace-nowrap gap-1.5 transition ${
                   !isOnline
                     ? "bg-md-error-container text-md-on-error-container border-md-error/30"
                     : "bg-md-warning-container text-md-on-warning-container border-md-outline-variant"
                 }`}
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`}
+                  className={`w-3.5 h-3.5 shrink-0 ${syncing ? "animate-spin" : ""}`}
                 />
                 <span>
                   {!isOnline
@@ -652,26 +652,28 @@ export default function EduWorkspaceShell({
               </button>
             )}
 
-            <ThemeToggle />
+            <ThemeToggle className="shrink-0" />
 
             <Button
               variant="icon"
               aria-label="About StackLyra Edu and shortcuts"
               onClick={() => setTab("about")}
+              className="shrink-0"
             >
               <HelpCircle className="w-5 h-5" strokeWidth={1.8} />
             </Button>
 
-            <div className="relative">
+            <div className="relative shrink-0">
               <Button
                 variant="icon"
                 aria-label="Notifications"
                 onClick={() => setTab("dashboard")}
+                className="shrink-0"
               >
                 <Bell className="w-5 h-5" strokeWidth={1.8} />
               </Button>
               {openChallansCount > 0 && (
-                <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-md-error text-md-on-primary text-[10px] font-medium flex items-center justify-center pointer-events-none">
+                <span className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 w-4 h-4 rounded-full bg-md-error text-md-on-primary text-[10px] font-bold flex items-center justify-center pointer-events-none">
                   {openChallansCount > 9 ? "9+" : openChallansCount}
                 </span>
               )}
@@ -681,7 +683,7 @@ export default function EduWorkspaceShell({
               type="button"
               aria-label="User profile and workspace menu"
               onClick={() => setAvatarMenuOpen((prev) => !prev)}
-              className="w-12 h-12 rounded-full flex items-center justify-center hover:bg-md-surface-container-high transition"
+              className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 rounded-full flex items-center justify-center hover:bg-md-surface-container-high transition"
             >
               <Avatar initials={initials || "ED"} variant="tertiary" />
             </button>

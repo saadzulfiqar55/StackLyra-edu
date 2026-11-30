@@ -106,18 +106,18 @@ function SignupWizardInner() {
 
   return (
     <div className="min-h-screen m3-expressive-canvas text-md-on-surface flex flex-col">
-      <header className="h-16 px-4 sm:px-8 border-b border-md-divider bg-md-surface/85 backdrop-blur-md flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2.5">
-          <StackLyraLogo size={36} />
-          <span className="font-display font-extrabold text-base tracking-tight">StackLyra Edu</span>
+      <header className="h-16 px-3 sm:px-8 border-b border-md-divider bg-md-surface/85 backdrop-blur-md flex items-center justify-between gap-2">
+        <Link href="/" className="flex items-center gap-2.5 min-w-0">
+          <StackLyraLogo size={36} className="shrink-0" />
+          <span className="font-display font-extrabold text-base tracking-tight truncate">StackLyra Edu</span>
         </Link>
-        <div className="flex items-center gap-2">
-          <ThemeToggle />
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <ThemeToggle className="shrink-0" />
           <Link
             href="/login"
-            className="h-9 px-4 inline-flex items-center rounded-full text-xs font-semibold bg-md-surface-container-low hover:bg-md-secondary-container transition"
+            className="h-9 px-3.5 sm:px-4 inline-flex items-center shrink-0 whitespace-nowrap rounded-full text-xs font-semibold bg-md-surface-container-low hover:bg-md-secondary-container transition"
           >
-            Already have a school? Sign In
+            Sign In
           </Link>
         </div>
       </header>
@@ -177,7 +177,7 @@ function SignupWizardInner() {
             </div>
 
             <div className="flex items-center justify-between flex-wrap gap-3">
-              <div className="grid grid-cols-3 gap-2 flex-1 min-w-[260px]">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 flex-1 min-w-0">
                 {(["STARTER", "GROWTH", "ENTERPRISE"] as const).map((code) => (
                   <button
                     key={code}

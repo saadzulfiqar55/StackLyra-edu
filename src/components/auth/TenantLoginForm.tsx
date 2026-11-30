@@ -85,7 +85,7 @@ export default function TenantLoginForm({
     <div className="min-h-screen m3-expressive-canvas flex items-center justify-center p-4 sm:p-8">
       <div className="max-w-5xl w-full bg-md-surface-container-lowest border-0 shadow-(--md-elevation-3) rounded-[32px] overflow-hidden grid grid-cols-1 lg:grid-cols-12 md-anim-rise">
         {/* Left 7 Cols: Brand Identity, Scope Mode & RBAC Hierarchy Preview */}
-        <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-md-divider">
+        <div className="lg:col-span-7 p-5 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-md-divider">
           <div>
             {/* Brand Row */}
             <div className="flex items-start justify-between gap-4 mb-6">
@@ -143,7 +143,7 @@ export default function TenantLoginForm({
                   <h2 className="text-xs font-medium uppercase tracking-wider text-md-on-surface-variant mb-2.5">
                     Preview School Hierarchy Roles
                   </h2>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex items-center gap-1.5 overflow-x-auto max-w-full py-1.5 px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                     {PREVIEW_ROLES.map((r) => (
                       <FilterChip
                         key={r}
@@ -203,14 +203,14 @@ export default function TenantLoginForm({
           </Card>
         </div>
 
-        {/* Right 5 Cols: Sign-In Form (Exact StackLyra ERP Right Column) */}
-        <div className="lg:col-span-5 bg-md-surface-container-low p-6 sm:p-10 flex flex-col justify-center">
+        {/* Right 5 Cols: Sign-In Form */}
+        <div className="lg:col-span-5 bg-md-surface-container-low p-5 sm:p-10 flex flex-col justify-center">
           <form
             onSubmit={handleLogin}
-            className="space-y-5 max-w-xs mx-auto w-full"
+            className="space-y-5 max-w-sm mx-auto w-full"
           >
             <div className="text-center">
-              <div className="w-13 h-13 rounded-[18px] bg-md-primary text-md-on-primary shadow-[0_6px_16px_rgba(255,91,31,0.32)] flex items-center justify-center mx-auto mb-3.5">
+              <div className="w-12 h-12 rounded-[16px] bg-md-primary text-md-on-primary shadow-[0_2px_6px_rgba(255,91,31,0.28)] flex items-center justify-center mx-auto mb-3">
                 <UserCheck className="w-5 h-5" strokeWidth={2} />
               </div>
               <h3 className="font-display text-[24px] leading-[30px] font-bold text-md-on-surface">

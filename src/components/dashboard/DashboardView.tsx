@@ -354,76 +354,80 @@ export default function DashboardView({
             </div>
           </div>
 
-          <div className="flex gap-4 items-end h-64 pt-6 pb-2">
-            {/* Y-Axis Labels */}
-            <div className="flex flex-col justify-between h-full text-xs font-mono text-md-on-surface-variant tabular-nums pr-2 select-none">
-              <span>{maxBarMinor > 1 ? formatAxisTick(maxBarPkr) : "—"}</span>
-              <span>
-                {maxBarMinor > 1 ? formatAxisTick(maxBarPkr * 0.75) : "—"}
-              </span>
-              <span>
-                {maxBarMinor > 1 ? formatAxisTick(maxBarPkr * 0.5) : "—"}
-              </span>
-              <span>
-                {maxBarMinor > 1 ? formatAxisTick(maxBarPkr * 0.25) : "—"}
-              </span>
-              <span>0</span>
-            </div>
+          <div className="overflow-x-auto -mx-1 px-1">
+            <div className="min-w-[440px]">
+              <div className="flex gap-4 items-end h-64 pt-6 pb-2">
+                {/* Y-Axis Labels */}
+                <div className="flex flex-col justify-between h-full text-xs font-mono text-md-on-surface-variant tabular-nums pr-2 select-none shrink-0">
+                  <span>{maxBarMinor > 1 ? formatAxisTick(maxBarPkr) : "—"}</span>
+                  <span>
+                    {maxBarMinor > 1 ? formatAxisTick(maxBarPkr * 0.75) : "—"}
+                  </span>
+                  <span>
+                    {maxBarMinor > 1 ? formatAxisTick(maxBarPkr * 0.5) : "—"}
+                  </span>
+                  <span>
+                    {maxBarMinor > 1 ? formatAxisTick(maxBarPkr * 0.25) : "—"}
+                  </span>
+                  <span>0</span>
+                </div>
 
-            {/* 12 Bars */}
-            <div className="flex-1 grid grid-cols-12 gap-2 sm:gap-3 items-end h-full border-b border-l border-md-divider pl-2 pb-1">
-              {monthlyRevenue.map((point) => {
-                const heightPct =
-                  point.revenueMinor > 0
-                    ? Math.max(
-                        4,
-                        Math.round((point.revenueMinor / maxBarMinor) * 100)
-                      )
-                    : 0;
-                const isHovered = hoveredMonth === point.month;
+                {/* 12 Bars */}
+                <div className="flex-1 grid grid-cols-12 gap-2 sm:gap-3 items-end h-full border-b border-l border-md-divider pl-2 pb-1">
+                  {monthlyRevenue.map((point) => {
+                    const heightPct =
+                      point.revenueMinor > 0
+                        ? Math.max(
+                            4,
+                            Math.round((point.revenueMinor / maxBarMinor) * 100)
+                          )
+                        : 0;
+                    const isHovered = hoveredMonth === point.month;
 
-                return (
-                  <div
-                    key={point.month}
-                    onMouseEnter={() => setHoveredMonth(point.month)}
-                    onMouseLeave={() => setHoveredMonth(null)}
-                    className="relative flex flex-col items-center justify-end h-full group"
-                  >
-                    {isHovered && (
-                      <div className="absolute -top-10 z-20 px-2.5 py-1 rounded-lg bg-md-on-surface text-md-surface text-[11px] font-mono whitespace-nowrap shadow-sm">
-                        {point.month}: {formatPkr(point.revenueMinor)}
+                    return (
+                      <div
+                        key={point.month}
+                        onMouseEnter={() => setHoveredMonth(point.month)}
+                        onMouseLeave={() => setHoveredMonth(null)}
+                        className="relative flex flex-col items-center justify-end h-full group"
+                      >
+                        {isHovered && (
+                          <div className="absolute -top-10 z-20 px-2.5 py-1 rounded-lg bg-md-on-surface text-md-surface text-[11px] font-mono whitespace-nowrap shadow-sm">
+                            {point.month}: {formatPkr(point.revenueMinor)}
+                          </div>
+                        )}
+
+                        <div
+                          style={{ height: `${heightPct}%` }}
+                          className={`w-full max-w-[36px] rounded-t-xl transition-all duration-300 ${
+                            point.isCurrent
+                              ? "bg-md-primary shadow-[0_2px_6px_rgba(255,91,31,0.26)]"
+                              : "bg-md-primary-container group-hover:bg-md-primary"
+                          }`}
+                        />
                       </div>
-                    )}
+                    );
+                  })}
+                </div>
+              </div>
 
-                    <div
-                      style={{ height: `${heightPct}%` }}
-                      className={`w-full max-w-[36px] rounded-t-xl transition-all duration-300 ${
+              {/* Month X-Axis Labels */}
+              <div className="flex gap-4 pl-10 pt-2">
+                <div className="flex-1 grid grid-cols-12 gap-2 sm:gap-3 text-center text-xs text-md-on-surface-variant font-medium">
+                  {monthlyRevenue.map((point) => (
+                    <span
+                      key={point.month}
+                      className={
                         point.isCurrent
-                          ? "bg-md-primary shadow-[0_4px_14px_rgba(255,91,31,0.32)]"
-                          : "bg-md-primary-container group-hover:bg-md-primary"
-                      }`}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Month X-Axis Labels */}
-          <div className="flex gap-4 pl-10 pt-2">
-            <div className="flex-1 grid grid-cols-12 gap-2 sm:gap-3 text-center text-xs text-md-on-surface-variant font-medium">
-              {monthlyRevenue.map((point) => (
-                <span
-                  key={point.month}
-                  className={
-                    point.isCurrent
-                      ? "font-semibold text-md-primary-strong"
-                      : ""
-                  }
-                >
-                  {point.month}
-                </span>
-              ))}
+                          ? "font-semibold text-md-primary-strong"
+                          : ""
+                      }
+                    >
+                      {point.month}
+                    </span>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </Card>
@@ -483,7 +487,7 @@ export default function DashboardView({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 pl-13">
+                      <div className="flex items-center flex-wrap gap-2 pl-0 sm:pl-13">
                         <Button
                           variant="filled"
                           size="sm"
@@ -530,11 +534,11 @@ export default function DashboardView({
               <table className="w-full text-left text-sm md-table">
                 <thead>
                   <tr className="border-b border-md-divider text-xs font-medium text-md-on-surface-variant">
-                    <th className="py-3 pr-4">Challan</th>
-                    <th className="py-3 px-4">Student</th>
-                    <th className="py-3 px-4">Month</th>
-                    <th className="py-3 px-4 text-right">Net Payable</th>
-                    <th className="py-3 pl-4 text-right">Status</th>
+                    <th className="py-3 pr-4 whitespace-nowrap">Challan</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Student</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Month</th>
+                    <th className="py-3 px-4 text-right whitespace-nowrap">Net Payable</th>
+                    <th className="py-3 pl-4 text-right whitespace-nowrap">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-md-divider">
@@ -546,21 +550,21 @@ export default function DashboardView({
                         onClick={() => onNavigate("fees")}
                         className="hover:bg-md-surface-container-low cursor-pointer transition"
                       >
-                        <td className="py-3.5 pr-4 font-mono font-medium text-md-primary">
+                        <td className="py-3.5 pr-4 font-mono font-medium text-md-primary whitespace-nowrap">
                           {ch.challanNo}
                         </td>
-                        <td className="py-3.5 px-4 text-md-on-surface">
+                        <td className="py-3.5 px-4 text-md-on-surface whitespace-nowrap">
                           {stu
                             ? `${stu.firstName} ${stu.lastName}`
                             : "Student"}
                         </td>
-                        <td className="py-3.5 px-4 text-md-on-surface-variant text-xs font-mono">
+                        <td className="py-3.5 px-4 text-md-on-surface-variant text-xs font-mono whitespace-nowrap">
                           {ch.billingMonth}
                         </td>
-                        <td className="py-3.5 px-4 text-right font-mono font-medium tabular-nums text-md-on-surface">
+                        <td className="py-3.5 px-4 text-right font-mono font-medium tabular-nums text-md-on-surface whitespace-nowrap">
                           {formatPkr(ch.netPayableMinor)}
                         </td>
-                        <td className="py-3.5 pl-4 text-right">
+                        <td className="py-3.5 pl-4 text-right whitespace-nowrap">
                           <StatusChip
                             label={ch.status}
                             variant={mapStatusToChipVariant(ch.status)}

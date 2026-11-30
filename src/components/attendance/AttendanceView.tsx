@@ -206,7 +206,7 @@ export default function AttendanceView({
             options={sectionOptions}
             placeholder="Select class section"
           />
-          <div className="w-48">
+          <div className="w-full sm:w-48">
             <OutlinedTextField
               label="Attendance Date"
               type="date"

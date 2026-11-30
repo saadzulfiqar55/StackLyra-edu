@@ -201,7 +201,7 @@ export default function StaffUsersView({
 
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 overflow-x-auto max-w-full py-1.5 px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {(
               [
                 "ALL",
@@ -221,14 +221,14 @@ export default function StaffUsersView({
             ))}
           </div>
 
-          <div className="h-9 px-3.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 w-64">
+          <div className="h-9 px-3.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 w-full sm:w-64 min-w-0">
             <Search className="w-4 h-4 text-md-on-surface-variant shrink-0" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name, username, email…"
-              className="w-full bg-transparent text-xs outline-none text-md-on-surface"
+              className="w-full min-w-0 bg-transparent text-xs outline-none text-md-on-surface"
             />
           </div>
         </div>
@@ -240,23 +240,23 @@ export default function StaffUsersView({
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-left text-sm md-table">
               <thead>
                 <tr className="border-b border-md-divider text-xs text-md-on-surface-variant">
-                  <th className="py-3 px-3">Name</th>
-                  <th className="py-3 px-3">Username</th>
-                  <th className="py-3 px-3">Email &amp; Phone</th>
-                  <th className="py-3 px-3">Role</th>
-                  <th className="py-3 px-3">Status</th>
-                  <th className="py-3 px-3 text-right">Actions</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Name</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Username</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Email &amp; Phone</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Role</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Status</th>
+                  <th className="py-3 px-3 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-md-divider/60">
                 {filteredUsers.map((u) => (
                   <tr key={u.id} className="hover:bg-md-surface-container-low/50">
-                    <td className="py-3 px-3 font-medium">{u.fullName}</td>
-                    <td className="py-3 px-3 font-mono text-xs">{u.username}</td>
-                    <td className="py-3 px-3 text-xs">
+                    <td className="py-3 px-3 font-medium whitespace-nowrap">{u.fullName}</td>
+                    <td className="py-3 px-3 font-mono text-xs whitespace-nowrap">{u.username}</td>
+                    <td className="py-3 px-3 text-xs whitespace-nowrap">
                       <div>{u.email}</div>
                       {u.phone && (
                         <div className="font-mono text-md-on-surface-variant">
@@ -264,16 +264,16 @@ export default function StaffUsersView({
                         </div>
                       )}
                     </td>
-                    <td className="py-3 px-3">
+                    <td className="py-3 px-3 whitespace-nowrap">
                       <StatusChip label={u.role} variant="primary" />
                     </td>
-                    <td className="py-3 px-3">
+                    <td className="py-3 px-3 whitespace-nowrap">
                       <StatusChip
                         label={u.isActive ? "ACTIVE" : "DISABLED"}
                         variant={u.isActive ? "success" : "error"}
                       />
                     </td>
-                    <td className="py-3 px-3 text-right">
+                    <td className="py-3 px-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
                         <Button
                           variant="icon"
@@ -393,8 +393,8 @@ export default function StaffUsersView({
 
       {/* Add / Edit User Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4">
-          <Card className="w-full max-w-md space-y-4">
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
+          <Card className="w-full max-w-md space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">
                 {editingUser

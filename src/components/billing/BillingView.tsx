@@ -107,7 +107,7 @@ export default function BillingView({
               }
               target="_blank"
               rel="noopener noreferrer"
-              className="h-9 px-4 rounded-full bg-md-secondary-container text-md-on-secondary-container text-xs font-medium inline-flex items-center gap-1.5 hover:bg-md-primary-container transition"
+              className="h-9 px-4 rounded-full bg-md-secondary-container text-md-on-secondary-container text-xs font-semibold inline-flex items-center shrink-0 whitespace-nowrap gap-1.5 hover:bg-md-primary-container transition"
             >
               <span>Compare &amp; Purchase on stacklyra.com</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -197,7 +197,7 @@ export default function BillingView({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="w-56">
+          <div className="w-full sm:w-56">
             <OutlinedTextField
               label="Billing Cycle"
               value={billingCycle}

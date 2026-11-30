@@ -538,21 +538,21 @@ export default function PlatformAdminShell() {
 
   return (
     <div className="min-h-screen bg-md-surface text-md-on-surface">
-      <header className="sticky top-0 z-30 h-16 px-4 sm:px-8 border-b border-md-divider bg-md-surface/90 backdrop-blur-md flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <StackLyraLogo size={36} />
-          <div>
-            <div className="font-semibold text-sm flex items-center gap-2">
-              <span>StackLyra Edu Control Plane</span>
+      <header className="sticky top-0 z-30 h-16 px-3 sm:px-8 border-b border-md-divider bg-md-surface/90 backdrop-blur-md flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <StackLyraLogo size={36} className="shrink-0" />
+          <div className="min-w-0">
+            <div className="font-display font-bold text-sm flex items-center gap-2 min-w-0">
+              <span className="truncate">StackLyra Edu Control Plane</span>
               <StatusChip label="SCOPE: PLATFORM" variant="primary" />
             </div>
-            <div className="text-[11px] font-mono text-md-on-surface-variant">
+            <div className="text-[11px] font-mono text-md-on-surface-variant truncate">
               Signed in as {data.admin.fullName} (@{data.admin.username})
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <ThemeToggle />
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <ThemeToggle className="shrink-0" />
           <Button
             variant="outlined"
             size="sm"
@@ -635,55 +635,55 @@ export default function PlatformAdminShell() {
         {tab === "TENANTS" && (
           <Card className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-base font-semibold">
+              <h3 className="font-display text-base font-bold">
                 Tenant Schools Directory ({filteredTenants.length})
               </h3>
-              <div className="h-9 px-3.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 w-64">
+              <div className="h-9 px-3.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 w-full sm:w-64 min-w-0">
                 <Search className="w-4 h-4 text-md-on-surface-variant shrink-0" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search school, slug, plan…"
-                  className="w-full bg-transparent text-xs outline-none text-md-on-surface"
+                  className="w-full min-w-0 bg-transparent text-xs outline-none text-md-on-surface"
                 />
               </div>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-left text-sm md-table">
                 <thead>
                   <tr className="border-b border-md-divider text-xs text-md-on-surface-variant">
-                    <th className="py-3 px-3">School &amp; Slug</th>
-                    <th className="py-3 px-3">Plan</th>
-                    <th className="py-3 px-3">Usage (Students / Staff)</th>
-                    <th className="py-3 px-3">Status</th>
-                    <th className="py-3 px-3 text-right">Governance Controls</th>
+                    <th className="py-3 px-3 whitespace-nowrap">School &amp; Slug</th>
+                    <th className="py-3 px-3 whitespace-nowrap">Plan</th>
+                    <th className="py-3 px-3 whitespace-nowrap">Usage (Students / Staff)</th>
+                    <th className="py-3 px-3 whitespace-nowrap">Status</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">Governance Controls</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-md-divider/60">
                   {filteredTenants.map((t) => (
                     <tr key={t.id}>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         <div className="font-medium">{t.name}</div>
                         <div className="font-mono text-xs text-md-on-surface-variant">
                           {t.slug}.edu.stacklyra.com
                         </div>
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         <StatusChip label={t.planName} variant="primary" />
                       </td>
-                      <td className="py-3 px-3 font-mono text-xs">
+                      <td className="py-3 px-3 font-mono text-xs whitespace-nowrap">
                         {t.usage.activeStudents} / {t.maxStudents ?? "∞"}{" "}
                         students · {t.usage.totalStaff} staff
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         <StatusChip
                           label={t.status}
                           variant={mapStatusToChipVariant(t.status)}
                         />
                       </td>
-                      <td className="py-3 px-3 text-right">
-                        <div className="inline-flex items-center gap-1.5 flex-wrap justify-end">
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5 justify-end">
                           <Button
                             variant="tonal"
                             size="sm"

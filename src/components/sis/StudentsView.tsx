@@ -543,7 +543,7 @@ export default function StudentsView({
       {/* Search + Filters + Students Table */}
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 overflow-x-auto max-w-full py-1.5 px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {(["ACTIVE", "TRANSFERRED", "GRADUATED", "ALL"] as const).map(
               (st) => (
                 <FilterChip
@@ -556,15 +556,15 @@ export default function StudentsView({
             )}
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="h-9 px-3.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 w-64">
+          <div className="flex items-center gap-2.5 flex-wrap w-full sm:w-auto">
+            <div className="h-9 px-3.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 w-full sm:w-64 min-w-0 flex-1 sm:flex-initial">
               <Search className="w-4 h-4 text-md-on-surface-variant shrink-0" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search student, ADM #, phone…"
-                className="w-full bg-transparent text-xs outline-none text-md-on-surface"
+                className="w-full min-w-0 bg-transparent text-xs outline-none text-md-on-surface"
               />
             </div>
             <CompactSelect
@@ -590,7 +590,7 @@ export default function StudentsView({
             }
             action={
               canWriteStudents ? (
-              <div className="flex gap-2">
+              <div className="flex flex-wrap justify-center gap-2">
                 <Button
                   variant="tonal"
                   size="sm"
@@ -613,15 +613,15 @@ export default function StudentsView({
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-left text-sm md-table">
               <thead>
                 <tr className="border-b border-md-divider text-xs text-md-on-surface-variant">
-                  <th className="py-3 px-3 font-medium">Admission #</th>
-                  <th className="py-3 px-3 font-medium">Student</th>
-                  <th className="py-3 px-3 font-medium">Class · Roll</th>
-                  <th className="py-3 px-3 font-medium">Guardian</th>
-                  <th className="py-3 px-3 font-medium">Status</th>
-                  <th className="py-3 px-3 font-medium text-right">Actions</th>
+                  <th className="py-3 px-3 font-medium whitespace-nowrap">Admission #</th>
+                  <th className="py-3 px-3 font-medium whitespace-nowrap">Student</th>
+                  <th className="py-3 px-3 font-medium whitespace-nowrap">Class · Roll</th>
+                  <th className="py-3 px-3 font-medium whitespace-nowrap">Guardian</th>
+                  <th className="py-3 px-3 font-medium whitespace-nowrap">Status</th>
+                  <th className="py-3 px-3 font-medium text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-md-divider/60">
@@ -630,28 +630,28 @@ export default function StudentsView({
                     key={s.id}
                     className="hover:bg-md-surface-container-low/50"
                   >
-                    <td className="py-3 px-3 font-mono text-xs font-medium">
+                    <td className="py-3 px-3 font-mono text-xs font-medium whitespace-nowrap">
                       {s.admissionNo}
                     </td>
-                    <td className="py-3 px-3 font-medium text-md-on-surface">
+                    <td className="py-3 px-3 font-medium text-md-on-surface whitespace-nowrap">
                       {s.firstName} {s.lastName}
                     </td>
-                    <td className="py-3 px-3 text-xs text-md-on-surface-variant">
+                    <td className="py-3 px-3 text-xs text-md-on-surface-variant whitespace-nowrap">
                       {s.className} · {s.sectionName} (Roll #{s.rollNumber})
                     </td>
-                    <td className="py-3 px-3 text-xs">
+                    <td className="py-3 px-3 text-xs whitespace-nowrap">
                       <div>{s.guardianName}</div>
                       <div className="font-mono text-md-on-surface-variant">
                         {s.guardianPhone}
                       </div>
                     </td>
-                    <td className="py-3 px-3">
+                    <td className="py-3 px-3 whitespace-nowrap">
                       <StatusChip
                         label={s.status}
                         variant={mapStatusToChipVariant(s.status)}
                       />
                     </td>
-                    <td className="py-3 px-3 text-right">
+                    <td className="py-3 px-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
                         {canWriteStudents && (
                           <Button
@@ -911,8 +911,8 @@ export default function StudentsView({
 
       {/* Add / Edit Class Modal */}
       {showClassModal && (
-        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4">
-          <Card className="w-full max-w-md space-y-4">
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
+          <Card className="w-full max-w-md space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">
                 {editingClass ? `Edit ${editingClass.name}` : "Create Class & Sections"}
@@ -959,8 +959,8 @@ export default function StudentsView({
 
       {/* Admit / Edit Student Modal */}
       {showAdmitModal && (
-        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4 overflow-y-auto">
-          <Card className="w-full max-w-xl space-y-4 my-8">
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto md-anim-fade">
+          <Card className="w-full max-w-xl space-y-4 my-8 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">
                 {editingStudent
@@ -1079,8 +1079,8 @@ export default function StudentsView({
 
       {/* Transfer Modal */}
       {transferStudent && (
-        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4">
-          <Card className="w-full max-w-md space-y-4">
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
+          <Card className="w-full max-w-md space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">
                 Update Student Status ({transferStudent.admissionNo})
@@ -1124,8 +1124,8 @@ export default function StudentsView({
 
       {/* Printable Student ID Card Modal */}
       {idCardStudent && (
-        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4">
-          <Card className="w-full max-w-sm space-y-4">
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
+          <Card className="w-full max-w-sm space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold">Student Identity Card</h3>
               <Button variant="icon" onClick={() => setIdCardStudent(null)}>

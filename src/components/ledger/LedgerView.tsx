@@ -124,7 +124,7 @@ export default function LedgerView({
                 </div>
                 <div className="text-sm font-medium truncate">{acc.name}</div>
               </div>
-              <div className="text-right font-mono text-xs font-semibold tabular-nums">
+              <div className="text-right font-mono text-xs font-semibold tabular-nums shrink-0 whitespace-nowrap">
                 {formatPkr(acc.netBalanceMinor)}
               </div>
             </div>
@@ -139,7 +139,7 @@ export default function LedgerView({
           {data.ledger.fiscalPeriods.map((fp) => (
             <div
               key={fp.id}
-              className="p-3 rounded-xl bg-md-surface-container-lowest border border-md-outline-variant/60 flex items-center gap-3"
+              className="p-3 rounded-xl bg-md-surface-container-lowest border border-md-outline-variant/60 flex flex-wrap items-center gap-3"
             >
               <div>
                 <div className="text-sm font-medium">{fp.label}</div>
@@ -221,10 +221,10 @@ export default function LedgerView({
                   {entry.lines.map((l) => (
                     <div
                       key={l.id}
-                      className="flex items-center justify-between bg-md-surface-container-lowest px-3 py-1.5 rounded-lg"
+                      className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 bg-md-surface-container-lowest px-3 py-1.5 rounded-lg"
                     >
-                      <span className="truncate">{l.accountLabel}</span>
-                      <div className="flex items-center gap-4 tabular-nums shrink-0">
+                      <span className="truncate min-w-0">{l.accountLabel}</span>
+                      <div className="flex items-center gap-3 sm:gap-4 tabular-nums shrink-0 whitespace-nowrap">
                         <span className="text-md-primary">
                           DR {l.debitMinor > 0 ? formatPkr(l.debitMinor) : "—"}
                         </span>

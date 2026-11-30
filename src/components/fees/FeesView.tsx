@@ -437,7 +437,7 @@ export default function FeesView({
       {subTab === "POS" && (
         <Card className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2 overflow-x-auto max-w-full py-1.5 px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {(["OPEN", "PAID", "VOID", "ALL"] as const).map((st) => (
                 <FilterChip
                   key={st}
@@ -447,14 +447,14 @@ export default function FeesView({
                 />
               ))}
             </div>
-            <div className="h-9 px-3.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 w-64">
+            <div className="h-9 px-3.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 w-full sm:w-64 min-w-0">
               <Search className="w-4 h-4 text-md-on-surface-variant shrink-0" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search challan #, student…"
-                className="w-full bg-transparent text-xs outline-none text-md-on-surface"
+                className="w-full min-w-0 bg-transparent text-xs outline-none text-md-on-surface"
               />
             </div>
           </div>
@@ -466,17 +466,17 @@ export default function FeesView({
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-left text-sm md-table">
                 <thead>
                   <tr className="border-b border-md-divider text-xs text-md-on-surface-variant">
-                    <th className="py-3 px-3 font-medium">Challan #</th>
-                    <th className="py-3 px-3 font-medium">Student</th>
-                    <th className="py-3 px-3 font-medium">Month / Due</th>
-                    <th className="py-3 px-3 font-medium">Net</th>
-                    <th className="py-3 px-3 font-medium">Paid</th>
-                    <th className="py-3 px-3 font-medium">Balance</th>
-                    <th className="py-3 px-3 font-medium">Status</th>
-                    <th className="py-3 px-3 font-medium text-right">Actions</th>
+                    <th className="py-3 px-3 font-medium whitespace-nowrap">Challan #</th>
+                    <th className="py-3 px-3 font-medium whitespace-nowrap">Student</th>
+                    <th className="py-3 px-3 font-medium whitespace-nowrap">Month / Due</th>
+                    <th className="py-3 px-3 font-medium whitespace-nowrap">Net</th>
+                    <th className="py-3 px-3 font-medium whitespace-nowrap">Paid</th>
+                    <th className="py-3 px-3 font-medium whitespace-nowrap">Balance</th>
+                    <th className="py-3 px-3 font-medium whitespace-nowrap">Status</th>
+                    <th className="py-3 px-3 font-medium text-right whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-md-divider/60">
@@ -484,10 +484,10 @@ export default function FeesView({
                     const stu = studentById.get(c.studentId);
                     return (
                       <tr key={c.id}>
-                        <td className="py-3 px-3 font-mono text-xs font-medium">
+                        <td className="py-3 px-3 font-mono text-xs font-medium whitespace-nowrap">
                           {c.challanNo}
                         </td>
-                        <td className="py-3 px-3">
+                        <td className="py-3 px-3 whitespace-nowrap">
                           <div className="font-medium">
                             {stu ? `${stu.firstName} ${stu.lastName}` : "Student"}
                           </div>
@@ -495,28 +495,28 @@ export default function FeesView({
                             {stu?.className} · {stu?.admissionNo}
                           </div>
                         </td>
-                        <td className="py-3 px-3 font-mono text-xs">
+                        <td className="py-3 px-3 font-mono text-xs whitespace-nowrap">
                           <div>{c.billingMonth}</div>
                           <div className="text-[11px] text-md-on-surface-variant">
                             Due {c.dueDate}
                           </div>
                         </td>
-                        <td className="py-3 px-3 font-mono text-xs tabular-nums">
+                        <td className="py-3 px-3 font-mono text-xs tabular-nums whitespace-nowrap">
                           {formatPkr(c.netPayableMinor)}
                         </td>
-                        <td className="py-3 px-3 font-mono text-xs tabular-nums">
+                        <td className="py-3 px-3 font-mono text-xs tabular-nums whitespace-nowrap">
                           {formatPkr(c.paidMinor)}
                         </td>
-                        <td className="py-3 px-3 font-mono text-xs font-semibold tabular-nums">
+                        <td className="py-3 px-3 font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
                           {formatPkr(c.balanceMinor)}
                         </td>
-                        <td className="py-3 px-3">
+                        <td className="py-3 px-3 whitespace-nowrap">
                           <StatusChip
                             label={c.status}
                             variant={mapStatusToChipVariant(c.status)}
                           />
                         </td>
-                        <td className="py-3 px-3 text-right">
+                        <td className="py-3 px-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
                             {canCollectPayments && c.balanceMinor > 0 && c.status !== "VOID" && (
                               <Button
@@ -653,7 +653,7 @@ export default function FeesView({
                   label: `${h.code} · ${h.name}`,
                 }))}
               />
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <OutlinedTextField
                   label="Amount (PKR)"
                   type="number"
@@ -746,7 +746,7 @@ export default function FeesView({
                     }))}
                   />
                 )}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <OutlinedTextField
                     label="Discount Type"
                     value={discType}
@@ -771,7 +771,7 @@ export default function FeesView({
                   value={discReason}
                   onChange={setDiscReason}
                 />
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   {editingDiscount && (
                     <Button
                       variant="text"
@@ -877,14 +877,14 @@ export default function FeesView({
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-left text-sm md-table">
                 <thead>
                   <tr className="border-b border-md-divider text-xs text-md-on-surface-variant">
-                    <th className="py-2.5 px-3">Student</th>
-                    <th className="py-2.5 px-3">Guardian Phone</th>
-                    <th className="py-2.5 px-3">Challan #</th>
-                    <th className="py-2.5 px-3">Due Date</th>
-                    <th className="py-2.5 px-3 text-right">Outstanding</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Student</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Guardian Phone</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Challan #</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Due Date</th>
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap">Outstanding</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-md-divider/60">
@@ -892,19 +892,19 @@ export default function FeesView({
                     const stu = studentById.get(c.studentId);
                     return (
                       <tr key={c.id}>
-                        <td className="py-2.5 px-3 font-medium">
+                        <td className="py-2.5 px-3 font-medium whitespace-nowrap">
                           {stu ? `${stu.firstName} ${stu.lastName}` : "Student"}
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-xs">
+                        <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">
                           {stu?.guardianPhone || "-"}
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-xs">
+                        <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">
                           {c.challanNo}
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-xs">
+                        <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">
                           {c.dueDate}
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-xs font-semibold text-right text-md-error">
+                        <td className="py-2.5 px-3 font-mono text-xs font-semibold text-right text-md-error whitespace-nowrap">
                           {formatPkr(c.balanceMinor)}
                         </td>
                       </tr>
@@ -919,8 +919,8 @@ export default function FeesView({
 
       {/* Collect Payment Modal */}
       {payChallan && (
-        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4">
-          <Card className="w-full max-w-md space-y-4">
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
+          <Card className="w-full max-w-md space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">
                 Collect Fee ({payChallan.challanNo})
@@ -978,8 +978,8 @@ export default function FeesView({
 
       {/* Edit Challan Due Date Modal */}
       {editingChallan && (
-        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4">
-          <Card className="w-full max-w-sm space-y-4">
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
+          <Card className="w-full max-w-sm space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold">
                 Edit Challan ({editingChallan.challanNo})
@@ -1011,8 +1011,8 @@ export default function FeesView({
 
       {/* Printable 80mm Receipt Modal */}
       {receiptModal && (
-        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4">
-          <Card className="w-full max-w-sm space-y-4">
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
+          <Card className="w-full max-w-sm space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold">Fee Receipt</h3>
               <Button variant="icon" onClick={() => setReceiptModal(null)}>
