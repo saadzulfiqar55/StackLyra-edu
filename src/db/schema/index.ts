@@ -6,3 +6,4 @@ export * from "./attendance";
 export * from "./academics";
 export * from "./payroll";
 export * from "./timetable";
+export * from "./admissions";

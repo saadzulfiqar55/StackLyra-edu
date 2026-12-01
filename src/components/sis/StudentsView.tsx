@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import {
   ArrowRightLeft,
   BadgeCheck,
   CreditCard,
   FileSpreadsheet,
+  ListPlus,
   Pencil,
   Plus,
   Printer,
@@ -32,6 +33,7 @@ import {
 import { pickField } from "@/lib/csv-import";
 import { formatPkr, fromMinorUnits } from "@/core/money";
 import type { WorkspaceBootstrapData, WorkspaceTab } from "@/lib/workspace-types";
+import StudentExtrasDialog from "./StudentExtrasDialog";
 
 interface BulkClassRow {
   name: string;
@@ -136,6 +138,10 @@ export default function StudentsView({
   const [guardianName, setGuardianName] = useState("");
   const [guardianPhone, setGuardianPhone] = useState("");
   const [guardianAddress, setGuardianAddress] = useState("");
+  const [extrasStudent, setExtrasStudent] = useState<WorkspaceBootstrapData["students"][number] | null>(null);
+  // Sibling check on admission: families that already use this phone number.
+  const [familyMatches, setFamilyMatches] = useState<Array<{ guardianId: string; familyCode: string; fullName: string; children: string[] }>>([]);
+  const [joinFamilyId, setJoinFamilyId] = useState("");
 
   // Transfer form
   const [transferStatus, setTransferStatus] = useState<
@@ -197,6 +203,8 @@ export default function StudentsView({
     setGuardianName("");
     setGuardianPhone("");
     setGuardianAddress("");
+    setFamilyMatches([]);
+    setJoinFamilyId("");
     setShowAdmitModal(true);
   }
 
@@ -272,6 +280,34 @@ export default function StudentsView({
     }
   }
 
+  useEffect(() => {
+    if (!showAdmitModal || editingStudent || !canWriteStudents) return;
+    const digits = guardianPhone.replace(/\D/g, "");
+    if (digits.length < 10) {
+      setFamilyMatches([]);
+      setJoinFamilyId("");
+      return;
+    }
+    let active = true;
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/tenant/families/lookup?phone=${encodeURIComponent(guardianPhone)}`, { cache: "no-store" });
+        if (!res.ok || !active) return;
+        const json = (await res.json()) as { families: typeof familyMatches };
+        setFamilyMatches(json.families);
+        const sameName = json.families.find((f) => f.fullName.trim().toLowerCase() === guardianName.trim().toLowerCase());
+        setJoinFamilyId(sameName?.guardianId ?? "");
+      } catch {
+        // Offline: no sibling suggestion.
+      }
+    }, 400);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guardianPhone, showAdmitModal, editingStudent]);
+
   async function handleSaveStudent(e: React.FormEvent) {
     e.preventDefault();
     const targetClassId = classId || data.classes[0]?.id;
@@ -327,6 +363,7 @@ export default function StudentsView({
             lastName,
             gender,
             bFormNo,
+            existingGuardianId: joinFamilyId || undefined,
             guardian: {
               fullName: guardianName,
               phone: guardianPhone,
@@ -406,6 +443,9 @@ export default function StudentsView({
 
   return (
     <div className="space-y-6">
+      {extrasStudent && (
+        <StudentExtrasDialog student={extrasStudent} canEdit={canWriteStudents} onClose={() => setExtrasStudent(null)} onNotify={onNotify} />
+      )}
       <PageHeader
         title="Classes, Admissions & Student SIS"
         subtitle="Bulk import classes & students from CSV/Excel, or manage individual records"
@@ -664,6 +704,15 @@ export default function StudentsView({
                             <Pencil className="w-3.5 h-3.5" />
                           </Button>
                         )}
+                        <Button
+                          variant="icon"
+                          aria-label="Extra details and family"
+                          title="Extra details & family"
+                          className="w-8! h-8!"
+                          onClick={() => setExtrasStudent(s)}
+                        >
+                          <ListPlus className="w-3.5 h-3.5" />
+                        </Button>
                         <Button
                           variant="icon"
                           aria-label="Print ID Card"
@@ -1054,6 +1103,22 @@ export default function StudentsView({
                     placeholder="0300-1234567"
                   />
                 </div>
+                {!editingStudent && familyMatches.length > 0 && (
+                  <div className="rounded-xl bg-md-primary-container/50 text-md-on-primary-container p-3 text-xs space-y-1.5">
+                    <div className="font-semibold">This phone number belongs to an existing family. Is this a sibling?</div>
+                    {familyMatches.map((f) => (
+                      <label key={f.guardianId} className="flex items-center gap-2">
+                        <input type="radio" name="join-family" checked={joinFamilyId === f.guardianId} onChange={() => setJoinFamilyId(f.guardianId)} />
+                        Yes, add to {f.familyCode} · {f.fullName}
+                        {f.children.length ? ` (${f.children.join(", ")})` : ""}
+                      </label>
+                    ))}
+                    <label className="flex items-center gap-2">
+                      <input type="radio" name="join-family" checked={joinFamilyId === ""} onChange={() => setJoinFamilyId("")} />
+                      No, this is a new family
+                    </label>
+                  </div>
+                )}
                 <OutlinedTextField
                   label="Residential Address"
                   value={guardianAddress}

@@ -18,7 +18,7 @@ export interface ReleaseNoteItem {
 /** Single source of truth derived from package.json ("0.5.0" baseline). */
 export const EDU_VERSION = packageJson.version;
 export const EDU_VERSION_TAG = `v${EDU_VERSION}`;
-export const EDU_RELEASE_STAGE = "Phase 1 MVP · SaaS Beta";
+export const EDU_RELEASE_STAGE = "SaaS Beta";
 
 export const EDU_AUTHOR = {
   name: "Saad",
@@ -65,6 +65,74 @@ export const EDU_VERSION_POLICY = {
 };
 
 export const EDU_RELEASES: ReleaseNoteItem[] = [
+  {
+    version: "v0.9.0",
+    stage: EDU_RELEASE_STAGE,
+    summary:
+      "Admissions & fee depth: inquiries with an online admission form, families and family payments, instalments, advances, deposits, late fines, certificates and custom fields.",
+    highlights: [
+      "Admission inquiries with follow-ups, duplicate checks and one-click admit; a public online form schools can share by link",
+      "Family codes for siblings, a family fee voucher and one payment split across siblings' challans",
+      "Per-student charges in monthly instalments, refundable security deposits, advance fee payments and refunds",
+      "Automatic late fines (fixed or per day, with grace days and a cap) that can be waived; numbered leaving, character and bonafide certificates; extra student fields",
+    ],
+  },
+  {
+    version: "v0.8.0",
+    stage: EDU_RELEASE_STAGE,
+    summary:
+      "Timetable with clash checks, subject-wise attendance, and teachers limited to the sections they teach.",
+    highlights: [
+      "Bell schedule with periods, breaks and day-wise variations (e.g. a shorter Friday); several timetables with one active",
+      "Class and teacher timetables: a teacher or room can't be booked twice in the same period; copy a day to other days",
+      "Teaching load per teacher, printable class and teacher timetables, and copy-for-WhatsApp",
+      "Subject-wise attendance per period with a monthly per-subject report; teachers only see their own sections",
+    ],
+  },
+  {
+    version: "v0.7.0",
+    stage: EDU_RELEASE_STAGE,
+    summary: "Staff & Payroll: staff profiles, staff attendance, salary heads, advances and monthly payroll posted to the ledger.",
+    highlights: [
+      "Staff profiles separate from logins, with CNIC, designation, bank details and one-click import from logins",
+      "Daily staff attendance; absences and half days deducted from salary",
+      "Allowances and withholdings (income tax, EOBI, provident fund); advances recovered in monthly instalments",
+      "Payroll runs with finalise, partial and full salary payments, payslips and a printable salary sheet",
+    ],
+  },
+  {
+    version: "v0.6.0",
+    stage: EDU_RELEASE_STAGE,
+    summary: "Exams & Results: subjects, study groups, exam terms, marks entry, grading and printable result cards.",
+    highlights: [
+      "Subjects per class with a teacher per subject, and study groups such as Science and Arts",
+      "Exam terms with papers, date sheets, award lists and marks entry restricted to the paper's teacher",
+      "Configurable grading, class and section positions, teacher and principal remarks",
+      "Printable result cards and class result sheets; marks locking per term",
+    ],
+  },
+  {
+    version: "v0.5.3",
+    stage: EDU_RELEASE_STAGE,
+    summary: "Security and speed hardening.",
+    highlights: [
+      "Separate sign-in for schools and the platform admin, with strict host separation",
+      "Login rate limits, billing integrity checks and unique challan numbers",
+      "Clear permission messages that say which role can do an action",
+      "Faster workspace loading by fetching independent data in parallel",
+    ],
+  },
+  {
+    version: "v0.5.2",
+    stage: EDU_RELEASE_STAGE,
+    summary: "Reliability fixes after the first release.",
+    highlights: [
+      "Parent logins blocked from school-wide data until the parent portal exists",
+      "Verified TLS connection to the database",
+      "Faster, non-blocking password hashing",
+      "Stronger form validation and clearer error messages",
+    ],
+  },
   {
     version: "v0.5.1",
     stage: EDU_RELEASE_STAGE,

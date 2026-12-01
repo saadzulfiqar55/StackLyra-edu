@@ -23,6 +23,9 @@ import { nextDocumentNumber } from "@/core/db/sequences";
 import { addMinor, multiplyMinorByRate, subtractMinor } from "@/core/money";
 import { AccountingService } from "@/modules/accounting/accounting.service";
 import { SisService } from "@/modules/sis/sis.service";
+import { journalEntries } from "@/db/schema/finance";
+import { studentFeeItems, studentWalletEntries } from "@/db/schema/admissions";
+import { FeeExtrasService } from "./fee-extras.service";
 
 export const FeesService = {
   async upsertClassFeeStructure(
@@ -272,6 +275,33 @@ export const FeesService = {
         )
       );
 
+    // Charges scheduled for individual students (instalments, deposits, admission fee)
+    // that fall due in or before this month and aren't on a challan yet.
+    const pendingItems = await tx
+      .select()
+      .from(studentFeeItems)
+      .where(
+        and(
+          eq(studentFeeItems.tenantId, tenantId),
+          sql`${studentFeeItems.challanId} IS NULL`,
+          sql`${studentFeeItems.billingMonth} <= ${input.billingMonth}`,
+          inArray(studentFeeItems.studentId, activeEnrollments.map((e) => e.studentId))
+        )
+      );
+
+    // Students holding unused advance money: their new challans are paid from it.
+    const advanceRows = await tx
+      .select({
+        studentId: studentWalletEntries.studentId,
+        bal: sql<number>`SUM(CASE WHEN ${studentWalletEntries.kind} IN ('ADVANCE_IN','ADVANCE_RESTORED') THEN ${studentWalletEntries.amountMinor}
+                                  WHEN ${studentWalletEntries.kind} IN ('ADVANCE_APPLIED','ADVANCE_REFUND') THEN -${studentWalletEntries.amountMinor}
+                                  ELSE 0 END)::bigint`,
+      })
+      .from(studentWalletEntries)
+      .where(eq(studentWalletEntries.tenantId, tenantId))
+      .groupBy(studentWalletEntries.studentId);
+    const hasAdvance = new Set(advanceRows.filter((r) => Number(r.bal) > 0).map((r) => r.studentId));
+
     const generated: Array<typeof feeChallans.$inferSelect> = [];
     let skippedExisting = 0;
 
@@ -309,7 +339,25 @@ export const FeesService = {
             ]
           : [];
 
-      if (candidateLines.length === 0) continue;
+      const itemsForStudent = pendingItems.filter((it) => it.studentId === enr.studentId);
+      const allLines: Array<{
+        feeHeadId: string;
+        description: string;
+        grossMinor: number;
+        revenueAccountId: string;
+        scheduled?: boolean;
+      }> = [
+        ...candidateLines,
+        ...itemsForStudent.map((it) => ({
+          feeHeadId: it.feeHeadId,
+          description: it.description || headMap.get(it.feeHeadId)?.name || "Charge",
+          grossMinor: it.amountMinor,
+          revenueAccountId: headMap.get(it.feeHeadId)?.revenueAccountId || fallbackRevAcc.id,
+          scheduled: true,
+        })),
+      ];
+
+      if (allLines.length === 0) continue;
 
       // Only discounts valid for the billed month apply (validFrom/validTo are dates).
       const monthStart = `${input.billingMonth}-01`;
@@ -339,11 +387,13 @@ export const FeesService = {
         revenueAccountId: string;
       }> = [];
 
-      for (const line of candidateLines) {
+      for (const line of allLines) {
         let lineDiscount = 0;
         // Percentages first, then fixed amounts fill the remaining line value.
+        // Scheduled one-off charges only get discounts set for their own fee head.
         for (const d of stuDiscounts) {
           if (d.feeHeadId && d.feeHeadId !== line.feeHeadId) continue;
+          if (line.scheduled && !d.feeHeadId) continue;
           if (d.discountType === "PERCENT") {
             lineDiscount += multiplyMinorByRate(line.grossMinor, d.value);
           }
@@ -352,6 +402,7 @@ export const FeesService = {
         for (const d of stuDiscounts) {
           if (d.discountType === "PERCENT") continue;
           if (d.feeHeadId && d.feeHeadId !== line.feeHeadId) continue;
+          if (line.scheduled && !d.feeHeadId) continue;
           const available = fixedRemaining.get(d.id) ?? 0;
           const take = Math.min(available, line.grossMinor - lineDiscount);
           if (take <= 0) continue;
@@ -363,7 +414,10 @@ export const FeesService = {
         totalDiscount = addMinor(totalDiscount, lineDiscount);
 
         computedLines.push({
-          ...line,
+          feeHeadId: line.feeHeadId,
+          description: line.description,
+          grossMinor: line.grossMinor,
+          revenueAccountId: line.revenueAccountId,
           discountMinor: lineDiscount,
           netMinor,
         });
@@ -465,6 +519,17 @@ export const FeesService = {
           netMinor: l.netMinor,
         }))
       );
+
+      if (itemsForStudent.length) {
+        await tx
+          .update(studentFeeItems)
+          .set({ challanId: challan.id })
+          .where(inArray(studentFeeItems.id, itemsForStudent.map((it) => it.id)));
+      }
+
+      if (hasAdvance.has(enr.studentId) && netPayableMinor > 0) {
+        await FeeExtrasService.applyAdvance(tx, tenantId, enr.studentId, actor, challan.id);
+      }
 
       generated.push(challan);
     }
@@ -712,6 +777,22 @@ export const FeesService = {
       .update(feePayments)
       .set({ isReversed: true })
       .where(and(eq(feePayments.tenantId, tenantId), eq(feePayments.id, payment.id)));
+
+    if (payment.paymentMode === "ADVANCE") {
+      // The money goes back to the student's unused advance.
+      await tx.insert(studentWalletEntries).values({
+        tenantId,
+        studentId: payment.studentId,
+        kind: "ADVANCE_RESTORED",
+        amountMinor: payment.amountMinor,
+        paymentMode: "ADVANCE",
+        challanId: challan.id,
+        feePaymentId: payment.id,
+        journalEntryId: reversalEntry?.id ?? null,
+        note: `Receipt ${payment.receiptNo} reversed`,
+        createdByUserId: actor.id,
+      });
+    }
 
     const nextPaid = subtractMinor(challan.paidMinor, payment.amountMinor);
     const [updatedChallan] = await tx
@@ -1044,6 +1125,30 @@ export const FeesService = {
         { allowedSourceTypes: ["CHALLAN_ISSUE"] }
       );
     }
+
+    // Late fines (and waivers) were posted separately: reverse them too.
+    const fineEntries = await tx
+      .select({ id: journalEntries.id })
+      .from(journalEntries)
+      .where(
+        and(
+          eq(journalEntries.tenantId, tenantId),
+          eq(journalEntries.sourceType, "LATE_FEE"),
+          eq(journalEntries.sourceId, existing.id),
+          eq(journalEntries.isReversed, false)
+        )
+      );
+    for (const fe of fineEntries) {
+      await AccountingService.reverseJournalEntry(tx, tenantId, fe.id, `Voided challan ${existing.challanNo}`, actor, {
+        allowedSourceTypes: ["LATE_FEE"],
+      });
+    }
+
+    // Scheduled charges on this challan go back to "not billed" for the next challan.
+    await tx
+      .update(studentFeeItems)
+      .set({ challanId: null })
+      .where(and(eq(studentFeeItems.tenantId, tenantId), eq(studentFeeItems.challanId, existing.id)));
 
     await tx
       .update(feeChallans)

@@ -22,6 +22,7 @@ export type EduPermission =
   | "payroll:manage"
   | "timetable:view"
   | "timetable:manage"
+  | "admissions:manage"
   | "attendance:mark"
   | "accounting:ledger:view"
   | "accounting:journal:post"
@@ -62,6 +63,7 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "payroll:manage",
     "timetable:view",
     "timetable:manage",
+    "admissions:manage",
   ],
   PRINCIPAL: [
     "sis:students:view",
@@ -85,6 +87,7 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "staff:attendance:mark",
     "timetable:view",
     "timetable:manage",
+    "admissions:manage",
   ],
   ACCOUNTANT: [
     "sis:students:view",
@@ -100,6 +103,7 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "staff:view",
     "payroll:view",
     "payroll:manage",
+    "admissions:manage",
   ],
   TEACHER: [
     "sis:students:view",
@@ -154,6 +158,7 @@ export const PERMISSION_LABELS: Record<EduPermission, string> = {
   "payroll:manage": "set salaries, issue advances and run payroll",
   "timetable:view": "view the timetable",
   "timetable:manage": "build and change the timetable",
+  "admissions:manage": "handle admission inquiries and the online admission form",
   "accounting:ledger:view": "view the accounting ledger",
   "accounting:journal:post": "post journal vouchers",
   "accounting:journal:reverse": "reverse journal vouchers",

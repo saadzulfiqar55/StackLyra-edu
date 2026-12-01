@@ -1,0 +1,337 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { CalendarPlus, HandCoins, Trash2, Undo2 } from "lucide-react";
+import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
+import { hasTenantPermission } from "@/core/auth/permissions";
+import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
+import StudentPicker from "./StudentPicker";
+import {
+  COUNTER_MODES,
+  feeApi,
+  fromRupeeInput,
+  inputClass,
+  monthLabel,
+  pkr,
+  WALLET_KIND_LABEL,
+  type StudentAccount,
+} from "./fee-extras-api";
+
+const thisMonth = () => new Date().toISOString().slice(0, 7);
+
+/** Per-student money: scheduled charges (instalments, deposits), advance payments and refunds. */
+export default function StudentAccountPanel({
+  data,
+  onReload,
+  onNotify,
+}: {
+  data: WorkspaceBootstrapData;
+  onReload: () => Promise<void>;
+  onNotify: (msg: string) => void;
+}) {
+  const role = data.actor.role;
+  const canSchedule = hasTenantPermission(role, "fees:challan:generate");
+  const canCollect = hasTenantPermission(role, "fees:payment:collect");
+  const canRefund = hasTenantPermission(role, "fees:payment:reverse");
+  const [studentId, setStudentId] = useState("");
+  const [acct, setAcct] = useState<StudentAccount | null>(null);
+  const [charge, setCharge] = useState({ headId: "", amount: "", start: thisMonth(), instalments: "1", description: "" });
+  const [adv, setAdv] = useState({ amount: "", mode: "CASH", note: "" });
+  const [refund, setRefund] = useState({ kind: "ADVANCE", amount: "", mode: "CASH", note: "" });
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const load = useCallback(async () => {
+    if (!studentId) {
+      setAcct(null);
+      return;
+    }
+    try {
+      setAcct(await feeApi<StudentAccount>(`/api/tenant/fees/students/${studentId}`));
+    } catch (e) {
+      onNotify((e as Error).message);
+    }
+  }, [studentId, onNotify]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function run(key: string, fn: () => Promise<string>) {
+    setBusy(true);
+    setErrors({});
+    try {
+      onNotify(await fn());
+      await Promise.all([load(), onReload()]);
+      return true;
+    } catch (e) {
+      setErrors({ [key]: (e as Error).message });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function addCharge() {
+    const amount = fromRupeeInput(charge.amount);
+    if (!charge.headId) return setErrors({ charge: "Choose what the charge is for." });
+    if (!amount || Number.isNaN(amount)) return setErrors({ charge: "Enter the total amount." });
+    const n = Number(charge.instalments);
+    void run("charge", async () => {
+      await feeApi(`/api/tenant/fees/students/${studentId}/items`, {
+        method: "POST",
+        json: { feeHeadId: charge.headId, amountPkr: amount / 100, startMonth: charge.start, instalments: n, description: charge.description || undefined },
+      });
+      setCharge({ ...charge, amount: "", description: "" });
+      return n > 1 ? `Scheduled ${pkr(amount)} in ${n} monthly instalments from ${monthLabel(charge.start)}.` : `Scheduled ${pkr(amount)} for ${monthLabel(charge.start)}.`;
+    });
+  }
+
+  function receiveAdvance() {
+    const amount = fromRupeeInput(adv.amount);
+    if (!amount || Number.isNaN(amount)) return setErrors({ adv: "Enter the amount received." });
+    void run("adv", async () => {
+      const res = await feeApi<{ receiptNo: string; appliedMinor: number }>(`/api/tenant/fees/students/${studentId}/advance`, {
+        method: "POST",
+        json: { amountPkr: amount / 100, paymentMode: adv.mode, note: adv.note || undefined },
+      });
+      setAdv({ ...adv, amount: "", note: "" });
+      return `Advance ${res.receiptNo} recorded${res.appliedMinor ? `; ${pkr(res.appliedMinor)} paid open challans` : ""}.`;
+    });
+  }
+
+  function doRefund() {
+    const amount = fromRupeeInput(refund.amount);
+    if (!amount || Number.isNaN(amount)) return setErrors({ refund: "Enter the amount to refund." });
+    void run("refund", async () => {
+      const res = await feeApi<{ voucherNo: string }>(`/api/tenant/fees/students/${studentId}/refund`, {
+        method: "POST",
+        json: { kind: refund.kind, amountPkr: amount / 100, paymentMode: refund.mode, note: refund.note || undefined },
+      });
+      setRefund({ ...refund, amount: "", note: "" });
+      return `Refund recorded (${res.voucherNo}).`;
+    });
+  }
+
+  const err = (k: string) => (errors[k] ? <p className="text-sm text-md-error font-medium" role="alert">{errors[k]}</p> : null);
+  const pending = acct?.items.filter((i) => !i.challanId) ?? [];
+  const billed = acct?.items.filter((i) => i.challanId) ?? [];
+
+  return (
+    <div className="space-y-4">
+      <Card className="space-y-3">
+        <StudentPicker students={data.students} value={studentId} onChange={setStudentId} includeLeft />
+        {!studentId && (
+          <p className="text-xs text-md-on-surface-variant">
+            Schedule one-off or instalment charges (admission fee, annual charges, security deposit), take fees in advance, and refund advances or deposits.
+          </p>
+        )}
+        {acct && (
+          <div className="flex flex-wrap gap-2">
+            <StatusChip label={`Advance held ${pkr(acct.wallet.advanceMinor)}`} variant={acct.wallet.advanceMinor > 0 ? "primary" : "neutral"} />
+            <StatusChip label={`Security deposit held ${pkr(acct.wallet.depositHeldMinor)}`} variant={acct.wallet.depositHeldMinor > 0 ? "primary" : "neutral"} />
+            <StatusChip label={`${pending.length} charges waiting to be billed`} variant={pending.length ? "warning" : "neutral"} />
+          </div>
+        )}
+      </Card>
+
+      {acct && (
+        <>
+          <Card className="space-y-3">
+            <h3 className="text-base font-semibold">Scheduled charges</h3>
+            <p className="text-xs text-md-on-surface-variant">
+              Added to this student&apos;s challan for their month when challans are generated. Charges not yet on a challan can be removed.
+            </p>
+            {acct.items.length === 0 ? (
+              <p className="text-sm text-md-on-surface-variant">None.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
+                      <th className="py-2 px-2 text-left font-medium">Month</th>
+                      <th className="py-2 px-2 text-left font-medium">Charge</th>
+                      <th className="py-2 px-2 text-right font-medium">Amount</th>
+                      <th className="py-2 px-2 text-left font-medium">Status</th>
+                      <th className="py-2 px-2" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-md-divider/60">
+                    {[...pending, ...billed].map((i) => (
+                      <tr key={i.id}>
+                        <td className="py-2 px-2 text-xs whitespace-nowrap">{monthLabel(i.billingMonth)}</td>
+                        <td className="py-2 px-2">{i.description || i.feeHeadName}</td>
+                        <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{pkr(i.amountMinor)}</td>
+                        <td className="py-2 px-2">
+                          {i.challanNo ? <StatusChip label={`On ${i.challanNo}`} variant="success" /> : <StatusChip label="Not billed yet" variant="warning" />}
+                        </td>
+                        <td className="py-2 px-2 text-right">
+                          {canSchedule && !i.challanId && (
+                            <Button variant="icon" aria-label="Remove charge" onClick={() => setDeleting(i.id)}>
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {canSchedule && (
+              <div className="border-t border-md-divider pt-3 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                  <label className="block text-xs space-y-1">
+                    <span className="text-md-on-surface-variant">Charge for</span>
+                    <M3Select
+                      ariaLabel="Fee head"
+                      value={charge.headId}
+                      onChange={(v) => setCharge({ ...charge, headId: v })}
+                      options={[{ value: "", label: "Choose…" }, ...data.fees.feeHeads.map((h) => ({ value: h.id, label: h.name }))]}
+                    />
+                  </label>
+                  <label className="block text-xs space-y-1">
+                    <span className="text-md-on-surface-variant">Total (PKR)</span>
+                    <input inputMode="decimal" value={charge.amount} onChange={(e) => setCharge({ ...charge, amount: e.target.value })} className={`${inputClass} w-full font-mono`} />
+                  </label>
+                  <label className="block text-xs space-y-1">
+                    <span className="text-md-on-surface-variant">First month</span>
+                    <input type="month" value={charge.start} onChange={(e) => setCharge({ ...charge, start: e.target.value })} className={`${inputClass} w-full`} />
+                  </label>
+                  <label className="block text-xs space-y-1">
+                    <span className="text-md-on-surface-variant">Instalments</span>
+                    <M3Select
+                      ariaLabel="Instalments"
+                      value={charge.instalments}
+                      onChange={(v) => setCharge({ ...charge, instalments: v })}
+                      options={Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: i === 0 ? "Pay at once" : `${i + 1} months` }))}
+                    />
+                  </label>
+                  <label className="block text-xs space-y-1">
+                    <span className="text-md-on-surface-variant">Description (optional)</span>
+                    <input value={charge.description} maxLength={120} onChange={(e) => setCharge({ ...charge, description: e.target.value })} className={`${inputClass} w-full`} />
+                  </label>
+                </div>
+                {err("charge")}
+                <div className="flex justify-end">
+                  <Button variant="tonal" size="sm" disabled={busy} icon={<CalendarPlus className="w-4 h-4" />} onClick={addCharge}>
+                    Schedule charge
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Card>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            {canCollect && (
+              <Card className="space-y-3">
+                <div>
+                  <h3 className="text-base font-semibold">Take fee in advance</h3>
+                  <p className="text-xs text-md-on-surface-variant">Pays open challans now; anything left pays future challans automatically when they are generated.</p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block text-xs space-y-1">
+                    <span className="text-md-on-surface-variant">Amount (PKR)</span>
+                    <input inputMode="decimal" value={adv.amount} onChange={(e) => setAdv({ ...adv, amount: e.target.value })} className={`${inputClass} w-full font-mono`} />
+                  </label>
+                  <label className="block text-xs space-y-1">
+                    <span className="text-md-on-surface-variant">Paid by</span>
+                    <M3Select ariaLabel="Advance payment mode" value={adv.mode} onChange={(v) => setAdv({ ...adv, mode: v })} options={COUNTER_MODES} />
+                  </label>
+                </div>
+                <label className="block text-xs space-y-1">
+                  <span className="text-md-on-surface-variant">Note (optional)</span>
+                  <input value={adv.note} maxLength={200} onChange={(e) => setAdv({ ...adv, note: e.target.value })} className={`${inputClass} w-full`} />
+                </label>
+                {err("adv")}
+                <div className="flex justify-end">
+                  <Button variant="filled" size="sm" disabled={busy} icon={<HandCoins className="w-4 h-4" />} onClick={receiveAdvance}>
+                    Receive advance
+                  </Button>
+                </div>
+              </Card>
+            )}
+            {canRefund && (acct.wallet.advanceMinor > 0 || acct.wallet.depositHeldMinor > 0) && (
+              <Card className="space-y-3">
+                <div>
+                  <h3 className="text-base font-semibold">Refund</h3>
+                  <p className="text-xs text-md-on-surface-variant">Pay back unused advance, or the security deposit when the student leaves.</p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <label className="block text-xs space-y-1">
+                    <span className="text-md-on-surface-variant">Refund</span>
+                    <M3Select
+                      ariaLabel="What to refund"
+                      value={refund.kind}
+                      onChange={(v) => setRefund({ ...refund, kind: v })}
+                      options={[
+                        { value: "ADVANCE", label: `Advance (${pkr(acct.wallet.advanceMinor)})` },
+                        { value: "DEPOSIT", label: `Deposit (${pkr(acct.wallet.depositHeldMinor)})` },
+                      ]}
+                    />
+                  </label>
+                  <label className="block text-xs space-y-1">
+                    <span className="text-md-on-surface-variant">Amount (PKR)</span>
+                    <input inputMode="decimal" value={refund.amount} onChange={(e) => setRefund({ ...refund, amount: e.target.value })} className={`${inputClass} w-full font-mono`} />
+                  </label>
+                  <label className="block text-xs space-y-1">
+                    <span className="text-md-on-surface-variant">Paid by</span>
+                    <M3Select ariaLabel="Refund mode" value={refund.mode} onChange={(v) => setRefund({ ...refund, mode: v })} options={COUNTER_MODES} />
+                  </label>
+                </div>
+                {err("refund")}
+                <div className="flex justify-end">
+                  <Button variant="outlined" size="sm" disabled={busy} icon={<Undo2 className="w-4 h-4" />} onClick={doRefund}>
+                    Record refund
+                  </Button>
+                </div>
+              </Card>
+            )}
+          </div>
+
+          <Card className="space-y-3">
+            <h3 className="text-base font-semibold">Advance & deposit history</h3>
+            {acct.wallet.entries.length === 0 ? (
+              <EmptyState title="No advance or refunds yet" subtitle="Advance payments, their use on challans and refunds are listed here." />
+            ) : (
+              <ul className="divide-y divide-md-divider/60 text-sm">
+                {acct.wallet.entries.map((e) => (
+                  <li key={e.id} className="py-2 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="font-medium">{WALLET_KIND_LABEL[e.kind] ?? e.kind}</div>
+                      <div className="text-xs text-md-on-surface-variant">
+                        {new Date(e.createdAt).toLocaleDateString("en-GB")}
+                        {e.challanNo ? ` · ${e.challanNo}` : ""}
+                        {e.note ? ` · ${e.note}` : ""}
+                      </div>
+                    </div>
+                    <span className="font-mono text-xs whitespace-nowrap">{pkr(e.amountMinor)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </>
+      )}
+
+      <ConfirmDialog
+        open={deleting !== null}
+        busy={busy}
+        title="Remove this charge?"
+        description="It hasn't been billed yet, so nothing changes in the accounts."
+        confirmLabel="Remove"
+        danger
+        onConfirm={async () => {
+          const id = deleting!;
+          const ok = await run("charge", async () => {
+            await feeApi(`/api/tenant/fees/items/${id}`, { method: "DELETE" });
+            return "Charge removed.";
+          });
+          if (ok) setDeleting(null);
+        }}
+        onCancel={() => setDeleting(null)}
+      />
+    </div>
+  );
+}

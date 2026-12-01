@@ -28,6 +28,8 @@ const TENANT_PATHS = [
   "/api/tenant/",
   "/api/auth/tenant/",
   "/api/saas/",
+  "/apply",
+  "/api/public/",
 ];
 
 function matches(pathname: string, prefixes: string[]): boolean {

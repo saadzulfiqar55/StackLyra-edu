@@ -8,6 +8,7 @@ import {
   BookOpen,
   CalendarCheck2,
   CalendarClock,
+  UserPlus,
   CreditCard,
   GraduationCap,
   HelpCircle,
@@ -55,6 +56,7 @@ import AttendanceView from "@/components/attendance/AttendanceView";
 import ExamsView from "@/components/exams/ExamsView";
 import StaffView from "@/components/staff/StaffView";
 import TimetableView from "@/components/timetable/TimetableView";
+import AdmissionsView from "@/components/admissions/AdmissionsView";
 import LedgerView from "@/components/ledger/LedgerView";
 import StaffUsersView from "@/components/users/StaffUsersView";
 import BillingView from "@/components/billing/BillingView";
@@ -67,6 +69,7 @@ const TAB_ICON: Record<WorkspaceTab, React.ReactNode> = {
   attendance: <CalendarCheck2 className="w-5 h-5" strokeWidth={1.8} />,
   exams: <Award className="w-5 h-5" strokeWidth={1.8} />,
   timetable: <CalendarClock className="w-5 h-5" strokeWidth={1.8} />,
+  admissions: <UserPlus className="w-5 h-5" strokeWidth={1.8} />,
   staff: <Banknote className="w-5 h-5" strokeWidth={1.8} />,
   ledger: <BookOpen className="w-5 h-5" strokeWidth={1.8} />,
   users: <Users className="w-5 h-5" strokeWidth={1.8} />,
@@ -820,6 +823,7 @@ export default function EduWorkspaceShell({
           )}
           {tab === "exams" && <ExamsView data={data} onNotify={setSnackbar} />}
           {tab === "timetable" && <TimetableView data={data} onNotify={setSnackbar} />}
+          {tab === "admissions" && <AdmissionsView data={data} onReload={loadBootstrap} onNotify={setSnackbar} />}
           {tab === "staff" && <StaffView data={data} onNotify={setSnackbar} />}
           {tab === "ledger" && (
             <LedgerView

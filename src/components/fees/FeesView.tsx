@@ -26,9 +26,12 @@ import {
 } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { formatPkr, fromMinorUnits } from "@/core/money";
+import FamiliesPanel from "./FamiliesPanel";
+import StudentAccountPanel from "./StudentAccountPanel";
+import LateFinesPanel from "./LateFinesPanel";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 
-type FeeSubTab = "POS" | "CHALLANS" | "STRUCTURES" | "DEFAULTERS";
+type FeeSubTab = "POS" | "CHALLANS" | "STRUCTURES" | "DEFAULTERS" | "FAMILIES" | "ACCOUNT" | "FINES";
 
 export default function FeesView({
   data,
@@ -420,19 +423,26 @@ export default function FeesView({
       <PageHeader
         title="Fee Management & Counter POS"
         subtitle="Integer-paisa challan billing, permission-gated scholarships, partial/full receipts & safe voiding"
-        actions={
-          <SegmentedButton
-            value={subTab}
-            onChange={setSubTab}
-            options={[
-              { value: "POS", label: "Fee Counter POS" },
-              { value: "CHALLANS", label: "Generate Challans" },
-              { value: "STRUCTURES", label: "Structures & Discounts" },
-              { value: "DEFAULTERS", label: `Defaulters (${defaulters.length})` },
-            ]}
-          />
-        }
       />
+      <div className="overflow-x-auto -mx-1 px-1 pb-1 [scrollbar-width:thin]">
+        <SegmentedButton
+          value={subTab}
+          onChange={setSubTab}
+          options={[
+            { value: "POS", label: "Fee Counter POS" },
+            { value: "CHALLANS", label: "Generate Challans" },
+            { value: "FAMILIES", label: "Families" },
+            { value: "ACCOUNT", label: "Student account" },
+            { value: "FINES", label: "Late fines" },
+            { value: "STRUCTURES", label: "Structures & Discounts" },
+            { value: "DEFAULTERS", label: `Defaulters (${defaulters.length})` },
+          ]}
+        />
+      </div>
+
+      {subTab === "FAMILIES" && <FamiliesPanel data={data} onReload={onReload} onNotify={onNotify} />}
+      {subTab === "ACCOUNT" && <StudentAccountPanel data={data} onReload={onReload} onNotify={onNotify} />}
+      {subTab === "FINES" && <LateFinesPanel data={data} onReload={onReload} onNotify={onNotify} />}
 
       {subTab === "POS" && (
         <Card className="space-y-4">

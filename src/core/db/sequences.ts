@@ -23,3 +23,15 @@ export async function nextDocumentNumber(
   const nextNum = Number(result.rows[0]?.last_number ?? 1);
   return `${prefix}-${fiscalYear}-${String(nextNum).padStart(4, "0")}`;
 }
+
+/** Next family code, e.g. FAM-0042: one running number per school (siblings share a family). */
+export async function nextFamilyCode(tx: DbTransaction, tenantId: string): Promise<string> {
+  const res = await tx.execute<{ last_number: number }>(sql`
+    INSERT INTO document_sequences (tenant_id, doc_type, prefix, fiscal_year, last_number)
+    VALUES (${tenantId}, 'FAM', 'FAM', 0, 1)
+    ON CONFLICT (tenant_id, doc_type, fiscal_year)
+    DO UPDATE SET last_number = document_sequences.last_number + 1
+    RETURNING last_number
+  `);
+  return `FAM-${String(Number(res.rows[0]?.last_number ?? 1)).padStart(4, "0")}`;
+}

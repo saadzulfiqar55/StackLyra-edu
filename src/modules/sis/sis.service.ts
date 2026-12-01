@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, ne, sql } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import {
   academicYears,
@@ -16,7 +16,7 @@ import { campuses } from "@/db/schema/tenant";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
-import { nextDocumentNumber } from "@/core/db/sequences";
+import { nextDocumentNumber, nextFamilyCode } from "@/core/db/sequences";
 import { assertStudentQuota } from "@/core/saas/entitlements";
 
 export interface CreateStudentInput {
@@ -31,6 +31,8 @@ export interface CreateStudentInput {
   bloodGroup?: string;
   admissionDate?: string;
   rollNumber?: string;
+  /** Sibling admission: link to this existing guardian (family) instead of creating a new one. */
+  existingGuardianId?: string;
   guardian: {
     fullName: string;
     phone: string;
@@ -227,10 +229,23 @@ export const SisService = {
       })
       .returning();
 
-    const [guardian] = await tx
+    let guardian: typeof guardians.$inferSelect;
+    if (input.existingGuardianId) {
+      const [existingGuardian] = await tx
+        .select()
+        .from(guardians)
+        .where(and(eq(guardians.tenantId, tenantId), eq(guardians.id, input.existingGuardianId)))
+        .limit(1);
+      if (!existingGuardian) {
+        throw new DomainError("FAMILY_NOT_FOUND", 404, "The selected family was not found.");
+      }
+      guardian = existingGuardian;
+    } else {
+    [guardian] = await tx
       .insert(guardians)
       .values({
         tenantId,
+        familyCode: await nextFamilyCode(tx, tenantId),
         fullName: input.guardian.fullName.trim(),
         phone: input.guardian.phone.trim(),
         whatsappPhone:
@@ -240,6 +255,7 @@ export const SisService = {
         address: input.guardian.address?.trim() || "",
       })
       .returning();
+    }
 
     await tx.insert(studentGuardians).values({
       tenantId,
@@ -1079,16 +1095,35 @@ export const SisService = {
         })
         .returning();
 
-      const [guardian] = await tx
-        .insert(guardians)
-        .values({
-          tenantId,
-          fullName: r.guardianName.trim(),
-          phone: r.guardianPhone.trim(),
-          whatsappPhone: r.guardianPhone.trim(),
-          address: r.guardianAddress?.trim() || "",
-        })
-        .returning();
+      // Siblings: same guardian name and phone number joins the existing family.
+      const phoneDigits = r.guardianPhone.replace(/\D/g, "").slice(-10);
+      const [sameFamily] =
+        phoneDigits.length >= 7
+          ? await tx
+              .select()
+              .from(guardians)
+              .where(
+                and(
+                  eq(guardians.tenantId, tenantId),
+                  sql`lower(trim(${guardians.fullName})) = lower(${r.guardianName.trim()})`,
+                  sql`right(regexp_replace(${guardians.phone}, '[^0-9]', '', 'g'), 10) = ${phoneDigits}`
+                )
+              )
+              .limit(1)
+          : [];
+      const [guardian] = sameFamily
+        ? [sameFamily]
+        : await tx
+            .insert(guardians)
+            .values({
+              tenantId,
+              familyCode: await nextFamilyCode(tx, tenantId),
+              fullName: r.guardianName.trim(),
+              phone: r.guardianPhone.trim(),
+              whatsappPhone: r.guardianPhone.trim(),
+              address: r.guardianAddress?.trim() || "",
+            })
+            .returning();
 
       await tx.insert(studentGuardians).values({
         tenantId,

@@ -18,7 +18,7 @@ export type TenantRole =
   | "TEACHER"
   | "PARENT";
 
-export type DocumentType = "ADM" | "CHL" | "RCP" | "VCH" | "REV" | "PAY";
+export type DocumentType = "ADM" | "CHL" | "RCP" | "VCH" | "REV" | "PAY" | "FAM" | "INQ" | "CRT" | "ADV";
 
 export const campuses = pgTable(
   "campuses",

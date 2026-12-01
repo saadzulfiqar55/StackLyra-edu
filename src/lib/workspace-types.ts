@@ -13,6 +13,7 @@ export type WorkspaceTab =
   | "billing"
   | "exams"
   | "timetable"
+  | "admissions"
   | "staff"
   | "about";
 

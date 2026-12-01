@@ -18,6 +18,12 @@ export const EDU_NAV_ITEMS: EduNavItemConfig[] = [
     section: "PRIMARY",
   },
   {
+    key: "admissions",
+    label: "Admissions",
+    permission: "admissions:manage",
+    section: "PRIMARY",
+  },
+  {
     key: "fees",
     label: "Fee Counter & Challans",
     permission: "fees:challan:view",

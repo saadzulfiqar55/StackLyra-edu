@@ -18,6 +18,7 @@ const AdmitStudentSchema = z.object({
   bloodGroup: z.string().max(10).optional(),
   admissionDate: z.string().optional(),
   rollNumber: z.string().max(20).optional(),
+  existingGuardianId: z.string().uuid().optional(),
   guardian: z.object({
     fullName: z.string().min(2).max(100),
     phone: z.string().min(5).max(30),

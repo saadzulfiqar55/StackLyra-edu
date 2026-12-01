@@ -4,6 +4,7 @@ import {
   text,
   bigint,
   integer,
+  jsonb,
   boolean,
   date,
   timestamp,
@@ -111,6 +112,8 @@ export const guardians = pgTable(
     email: text("email").notNull().default(""),
     occupation: text("occupation").notNull().default(""),
     address: text("address").notNull().default(""),
+    /** Family code shared by siblings (FAM-0001); migration 0007. */
+    familyCode: text("family_code").notNull().default(""),
     portalUserId: uuid("portal_user_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -144,6 +147,8 @@ export const students = pgTable(
     admissionDate: date("admission_date").notNull(),
     leavingDate: date("leaving_date"),
     leavingReason: text("leaving_reason"),
+    /** Values of the school's custom fields, keyed by custom_field_defs.id (migration 0007). */
+    customFields: jsonb("custom_fields").$type<Record<string, string>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

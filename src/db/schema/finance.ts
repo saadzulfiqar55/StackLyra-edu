@@ -24,7 +24,8 @@ export type FeePaymentMode =
   | "IBFT"
   | "CARD"
   | "CHEQUE"
-  | "MOBILE_WALLET";
+  | "MOBILE_WALLET"
+  | "ADVANCE";
 export type JournalSourceType =
   | "CHALLAN_ISSUE"
   | "FEE_PAYMENT"
@@ -32,6 +33,9 @@ export type JournalSourceType =
   | "PAYROLL_RUN"
   | "SALARY_PAYMENT"
   | "STAFF_ADVANCE"
+  | "LATE_FEE"
+  | "FEE_ADVANCE"
+  | "DEPOSIT_REFUND"
   | "MANUAL_VOUCHER";
 
 export const accounts = pgTable(
@@ -252,6 +256,8 @@ export const feeChallans = pgTable(
     lateFeeMinor: bigint("late_fee_minor", { mode: "number" })
       .notNull()
       .default(0),
+    /** Fines waived so far; re-applying fines never charges these again (migration 0007). */
+    lateFeeWaivedMinor: bigint("late_fee_waived_minor", { mode: "number" }).notNull().default(0),
     netPayableMinor: bigint("net_payable_minor", { mode: "number" }).notNull(),
     paidMinor: bigint("paid_minor", { mode: "number" }).notNull().default(0),
     balanceMinor: bigint("balance_minor", { mode: "number" }).notNull(),

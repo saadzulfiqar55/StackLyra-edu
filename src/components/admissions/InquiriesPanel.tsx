@@ -1,0 +1,642 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Plus, Search, UserPlus } from "lucide-react";
+import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
+import { hasTenantPermission } from "@/core/auth/permissions";
+import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
+import {
+  admApi,
+  inputClass,
+  SOURCE_LABEL,
+  STATUS_LABEL,
+  STATUS_VARIANT,
+  todayIso,
+  type FamilyMatch,
+  type Inquiry,
+  type InquirySource,
+  type InquiryStatus,
+} from "./admissions-api";
+
+interface ListResponse {
+  inquiries: Inquiry[];
+  summary: { open: number; dueToday: number; thisMonth: number; admittedThisMonth: number };
+  classes: Array<{ id: string; name: string }>;
+}
+
+type Filter = "OPEN" | "DUE" | "ALL" | InquiryStatus;
+
+export default function InquiriesPanel({ data, onReload, onNotify }: { data: WorkspaceBootstrapData; onReload: () => Promise<void>; onNotify: (m: string) => void }) {
+  const canAdmit = hasTenantPermission(data.actor.role, "sis:students:write");
+  const [res, setRes] = useState<ListResponse | null>(null);
+  const [filter, setFilter] = useState<Filter>("OPEN");
+  const [q, setQ] = useState("");
+  const [editing, setEditing] = useState<Inquiry | "new" | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setRes(await admApi<ListResponse>("/api/tenant/admissions/inquiries"));
+    } catch (e) {
+      onNotify((e as Error).message);
+    }
+  }, [onNotify]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const today = todayIso();
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return (res?.inquiries ?? []).filter((i) => {
+      const open = !["ADMITTED", "CLOSED"].includes(i.status);
+      if (filter === "OPEN" && !open) return false;
+      if (filter === "DUE" && !(open && i.nextFollowUp && i.nextFollowUp <= today)) return false;
+      if (!["OPEN", "DUE", "ALL"].includes(filter) && i.status !== filter) return false;
+      return !t || i.studentName.toLowerCase().includes(t) || i.guardianName.toLowerCase().includes(t) || i.guardianPhone.includes(t) || i.inquiryNo.toLowerCase().includes(t);
+    });
+  }, [res, filter, q, today]);
+
+  return (
+    <div className="space-y-4">
+      {res && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <StatCard label="Open inquiries" value={String(res.summary.open)} icon={<UserPlus className="w-5 h-5" />} chipLabel="In progress" chipVariant="primary" />
+          <StatCard label="Follow-ups due" value={String(res.summary.dueToday)} icon={<UserPlus className="w-5 h-5" />} chipLabel="Today or earlier" chipVariant={res.summary.dueToday ? "warning" : "neutral"} />
+          <StatCard label="New this month" value={String(res.summary.thisMonth)} icon={<UserPlus className="w-5 h-5" />} chipLabel="Inquiries" chipVariant="neutral" />
+          <StatCard label="Admitted this month" value={String(res.summary.admittedThisMonth)} icon={<UserPlus className="w-5 h-5" />} chipLabel="From inquiries" chipVariant="success" />
+        </div>
+      )}
+
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-md-on-surface-variant" />
+            <input aria-label="Search inquiries" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Child, parent, phone or inquiry no." className={`${inputClass} w-full pl-9`} />
+          </div>
+          <div className="w-48">
+            <M3Select
+              ariaLabel="Filter"
+              value={filter}
+              onChange={(v) => setFilter(v as Filter)}
+              options={[
+                { value: "OPEN", label: "Open" },
+                { value: "DUE", label: "Follow-up due" },
+                ...(Object.keys(STATUS_LABEL) as InquiryStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s] })),
+                { value: "ALL", label: "All" },
+              ]}
+            />
+          </div>
+          <Button variant="filled" size="sm" icon={<Plus className="w-4 h-4" />} onClick={() => setEditing("new")}>
+            New inquiry
+          </Button>
+        </div>
+
+        {!res ? (
+          <p className="text-sm text-md-on-surface-variant">Loading…</p>
+        ) : shown.length === 0 ? (
+          <EmptyState title="No inquiries" subtitle="Record walk-ins and phone calls here, or switch on the online admission form." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
+                  <th className="py-2 px-2 text-left font-medium">Child</th>
+                  <th className="py-2 px-2 text-left font-medium">Parent</th>
+                  <th className="py-2 px-2 text-left font-medium">Class</th>
+                  <th className="py-2 px-2 text-left font-medium">Status</th>
+                  <th className="py-2 px-2 text-left font-medium">Next follow-up</th>
+                  <th className="py-2 px-2" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-md-divider/60">
+                {shown.map((i) => {
+                  const overdue = i.nextFollowUp && i.nextFollowUp <= today && !["ADMITTED", "CLOSED"].includes(i.status);
+                  return (
+                    <tr key={i.id}>
+                      <td className="py-2 px-2">
+                        <div className="font-medium">{i.studentName}</div>
+                        <div className="text-xs text-md-on-surface-variant">
+                          {i.inquiryNo} · {SOURCE_LABEL[i.source]}
+                        </div>
+                      </td>
+                      <td className="py-2 px-2">
+                        <div>{i.guardianName}</div>
+                        <div className="text-xs text-md-on-surface-variant">{i.guardianPhone}</div>
+                      </td>
+                      <td className="py-2 px-2 text-xs">{i.className ?? "—"}</td>
+                      <td className="py-2 px-2">
+                        <StatusChip label={STATUS_LABEL[i.status]} variant={STATUS_VARIANT[i.status]} />
+                      </td>
+                      <td className={`py-2 px-2 text-xs whitespace-nowrap ${overdue ? "text-md-error font-semibold" : ""}`}>{i.nextFollowUp ?? "—"}</td>
+                      <td className="py-2 px-2 text-right">
+                        <Button variant="outlined" size="sm" onClick={() => setOpenId(i.id)}>
+                          Open
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {editing && (
+        <InquiryForm
+          inquiry={editing === "new" ? null : editing}
+          classes={res?.classes ?? []}
+          onClose={() => setEditing(null)}
+          onSaved={async (msg) => {
+            setEditing(null);
+            onNotify(msg);
+            await load();
+          }}
+        />
+      )}
+      {openId && (
+        <InquiryDetail
+          id={openId}
+          data={data}
+          canAdmit={canAdmit}
+          onClose={() => setOpenId(null)}
+          onEdit={(inq) => {
+            setOpenId(null);
+            setEditing(inq);
+          }}
+          onChanged={async (msg, admitted) => {
+            onNotify(msg);
+            await load();
+            if (admitted) {
+              setOpenId(null);
+              await onReload();
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Field({ label, children, error }: { label: string; children: React.ReactNode; error?: string }) {
+  return (
+    <label className="block text-xs space-y-1">
+      <span className="text-md-on-surface-variant">{label}</span>
+      {children}
+      {error && <span className="text-md-error">{error}</span>}
+    </label>
+  );
+}
+
+function InquiryForm({
+  inquiry,
+  classes,
+  onClose,
+  onSaved,
+}: {
+  inquiry: Inquiry | null;
+  classes: Array<{ id: string; name: string }>;
+  onClose: () => void;
+  onSaved: (msg: string) => Promise<void>;
+}) {
+  const [f, setF] = useState({
+    studentName: inquiry?.studentName ?? "",
+    gender: inquiry?.gender ?? "",
+    dateOfBirth: inquiry?.dateOfBirth ?? "",
+    classId: inquiry?.classId ?? "",
+    previousSchool: inquiry?.previousSchool ?? "",
+    guardianName: inquiry?.guardianName ?? "",
+    guardianPhone: inquiry?.guardianPhone ?? "",
+    guardianEmail: inquiry?.guardianEmail ?? "",
+    address: inquiry?.address ?? "",
+    source: (inquiry?.source ?? "WALK_IN") as InquirySource,
+    nextFollowUp: inquiry?.nextFollowUp ?? "",
+    notes: inquiry?.notes ?? "",
+  });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
+
+  async function save() {
+    const errs: Record<string, string> = {};
+    if (f.studentName.trim().length < 2) errs.studentName = "Enter the child's name.";
+    if (f.guardianName.trim().length < 2) errs.guardianName = "Enter the parent's name.";
+    if (f.guardianPhone.replace(/\D/g, "").length < 7) errs.guardianPhone = "Enter a valid phone number.";
+    setErrors(errs);
+    if (Object.keys(errs).length) return;
+    setBusy(true);
+    try {
+      const body = { ...f, gender: f.gender || null };
+      if (inquiry) {
+        await admApi(`/api/tenant/admissions/inquiries/${inquiry.id}`, { method: "PATCH", json: body });
+        await onSaved("Inquiry updated.");
+      } else {
+        const res = await admApi<{ inquiry: Inquiry; duplicates: { inquiries: unknown[]; families: FamilyMatch[] } }>("/api/tenant/admissions/inquiries", { method: "POST", json: body });
+        const fam = res.duplicates.families[0];
+        await onSaved(
+          fam
+            ? `Inquiry ${res.inquiry.inquiryNo} saved. This phone belongs to family ${fam.familyCode} (${fam.children.join(", ")}).`
+            : res.duplicates.inquiries.length
+            ? `Inquiry ${res.inquiry.inquiryNo} saved. There is an earlier inquiry from this phone number.`
+            : `Inquiry ${res.inquiry.inquiryNo} saved.`
+        );
+      }
+    } catch (e) {
+      setErrors({ form: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+      <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4">
+        <h3 className="text-base font-semibold">{inquiry ? `Edit ${inquiry.inquiryNo}` : "New admission inquiry"}</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Field label="Child's name *" error={errors.studentName}>
+            <input autoFocus value={f.studentName} maxLength={120} onChange={set("studentName")} className={`${inputClass} w-full`} />
+          </Field>
+          <Field label="Class sought">
+            <M3Select ariaLabel="Class" value={f.classId} onChange={(v) => setF({ ...f, classId: v })} options={[{ value: "", label: "Not decided" }, ...classes.map((c) => ({ value: c.id, label: c.name }))]} />
+          </Field>
+          <Field label="Gender">
+            <M3Select
+              ariaLabel="Gender"
+              value={f.gender}
+              onChange={(v) => setF({ ...f, gender: v as typeof f.gender })}
+              options={[
+                { value: "", label: "—" },
+                { value: "MALE", label: "Boy" },
+                { value: "FEMALE", label: "Girl" },
+              ]}
+            />
+          </Field>
+          <Field label="Date of birth">
+            <input type="date" value={f.dateOfBirth} max={todayIso()} onChange={set("dateOfBirth")} className={`${inputClass} w-full`} />
+          </Field>
+          <Field label="Parent's name *" error={errors.guardianName}>
+            <input value={f.guardianName} maxLength={120} onChange={set("guardianName")} className={`${inputClass} w-full`} />
+          </Field>
+          <Field label="Phone / WhatsApp *" error={errors.guardianPhone}>
+            <input inputMode="tel" value={f.guardianPhone} maxLength={30} onChange={set("guardianPhone")} placeholder="03XX-XXXXXXX" className={`${inputClass} w-full`} />
+          </Field>
+          <Field label="Email">
+            <input type="email" value={f.guardianEmail} maxLength={120} onChange={set("guardianEmail")} className={`${inputClass} w-full`} />
+          </Field>
+          <Field label="Previous school">
+            <input value={f.previousSchool} maxLength={160} onChange={set("previousSchool")} className={`${inputClass} w-full`} />
+          </Field>
+          <Field label="How they heard of us">
+            <M3Select ariaLabel="Source" value={f.source} onChange={(v) => setF({ ...f, source: v as InquirySource })} options={(Object.keys(SOURCE_LABEL) as InquirySource[]).map((s) => ({ value: s, label: SOURCE_LABEL[s] }))} />
+          </Field>
+          <Field label="Next follow-up">
+            <input type="date" value={f.nextFollowUp} onChange={set("nextFollowUp")} className={`${inputClass} w-full`} />
+          </Field>
+        </div>
+        <Field label="Address">
+          <input value={f.address} maxLength={300} onChange={set("address")} className={`${inputClass} w-full`} />
+        </Field>
+        <Field label="Notes">
+          <textarea value={f.notes} maxLength={2000} rows={3} onChange={set("notes")} className={`${inputClass} w-full`} />
+        </Field>
+        {errors.form && <p className="text-sm text-md-error font-medium" role="alert">{errors.form}</p>}
+        <div className="flex justify-end gap-2">
+          <Button variant="text" size="sm" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="filled" size="sm" disabled={busy} onClick={save}>
+            {busy ? "Saving…" : "Save inquiry"}
+          </Button>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+interface DetailResponse {
+  inquiry: Inquiry;
+  followUps: Array<{ id: string; note: string; createdAt: string; by: string | null }>;
+  siblings: FamilyMatch[];
+}
+
+function InquiryDetail({
+  id,
+  data,
+  canAdmit,
+  onClose,
+  onEdit,
+  onChanged,
+}: {
+  id: string;
+  data: WorkspaceBootstrapData;
+  canAdmit: boolean;
+  onClose: () => void;
+  onEdit: (i: Inquiry) => void;
+  onChanged: (msg: string, admitted?: boolean) => Promise<void>;
+}) {
+  const [d, setD] = useState<DetailResponse | null>(null);
+  const [note, setNote] = useState("");
+  const [next, setNext] = useState("");
+  const [status, setStatus] = useState<InquiryStatus | "">("");
+  const [admitting, setAdmitting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      setD(await admApi<DetailResponse>(`/api/tenant/admissions/inquiries/${id}`));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [id]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function addNote() {
+    if (note.trim().length < 2) {
+      setError("Write what happened.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await admApi(`/api/tenant/admissions/inquiries/${id}/follow-up`, { method: "POST", json: { note, nextFollowUp: next || null, status: status || undefined } });
+      setNote("");
+      setNext("");
+      setStatus("");
+      await load();
+      await onChanged("Follow-up saved.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    try {
+      await admApi(`/api/tenant/admissions/inquiries/${id}`, { method: "DELETE" });
+      onClose();
+      await onChanged("Inquiry deleted.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const i = d?.inquiry;
+  const closed = i ? ["ADMITTED", "CLOSED"].includes(i.status) : false;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+      <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4">
+        {!i ? (
+          <p className="text-sm text-md-on-surface-variant">{error || "Loading…"}</p>
+        ) : admitting ? (
+          <AdmitForm
+            inquiry={i}
+            data={data}
+            families={d!.siblings}
+            onCancel={() => setAdmitting(false)}
+            onAdmitted={async (msg) => {
+              await onChanged(msg, true);
+            }}
+          />
+        ) : (
+          <>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold">{i.studentName}</h3>
+                <p className="text-xs text-md-on-surface-variant">
+                  {i.inquiryNo} · {SOURCE_LABEL[i.source]} · {new Date(i.createdAt).toLocaleDateString("en-GB")}
+                </p>
+              </div>
+              <StatusChip label={STATUS_LABEL[i.status]} variant={STATUS_VARIANT[i.status]} />
+            </div>
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+              <div>
+                <dt className="text-xs text-md-on-surface-variant inline">Parent: </dt>
+                <dd className="inline">{i.guardianName}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-md-on-surface-variant inline">Phone: </dt>
+                <dd className="inline">
+                  <a className="underline" href={`tel:${i.guardianPhone}`}>{i.guardianPhone}</a>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-md-on-surface-variant inline">Class: </dt>
+                <dd className="inline">{data.classes.find((c) => c.id === i.classId)?.name ?? "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-md-on-surface-variant inline">Date of birth: </dt>
+                <dd className="inline">{i.dateOfBirth ?? "—"}</dd>
+              </div>
+              {i.previousSchool && (
+                <div>
+                  <dt className="text-xs text-md-on-surface-variant inline">Previous school: </dt>
+                  <dd className="inline">{i.previousSchool}</dd>
+                </div>
+              )}
+              {i.address && (
+                <div>
+                  <dt className="text-xs text-md-on-surface-variant inline">Address: </dt>
+                  <dd className="inline">{i.address}</dd>
+                </div>
+              )}
+            </dl>
+            {i.notes && <p className="text-sm whitespace-pre-wrap rounded-xl bg-md-surface-container-low p-3">{i.notes}</p>}
+            {d!.siblings.length > 0 && (
+              <p className="text-xs rounded-xl bg-md-primary-container/50 text-md-on-primary-container p-3">
+                Existing family with this phone: {d!.siblings.map((s) => `${s.familyCode} ${s.fullName} (${s.children.join(", ") || "no current students"})`).join("; ")}.
+              </p>
+            )}
+
+            {!closed && (
+              <div className="space-y-2 border-t border-md-divider pt-3">
+                <h4 className="text-sm font-semibold">Add a follow-up</h4>
+                <textarea value={note} rows={2} maxLength={1000} placeholder="e.g. Called, will visit on Saturday with documents" onChange={(e) => setNote(e.target.value)} className={`${inputClass} w-full`} />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Field label="Next follow-up">
+                    <input type="date" value={next} onChange={(e) => setNext(e.target.value)} className={`${inputClass} w-full`} />
+                  </Field>
+                  <Field label="Status">
+                    <M3Select
+                      ariaLabel="Status"
+                      value={status}
+                      onChange={(v) => setStatus(v as InquiryStatus)}
+                      options={[{ value: "", label: "Keep as is" }, ...(["FOLLOW_UP", "VISITED", "TEST", "CLOSED"] as InquiryStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s] }))]}
+                    />
+                  </Field>
+                </div>
+                <div className="flex justify-end">
+                  <Button variant="tonal" size="sm" disabled={busy} onClick={addNote}>
+                    Save follow-up
+                  </Button>
+                </div>
+              </div>
+            )}
+            {error && <p className="text-sm text-md-error font-medium" role="alert">{error}</p>}
+
+            <div className="space-y-2">
+              <h4 className="text-sm font-semibold">History</h4>
+              {d!.followUps.length === 0 ? (
+                <p className="text-xs text-md-on-surface-variant">No follow-ups yet.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {d!.followUps.map((fu) => (
+                    <li key={fu.id} className="text-sm border-l-2 border-md-primary/40 pl-3">
+                      <div>{fu.note}</div>
+                      <div className="text-xs text-md-on-surface-variant">
+                        {new Date(fu.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}
+                        {fu.by ? ` · ${fu.by}` : ""}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="flex flex-wrap justify-between gap-2 border-t border-md-divider pt-3">
+              <div className="flex gap-2">
+                <Button variant="text" size="sm" disabled={busy} onClick={() => setConfirmDelete(true)}>
+                  Delete
+                </Button>
+                {!closed && (
+                  <Button variant="text" size="sm" onClick={() => onEdit(i)}>
+                    Edit details
+                  </Button>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <Button variant="outlined" size="sm" onClick={onClose}>
+                  Close
+                </Button>
+                {canAdmit && i.status !== "ADMITTED" && (
+                  <Button variant="filled" size="sm" icon={<UserPlus className="w-4 h-4" />} onClick={() => setAdmitting(true)}>
+                    Admit
+                  </Button>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </Card>
+      <ConfirmDialog
+        open={confirmDelete}
+        danger
+        busy={busy}
+        title="Delete this inquiry?"
+        description="The inquiry and its follow-up history will be deleted. An admitted student is not affected."
+        confirmLabel="Delete"
+        onConfirm={remove}
+        onCancel={() => setConfirmDelete(false)}
+      />
+    </div>
+  );
+}
+
+function AdmitForm({
+  inquiry,
+  data,
+  families,
+  onCancel,
+  onAdmitted,
+}: {
+  inquiry: Inquiry;
+  data: WorkspaceBootstrapData;
+  families: FamilyMatch[];
+  onCancel: () => void;
+  onAdmitted: (msg: string) => Promise<void>;
+}) {
+  const parts = inquiry.studentName.trim().split(/\s+/);
+  const [f, setF] = useState({
+    firstName: parts.length > 1 ? parts.slice(0, -1).join(" ") : parts[0] ?? "",
+    lastName: parts.length > 1 ? parts[parts.length - 1] : "",
+    classId: inquiry.classId ?? "",
+    sectionId: "",
+    gender: inquiry.gender ?? "",
+    dateOfBirth: inquiry.dateOfBirth ?? "",
+    family: families[0]?.guardianId ?? "",
+  });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const sections = data.sections.filter((s) => s.classId === f.classId);
+
+  async function admit() {
+    if (!f.firstName.trim() || !f.lastName.trim()) return setError("Enter the first and last name.");
+    if (!f.classId || !f.sectionId) return setError("Choose the class and section.");
+    setBusy(true);
+    setError("");
+    try {
+      const res = await admApi<{ admissionNo: string; familyCode: string }>(`/api/tenant/admissions/inquiries/${inquiry.id}/admit`, {
+        method: "POST",
+        json: {
+          classId: f.classId,
+          sectionId: f.sectionId,
+          firstName: f.firstName.trim(),
+          lastName: f.lastName.trim(),
+          gender: f.gender || undefined,
+          dateOfBirth: f.dateOfBirth || undefined,
+          existingGuardianId: f.family || undefined,
+        },
+      });
+      await onAdmitted(`${f.firstName} admitted as ${res.admissionNo} (family ${res.familyCode}).`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h3 className="text-base font-semibold">Admit {inquiry.studentName}</h3>
+        <p className="text-xs text-md-on-surface-variant">Creates the student record and closes the inquiry. Schedule the admission fee afterwards under Fees → Student account.</p>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Field label="First name">
+          <input value={f.firstName} maxLength={80} onChange={(e) => setF({ ...f, firstName: e.target.value })} className={`${inputClass} w-full`} />
+        </Field>
+        <Field label="Last name">
+          <input value={f.lastName} maxLength={80} onChange={(e) => setF({ ...f, lastName: e.target.value })} className={`${inputClass} w-full`} />
+        </Field>
+        <Field label="Class">
+          <M3Select ariaLabel="Class" value={f.classId} onChange={(v) => setF({ ...f, classId: v, sectionId: "" })} options={[{ value: "", label: "Choose…" }, ...data.classes.map((c) => ({ value: c.id, label: c.name }))]} />
+        </Field>
+        <Field label="Section">
+          <M3Select ariaLabel="Section" value={f.sectionId} onChange={(v) => setF({ ...f, sectionId: v })} options={[{ value: "", label: f.classId ? "Choose…" : "Choose a class first" }, ...sections.map((s) => ({ value: s.id, label: s.name }))]} />
+        </Field>
+      </div>
+      <div className="text-xs space-y-1.5">
+        <span className="text-md-on-surface-variant">Family</span>
+        {families.map((fam) => (
+          <label key={fam.guardianId} className="flex items-center gap-2">
+            <input type="radio" checked={f.family === fam.guardianId} onChange={() => setF({ ...f, family: fam.guardianId })} />
+            Sibling: join {fam.familyCode} · {fam.fullName}
+            {fam.children.length ? ` (${fam.children.join(", ")})` : ""}
+          </label>
+        ))}
+        <label className="flex items-center gap-2">
+          <input type="radio" checked={f.family === ""} onChange={() => setF({ ...f, family: "" })} />
+          New family: {inquiry.guardianName}, {inquiry.guardianPhone}
+        </label>
+      </div>
+      {error && <p className="text-sm text-md-error font-medium" role="alert">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <Button variant="text" size="sm" disabled={busy} onClick={onCancel}>
+          Back
+        </Button>
+        <Button variant="filled" size="sm" disabled={busy} onClick={admit}>
+          {busy ? "Admitting…" : "Admit student"}
+        </Button>
+      </div>
+    </div>
+  );
+}
