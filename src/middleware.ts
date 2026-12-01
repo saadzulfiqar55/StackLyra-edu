@@ -55,14 +55,44 @@ export function middleware(request: NextRequest) {
     "";
   const host = rawHost.split(":")[0].trim().toLowerCase();
   const rootDomain = getRootDomain();
+  const isDev = process.env.NODE_ENV !== "production";
   const pathname = request.nextUrl.pathname;
   const adminHost = getPlatformAdminHost();
   const isAdminHost =
-    host === "admin.localhost" || (adminHost !== null && host === adminHost);
+    (isDev && host === "admin.localhost") || (adminHost !== null && host === adminHost);
+
+  // Defense against cross-origin & cross-subdomain CSRF on mutating API calls.
+  const isMutating =
+    request.method === "POST" ||
+    request.method === "PUT" ||
+    request.method === "PATCH" ||
+    request.method === "DELETE";
+  if (
+    isMutating &&
+    pathname.startsWith("/api/") &&
+    !pathname.startsWith("/api/webhooks/") &&
+    !pathname.startsWith("/api/public/")
+  ) {
+    const originHeader = request.headers.get("origin");
+    if (originHeader) {
+      let originHost = "";
+      try {
+        originHost = new URL(originHeader).hostname.toLowerCase();
+      } catch {
+        originHost = "";
+      }
+      if (!originHost || originHost !== host) {
+        return NextResponse.json(
+          { error: "Cross-origin state-changing request rejected.", code: "CSRF_ORIGIN_MISMATCH" },
+          { status: 403 }
+        );
+      }
+    }
+  }
 
   let response: NextResponse;
 
-  if (adminHost !== null || host === "admin.localhost") {
+  if (adminHost !== null || (isDev && host === "admin.localhost")) {
     // Strict host separation is active.
     if (isAdminHost && matches(pathname, TENANT_PATHS)) {
       response = notFound(pathname);
@@ -101,9 +131,35 @@ export function middleware(request: NextRequest) {
     "Permissions-Policy",
     "camera=(), microphone=(), geolocation=()"
   );
-  response.headers.set("X-StackLyra-Host", host || "localhost");
+  response.headers.set(
+    "Content-Security-Policy",
+    [
+      "default-src 'self'",
+      isDev ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'" : "script-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:",
+      "font-src 'self' data:",
+      "connect-src 'self'",
+      "frame-ancestors 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ].join("; ")
+  );
+  if (!isDev) {
+    response.headers.set(
+      "Strict-Transport-Security",
+      "max-age=63072000; includeSubDomains"
+    );
+  }
 
-  if (pathname.startsWith("/api/") || matches(pathname, PLATFORM_PATHS)) {
+  if (
+    pathname.startsWith("/api/") ||
+    matches(pathname, PLATFORM_PATHS) ||
+    pathname === "/workspace" ||
+    pathname.startsWith("/workspace/") ||
+    pathname === "/print" ||
+    pathname.startsWith("/print/")
+  ) {
     response.headers.set("Cache-Control", "no-store, max-age=0");
   }
   if (matches(pathname, PLATFORM_PATHS)) {

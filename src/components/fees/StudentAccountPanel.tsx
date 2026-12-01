@@ -12,6 +12,7 @@ import {
   fromRupeeInput,
   inputClass,
   monthLabel,
+  newIdempotencyKey,
   pkr,
   WALLET_KIND_LABEL,
   type StudentAccount,
@@ -94,7 +95,7 @@ export default function StudentAccountPanel({
     void run("adv", async () => {
       const res = await feeApi<{ receiptNo: string; appliedMinor: number }>(`/api/tenant/fees/students/${studentId}/advance`, {
         method: "POST",
-        json: { amountPkr: amount / 100, paymentMode: adv.mode, note: adv.note || undefined },
+        json: { amountPkr: amount / 100, paymentMode: adv.mode, note: adv.note || undefined, idempotencyKey: newIdempotencyKey() },
       });
       setAdv({ ...adv, amount: "", note: "" });
       return `Advance ${res.receiptNo} recorded${res.appliedMinor ? `; ${pkr(res.appliedMinor)} paid open challans` : ""}.`;
@@ -107,7 +108,7 @@ export default function StudentAccountPanel({
     void run("refund", async () => {
       const res = await feeApi<{ voucherNo: string }>(`/api/tenant/fees/students/${studentId}/refund`, {
         method: "POST",
-        json: { kind: refund.kind, amountPkr: amount / 100, paymentMode: refund.mode, note: refund.note || undefined },
+        json: { kind: refund.kind, amountPkr: amount / 100, paymentMode: refund.mode, note: refund.note || undefined, idempotencyKey: newIdempotencyKey() },
       });
       setRefund({ ...refund, amount: "", note: "" });
       return `Refund recorded (${res.voucherNo}).`;

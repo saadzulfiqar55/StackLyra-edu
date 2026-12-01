@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { resolveIdempotencyKey, runIdempotent } from "@/core/db/idempotency";
 import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { PayrollService } from "@/modules/payroll/payroll.service";
 
@@ -11,10 +12,15 @@ const Body = z.object({
   paymentMode: z.enum(["CASH", "BANK_TRANSFER"]),
   paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date."),
   referenceNo: z.string().trim().max(60).optional(),
+  idempotencyKey: z.string().max(120).optional(),
 });
 
 export async function POST(req: NextRequest) {
-  return tenantRoute("payroll:manage", "write", async ({ tx, actor }) =>
-    PayrollService.paySalaries(tx, actor.tenantId, Body.parse(await readJson(req)), actor)
-  );
+  return tenantRoute("payroll:manage", "write", async ({ tx, actor }) => {
+    const parsed = Body.parse(await readJson(req));
+    const key = resolveIdempotencyKey(req, parsed.idempotencyKey);
+    return runIdempotent(tx, actor.tenantId, "SALARY_PAY", key, 200, () =>
+      PayrollService.paySalaries(tx, actor.tenantId, parsed, actor)
+    );
+  });
 }

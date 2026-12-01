@@ -34,13 +34,23 @@ export class PaddleBillingProvider implements BillingProvider {
       throw new DomainError("INVALID_WEBHOOK_SIGNATURE", 400, "Missing Paddle-Signature header.");
     }
 
-    const parts = Object.fromEntries(
-      signatureHeader.split(";").map((kv) => kv.split("="))
-    );
-    const ts = parts.ts;
-    const h1 = parts.h1;
-    if (!ts || !h1) {
+    let ts = "";
+    const signatures: string[] = [];
+    for (const part of signatureHeader.split(";")) {
+      const idx = part.indexOf("=");
+      if (idx === -1) continue;
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      if (k === "ts") ts = v;
+      else if (k === "h1" && v) signatures.push(v);
+    }
+    if (!/^\d+$/.test(ts) || signatures.length === 0) {
       throw new DomainError("INVALID_WEBHOOK_SIGNATURE", 400, "Invalid Paddle-Signature format.");
+    }
+    const tsSec = Number(ts);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (Math.abs(nowSec - tsSec) > 300) {
+      throw new DomainError("WEBHOOK_TIMESTAMP_EXPIRED", 400, "Paddle webhook timestamp outside replay window.");
     }
 
     const expected = crypto
@@ -49,19 +59,27 @@ export class PaddleBillingProvider implements BillingProvider {
       .digest("hex");
 
     const expBuf = Buffer.from(expected, "utf-8");
-    const sigBuf = Buffer.from(h1, "utf-8");
-    if (
-      expBuf.length !== sigBuf.length ||
-      !crypto.timingSafeEqual(expBuf, sigBuf)
-    ) {
+    const valid = signatures.some((sig) => {
+      const sigBuf = Buffer.from(sig, "utf-8");
+      return expBuf.length === sigBuf.length && crypto.timingSafeEqual(expBuf, sigBuf);
+    });
+    if (!valid) {
       throw new DomainError("INVALID_WEBHOOK_SIGNATURE", 400, "Invalid Paddle webhook signature.");
     }
 
-    const event = JSON.parse(rawBody) as {
+    let event: {
       event_id: string;
       event_type: string;
       data?: Record<string, unknown>;
     };
+    try {
+      event = JSON.parse(rawBody);
+    } catch {
+      throw new DomainError("INVALID_WEBHOOK_PAYLOAD", 400, "Malformed Paddle webhook JSON.");
+    }
+    if (!event?.event_id || typeof event.event_id !== "string") {
+      throw new DomainError("INVALID_WEBHOOK_PAYLOAD", 400, "Missing Paddle event id.");
+    }
     const data = event.data || {};
     const customData =
       (data.custom_data as Record<string, string> | undefined) || {};

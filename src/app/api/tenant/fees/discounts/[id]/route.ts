@@ -3,13 +3,13 @@ import { z } from "zod";
 import { requireTenantSession } from "@/core/auth/session";
 import { toApiErrorResponse } from "@/core/db/http-errors";
 import { withTenantDb } from "@/core/db/tenant-db";
-import { toMinorUnits } from "@/core/money";
+import { readJson } from "@/core/http/tenant-route";
 import { FeesService } from "@/modules/fees/fees.service";
 
 const UpdateDiscountSchema = z.object({
   discountType: z.enum(["PERCENT", "FIXED_PKR"]).optional(),
   value: z.number().min(0).max(5_000_000).optional(),
-  reason: z.string().min(2).max(200).optional(),
+  reason: z.string().trim().min(2).max(200).optional(),
 });
 
 export async function PATCH(
@@ -18,8 +18,8 @@ export async function PATCH(
 ) {
   try {
     const actor = await requireTenantSession("fees:discount:manage");
-    const { id } = await context.params;
-    const body = await req.json();
+    const id = z.string().uuid().parse((await context.params).id);
+    const body = await readJson(req);
     const parsed = UpdateDiscountSchema.parse(body);
 
     const discount = await withTenantDb(
@@ -36,12 +36,7 @@ export async function PATCH(
                 : parsed.discountType === "PERCENT"
                 ? "PERCENT"
                 : "FIXED_MINOR",
-            value:
-              parsed.value === undefined
-                ? undefined
-                : parsed.discountType === "FIXED_PKR"
-                ? toMinorUnits(parsed.value)
-                : Math.round(parsed.value),
+            rawValue: parsed.value,
             reason: parsed.reason,
           },
           actor
@@ -61,7 +56,7 @@ export async function DELETE(
 ) {
   try {
     const actor = await requireTenantSession("fees:discount:manage");
-    const { id } = await context.params;
+    const id = z.string().uuid().parse((await context.params).id);
 
     const result = await withTenantDb(
       actor.tenantId,

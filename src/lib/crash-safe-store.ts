@@ -26,10 +26,12 @@ const STORE_KV = "kv";
 const STORE_OUTBOX = "outbox";
 const IDB_VERSION = 1;
 
-export function tenantStorageKeys(tenantId: string) {
+export function tenantStorageKeys(tenantId: string, userId?: string) {
+  const userSuffix = userId ? `_${userId}` : "";
   return {
     idbName: `stacklyra_${tenantId}_db`,
-    cacheKey: `stacklyra_${tenantId}_workspace_cache_v1`,
+    cacheKey: `stacklyra_${tenantId}${userSuffix}_workspace_cache_v2`,
+    legacyCacheKey: `stacklyra_${tenantId}_workspace_cache_v1`,
     outboxKey: `stacklyra_${tenantId}_outbox_v1`,
     attendanceDraftKey: `stacklyra_${tenantId}_attendance_draft_v1`,
     feePosDraftKey: `stacklyra_${tenantId}_fee_pos_draft_v1`,
@@ -224,15 +226,33 @@ export async function readTenantOutboxAsync(
  * the next person on a shared office PC cannot read it. The outbox is kept:
  * items are owned by the user who queued them and are only replayed by them.
  */
-export async function clearTenantWorkspaceCache(tenantId: string): Promise<void> {
+export async function clearTenantWorkspaceCache(
+  tenantId: string,
+  userId?: string
+): Promise<void> {
   if (typeof window === "undefined") return;
-  const { cacheKey, attendanceDraftKey, feePosDraftKey } = tenantStorageKeys(tenantId);
-  for (const key of [cacheKey, attendanceDraftKey, feePosDraftKey]) {
+  const { cacheKey, legacyCacheKey, attendanceDraftKey, feePosDraftKey } =
+    tenantStorageKeys(tenantId, userId);
+  for (const key of [cacheKey, legacyCacheKey, attendanceDraftKey, feePosDraftKey]) {
     try {
       window.localStorage.removeItem(key);
     } catch {
       // ignore
     }
+  }
+  // Remove any per-user cached snapshots belonging to this tenant on shared devices.
+  try {
+    const prefix = `stacklyra_${tenantId}_`;
+    const toRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith(prefix) && k.includes("_workspace_cache_")) {
+        toRemove.push(k);
+      }
+    }
+    for (const k of toRemove) window.localStorage.removeItem(k);
+  } catch {
+    // ignore
   }
   const db = await openTenantIdb(tenantId);
   if (!db) return;

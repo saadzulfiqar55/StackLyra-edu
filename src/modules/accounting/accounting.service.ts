@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import {
   accounts,
@@ -259,7 +259,11 @@ export const AccountingService = {
     return reversalEntry;
   },
 
-  async listLedgerWithBalances(tx: DbTransaction, tenantId: string) {
+  async listLedgerWithBalances(
+    tx: DbTransaction,
+    tenantId: string,
+    opts?: { includePayrollDetails?: boolean }
+  ) {
     const allAccounts = await tx
       .select()
       .from(accounts)
@@ -278,10 +282,18 @@ export const AccountingService = {
 
     const balMap = new Map(accountBalances.map((b) => [b.accountId, b]));
 
+    const includePayrollDetails = opts?.includePayrollDetails !== false;
     const entries = await tx
       .select()
       .from(journalEntries)
-      .where(eq(journalEntries.tenantId, tenantId))
+      .where(
+        includePayrollDetails
+          ? eq(journalEntries.tenantId, tenantId)
+          : and(
+              eq(journalEntries.tenantId, tenantId),
+              notInArray(journalEntries.sourceType, ["SALARY_PAYMENT", "STAFF_ADVANCE"])
+            )
+      )
       .orderBy(desc(journalEntries.createdAt))
       .limit(100);
 

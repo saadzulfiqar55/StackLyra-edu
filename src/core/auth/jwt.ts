@@ -43,6 +43,7 @@ export interface TenantJWTPayload {
   username: string;
   fullName: string;
   role: TenantRole;
+  tv?: number;
   sid: string;
   iat: number;
   exp: number;
@@ -54,6 +55,7 @@ export interface PlatformJWTPayload {
   username: string;
   fullName: string;
   role: PlatformRole;
+  tv?: number;
   sid: string;
   iat: number;
   exp: number;
@@ -135,11 +137,14 @@ function verifyHs256<T extends AnyJwtPayload>(
       return null;
     }
 
+    const header = JSON.parse(base64UrlDecode(encodedHeader)) as { alg?: unknown; typ?: unknown };
+    if (header?.alg !== "HS256" || header?.typ !== "JWT") return null;
+
     const payload = JSON.parse(base64UrlDecode(encodedPayload)) as T;
     const now = Math.floor(Date.now() / 1000);
 
     if (payload.scope !== expectedScope) return null;
-    if (!payload.exp || payload.exp < now) return null;
+    if (typeof payload.exp !== "number" || payload.exp < now) return null;
     return payload;
   } catch {
     return null;

@@ -619,6 +619,13 @@ export const PayrollService = {
   async reopenRun(tx: DbTransaction, tenantId: string, runId: string, reason: string, actor: AuthenticatedTenantActor) {
     const run = await loadRun(tx, tenantId, runId, true);
     if (run.status !== "FINALIZED") throw new DomainError("NOT_FINALIZED", 409, "This payroll run is still a draft.");
+    // Lock all payslips in deterministic order before checking salary_payments so no concurrent paySalaries can race.
+    const slips = await tx
+      .select()
+      .from(payslips)
+      .where(and(eq(payslips.tenantId, tenantId), eq(payslips.runId, runId)))
+      .orderBy(asc(payslips.id))
+      .for("update");
     const [paid] = await tx
       .select({ id: salaryPayments.id })
       .from(salaryPayments)
@@ -637,10 +644,6 @@ export const PayrollService = {
         allowedSourceTypes: ["PAYROLL_RUN"],
       });
     }
-    const slips = await tx
-      .select()
-      .from(payslips)
-      .where(and(eq(payslips.tenantId, tenantId), eq(payslips.runId, runId)));
     for (const slip of slips) {
       for (const a of slip.advanceAllocations ?? []) {
         await tx
@@ -677,20 +680,30 @@ export const PayrollService = {
     if (ids.length !== input.payments.length) {
       throw new DomainError("DUPLICATE_PAYSLIP", 400, "Each payslip can only appear once.");
     }
+    // Discover parent runs first, then acquire locks in consistent hierarchy: payroll_runs -> payslips.
+    const slipRefs = await tx
+      .select({ id: payslips.id, runId: payslips.runId })
+      .from(payslips)
+      .where(and(eq(payslips.tenantId, tenantId), inArray(payslips.id, ids)));
+    if (slipRefs.length !== ids.length) throw new DomainError("PAYSLIP_NOT_FOUND", 404, "Payslip not found.");
+    const runIds = [...new Set(slipRefs.map((s) => s.runId))].sort();
+    const runs = await tx
+      .select()
+      .from(payrollRuns)
+      .where(and(eq(payrollRuns.tenantId, tenantId), inArray(payrollRuns.id, runIds)))
+      .orderBy(asc(payrollRuns.id))
+      .for("update");
+    if (runs.length !== runIds.length) throw new DomainError("PAYROLL_RUN_NOT_FOUND", 404, "Payroll run not found.");
+    if (runs.some((r) => r.status !== "FINALIZED")) {
+      throw new DomainError("PAYROLL_NOT_FINALIZED", 409, "Finalise the payroll before paying salaries.");
+    }
     const slips = await tx
       .select()
       .from(payslips)
       .where(and(eq(payslips.tenantId, tenantId), inArray(payslips.id, ids)))
+      .orderBy(asc(payslips.id))
       .for("update");
     if (slips.length !== ids.length) throw new DomainError("PAYSLIP_NOT_FOUND", 404, "Payslip not found.");
-    const runIds = [...new Set(slips.map((s) => s.runId))];
-    const runs = await tx
-      .select()
-      .from(payrollRuns)
-      .where(and(eq(payrollRuns.tenantId, tenantId), inArray(payrollRuns.id, runIds)));
-    if (runs.some((r) => r.status !== "FINALIZED")) {
-      throw new DomainError("PAYROLL_NOT_FINALIZED", 409, "Finalise the payroll before paying salaries.");
-    }
     const acct = await getPayrollAccountIds(tx, tenantId);
     const slipBy = new Map(slips.map((s) => [s.id, s]));
 

@@ -112,6 +112,9 @@ export async function provisionSchoolTenant(
   const slug = normalizeSlug(input.slug);
   assertValidSlug(slug);
 
+  // Hash owner password before opening the DB transaction so scrypt doesn't hold a connection.
+  const ownerPasswordHash = await hashPassword(input.ownerPassword);
+
   const db = getDb();
 
   return db.transaction(async (tx) => {
@@ -203,7 +206,7 @@ export async function provisionSchoolTenant(
         email: input.ownerEmail.trim().toLowerCase(),
         fullName: input.ownerFullName.trim(),
         phone: input.ownerPhone?.trim() || "",
-        passwordHash: await hashPassword(input.ownerPassword),
+        passwordHash: ownerPasswordHash,
         role: "TENANT_OWNER",
         isActive: true,
       })

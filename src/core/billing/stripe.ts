@@ -34,13 +34,23 @@ export class StripeBillingProvider implements BillingProvider {
       throw new DomainError("INVALID_WEBHOOK_SIGNATURE", 400, "Missing Stripe-Signature header.");
     }
 
-    const parts = Object.fromEntries(
-      signatureHeader.split(",").map((kv) => kv.split("="))
-    );
-    const timestamp = parts.t;
-    const signature = parts.v1;
-    if (!timestamp || !signature) {
+    let timestamp = "";
+    const signatures: string[] = [];
+    for (const part of signatureHeader.split(",")) {
+      const idx = part.indexOf("=");
+      if (idx === -1) continue;
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      if (k === "t") timestamp = v;
+      else if (k === "v1" && v) signatures.push(v);
+    }
+    if (!/^\d+$/.test(timestamp) || signatures.length === 0) {
       throw new DomainError("INVALID_WEBHOOK_SIGNATURE", 400, "Invalid Stripe-Signature format.");
+    }
+    const tsSec = Number(timestamp);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (Math.abs(nowSec - tsSec) > 300) {
+      throw new DomainError("WEBHOOK_TIMESTAMP_EXPIRED", 400, "Stripe webhook timestamp outside replay window.");
     }
 
     const expected = crypto
@@ -49,19 +59,27 @@ export class StripeBillingProvider implements BillingProvider {
       .digest("hex");
 
     const expBuf = Buffer.from(expected, "utf-8");
-    const sigBuf = Buffer.from(signature, "utf-8");
-    if (
-      expBuf.length !== sigBuf.length ||
-      !crypto.timingSafeEqual(expBuf, sigBuf)
-    ) {
+    const valid = signatures.some((sig) => {
+      const sigBuf = Buffer.from(sig, "utf-8");
+      return expBuf.length === sigBuf.length && crypto.timingSafeEqual(expBuf, sigBuf);
+    });
+    if (!valid) {
       throw new DomainError("INVALID_WEBHOOK_SIGNATURE", 400, "Invalid Stripe webhook signature.");
     }
 
-    const event = JSON.parse(rawBody) as {
+    let event: {
       id: string;
       type: string;
       data?: { object?: Record<string, unknown> };
     };
+    try {
+      event = JSON.parse(rawBody);
+    } catch {
+      throw new DomainError("INVALID_WEBHOOK_PAYLOAD", 400, "Malformed Stripe webhook JSON.");
+    }
+    if (!event?.id || typeof event.id !== "string") {
+      throw new DomainError("INVALID_WEBHOOK_PAYLOAD", 400, "Missing Stripe event id.");
+    }
     const obj = event.data?.object || {};
     const metadata = (obj.metadata as Record<string, string> | undefined) || {};
 

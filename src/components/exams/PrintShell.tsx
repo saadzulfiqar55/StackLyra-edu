@@ -25,7 +25,8 @@ export function PrintShell({
       <style>{`
         @page { size: A4${landscape ? " landscape" : ""}; margin: ${landscape ? "10mm" : "12mm"}; }
         @media print {
-          .no-print { display: none !important; }
+          .print-root, .print-root * { visibility: visible !important; }
+          .no-print, .no-print * { display: none !important; visibility: hidden !important; }
           .print-root { padding: 0 !important; }
           .page-break { break-after: page; page-break-after: always; }
           body { background: #fff !important; }

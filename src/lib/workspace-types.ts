@@ -72,6 +72,7 @@ export interface WorkspaceBootstrapData {
     dueDate: string;
     ibftReferenceNo: string | null;
     ibftBankName: string | null;
+    reviewNotes?: string | null;
     createdAt: string;
   }>;
   campuses: Array<{
@@ -165,6 +166,7 @@ export interface WorkspaceBootstrapData {
       paymentMode: string;
       referenceNo: string;
       collectedAt: string;
+      isReversed?: boolean;
     }>;
   };
   ledger: {

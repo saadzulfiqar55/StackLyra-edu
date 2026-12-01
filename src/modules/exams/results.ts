@@ -97,20 +97,27 @@ export interface StudentResult {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Standard competition ranking (1, 2, 2, 4) on percentage, highest first. */
+/** Standard competition ranking (1, 2, 2, 4), ranking PASS strictly ahead of FAIL. */
 function assignPositions(
   rows: StudentResult[],
   key: "sectionPosition" | "classPosition"
 ): void {
   const ranked = rows
     .filter((r) => r.complete)
-    .sort((a, b) => b.percent - a.percent || b.obtainedMarks - a.obtainedMarks);
+    .sort(
+      (a, b) =>
+        (a.status === "PASS" ? 0 : 1) - (b.status === "PASS" ? 0 : 1) ||
+        b.percent - a.percent ||
+        b.obtainedMarks - a.obtainedMarks
+    );
   let lastPercent: number | null = null;
+  let lastStatus: StudentResult["status"] | null = null;
   let lastPosition = 0;
   ranked.forEach((row, index) => {
-    if (lastPercent === null || row.percent !== lastPercent) {
+    if (lastPercent === null || row.percent !== lastPercent || row.status !== lastStatus) {
       lastPosition = index + 1;
       lastPercent = row.percent;
+      lastStatus = row.status;
     }
     row[key] = lastPosition;
   });
@@ -150,6 +157,7 @@ export function computeClassResults(
       const percent = pending ? null : round2(((obtained ?? 0) / p.totalMarks) * 100);
       const passed = pending ? null : !isAbsent && (obtained ?? 0) >= p.passMarks;
       if (passed === false) failedSubjects += 1;
+      const failBandLabel = bands.find((b) => b.isFail)?.label ?? "F";
       return {
         paperId: p.paperId,
         subjectName: p.subjectName,
@@ -159,7 +167,12 @@ export function computeClassResults(
         isAbsent,
         pending,
         percent,
-        grade: percent === null ? null : gradeFor(percent, bands).label,
+        grade:
+          percent === null
+            ? null
+            : passed === false
+            ? failBandLabel
+            : gradeFor(percent, bands).label,
         passed,
         remarks: m?.remarks ?? "",
       };

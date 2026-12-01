@@ -22,6 +22,7 @@ import {
   Switch,
 } from "@/components/ui/m3";
 import { pickField } from "@/lib/csv-import";
+import { canManageRole } from "@/core/auth/permissions";
 import type { TenantRole } from "@/db/schema/tenant";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 
@@ -437,15 +438,19 @@ export default function StaffUsersView({
                 label="Role"
                 value={role}
                 onChange={(v) => setRole(v as TenantRole)}
-                options={[
-                  ...(editingUser?.role === "TENANT_OWNER"
-                    ? [{ value: "TENANT_OWNER", label: "School Owner" }]
-                    : []),
-                  { value: "PRINCIPAL", label: "Principal" },
-                  { value: "ACCOUNTANT", label: "Accountant" },
-                  { value: "TEACHER", label: "Teacher" },
-                  { value: "PARENT", label: "Parent" },
-                ]}
+                options={(
+                  [
+                    { value: "TENANT_OWNER", label: "School Owner" },
+                    { value: "PRINCIPAL", label: "Principal" },
+                    { value: "ACCOUNTANT", label: "Accountant" },
+                    { value: "TEACHER", label: "Teacher" },
+                    { value: "PARENT", label: "Parent" },
+                  ] as Array<{ value: TenantRole; label: string }>
+                ).filter(
+                  (opt) =>
+                    opt.value === editingUser?.role ||
+                    (opt.value !== "TENANT_OWNER" && canManageRole(data.actor.role, opt.value))
+                )}
               />
               {editingUser && (
                 <Switch

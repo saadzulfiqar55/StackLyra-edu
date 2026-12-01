@@ -16,16 +16,26 @@ declare global {
 }
 
 export function shouldUseSsl(connectionString: string): boolean {
-  const lower = connectionString.toLowerCase();
-  if (lower.includes("sslmode=disable")) return false;
-  if (
-    lower.includes("localhost") ||
-    lower.includes("127.0.0.1") ||
-    lower.includes("::1")
-  ) {
-    return lower.includes("sslmode=require");
+  try {
+    const url = new URL(connectionString);
+    const sslmode = url.searchParams.get("sslmode")?.toLowerCase();
+    const host = url.hostname.toLowerCase();
+    const isLocal = host === "localhost" || host === "127.0.0.1" || host === "::1";
+    if (sslmode === "disable") {
+      if (process.env.NODE_ENV === "production" && !isLocal) {
+        throw new Error("PostgreSQL sslmode=disable is not permitted in production.");
+      }
+      return false;
+    }
+    if (isLocal) {
+      return sslmode === "require" || sslmode === "verify-full" || sslmode === "verify-ca";
+    }
+    return true;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("sslmode=disable")) throw err;
+    const lower = connectionString.toLowerCase();
+    return !lower.includes("sslmode=disable");
   }
-  return true;
 }
 
 export function isSupabaseHost(connectionString: string): boolean {
@@ -92,13 +102,19 @@ function poolMax(): number {
 }
 
 export function createPgPool(connectionString: string): Pool {
-  return new Pool({
+  const pool = new Pool({
     connectionString,
     max: poolMax(),
     idleTimeoutMillis: 20_000,
     connectionTimeoutMillis: 10_000,
+    statement_timeout: 20_000,
+    idle_in_transaction_session_timeout: 15_000,
     ssl: resolvePgSsl(connectionString),
   });
+  pool.on("error", (err) => {
+    console.error("[db] Unexpected idle PostgreSQL client error:", err.message);
+  });
+  return pool;
 }
 
 export function getDb(): AppDatabase {

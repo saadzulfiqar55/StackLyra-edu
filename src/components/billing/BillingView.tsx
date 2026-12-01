@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ArrowUpRight, Building2, CheckCircle2, CreditCard } from "lucide-react";
 import {
   Button,
@@ -30,9 +30,26 @@ export default function BillingView({
   const [billingCycle, setBillingCycle] = useState<"MONTHLY" | "ANNUAL">(
     data.subscription?.billingCycle || "MONTHLY"
   );
-  const [ibftRef, setIbftRef] = useState("");
-  const [ibftBank, setIbftBank] = useState("Meezan Bank");
+  const [ibftInputs, setIbftInputs] = useState<Record<string, { ref: string; bank: string }>>({});
+  const [ibftAccount, setIbftAccount] = useState<{
+    bankName: string;
+    accountTitle: string;
+    iban: string;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/tenant/billing", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (active && json?.ibftAccount) setIbftAccount(json.ibftAccount);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const activeStudents = data.students.filter((s) => s.status === "ACTIVE").length;
 
@@ -49,7 +66,7 @@ export default function BillingView({
           provider: "MANUAL_IBFT",
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         onNotify(json.error || "Failed to generate proforma invoice.");
         return;
@@ -58,13 +75,16 @@ export default function BillingView({
       onNotify(
         `Generated IBFT proforma ${json.invoice?.invoiceNo}. Transfer & submit your IBFT reference below.`
       );
+    } catch {
+      onNotify("Network error while generating proforma invoice.");
     } finally {
       setSubmitting(false);
     }
   }
 
   async function handleSubmitIbft(invoiceId: string) {
-    if (!ibftRef.trim()) {
+    const entry = ibftInputs[invoiceId] ?? { ref: "", bank: "Meezan Bank" };
+    if (!entry.ref.trim()) {
       onNotify("Enter your IBFT transaction reference number.");
       return;
     }
@@ -76,18 +96,24 @@ export default function BillingView({
         body: JSON.stringify({
           action: "SUBMIT_IBFT",
           invoiceId,
-          ibftReferenceNo: ibftRef,
-          ibftBankName: ibftBank,
+          ibftReferenceNo: entry.ref.trim(),
+          ibftBankName: entry.bank.trim() || "Bank Transfer",
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         onNotify(json.error || "Failed to submit IBFT slip.");
         return;
       }
-      setIbftRef("");
+      setIbftInputs((prev) => {
+        const next = { ...prev };
+        delete next[invoiceId];
+        return next;
+      });
       await onReload();
       onNotify("IBFT reference submitted for Platform Admin review.");
+    } catch {
+      onNotify("Network error while submitting IBFT reference.");
     } finally {
       setSubmitting(false);
     }
@@ -217,16 +243,33 @@ export default function BillingView({
           </Button>
         </div>
 
-        <div className="p-4 rounded-xl bg-md-surface-container-low text-xs space-y-1">
+        <div className="p-4 rounded-xl bg-md-surface-container-low text-xs space-y-1.5">
           <div className="font-semibold flex items-center gap-1.5 text-md-on-surface">
             <Building2 className="w-4 h-4 text-md-primary shrink-0" />
             StackLyra IBFT / Raast Bank Instructions
           </div>
-          <div className="text-md-on-surface-variant">
-            Transfer to StackLyra Technologies and submit your IBFT reference on
-            any pending proforma invoice below. Platform Admin approves activation
-            within minutes.
-          </div>
+          {ibftAccount ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-md-on-surface">
+              <div>
+                <span className="text-md-on-surface-variant block">Bank</span>
+                <span className="font-medium">{ibftAccount.bankName}</span>
+              </div>
+              <div>
+                <span className="text-md-on-surface-variant block">Account Title</span>
+                <span className="font-medium">{ibftAccount.accountTitle}</span>
+              </div>
+              <div>
+                <span className="text-md-on-surface-variant block">IBAN</span>
+                <span className="font-mono font-semibold break-all">{ibftAccount.iban}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="text-md-on-surface-variant">
+              Transfer to StackLyra Technologies and submit your IBFT reference on
+              any pending proforma invoice below. Platform Admin approves activation
+              within minutes.
+            </div>
+          )}
         </div>
       </Card>
 
@@ -239,7 +282,14 @@ export default function BillingView({
           </div>
         ) : (
           <div className="space-y-3">
-            {data.billingInvoices.map((inv) => (
+            {data.billingInvoices.map((inv) => {
+              const entry = ibftInputs[inv.id] ?? {
+                ref: inv.ibftReferenceNo ?? "",
+                bank: inv.ibftBankName ?? "Meezan Bank",
+              };
+              const canSubmitIbft =
+                inv.status === "PROFORMA_PENDING" || inv.status === "FAILED";
+              return (
               <div
                 key={inv.id}
                 className="p-4 rounded-xl bg-md-surface-container-low space-y-3"
@@ -259,19 +309,35 @@ export default function BillingView({
                   </span>
                 </div>
 
-                {inv.status === "PROFORMA_PENDING" && (
+                {inv.reviewNotes && (
+                  <div className="text-xs text-md-on-surface-variant">
+                    Review note: <span className="text-md-on-surface">{inv.reviewNotes}</span>
+                  </div>
+                )}
+
+                {canSubmitIbft && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                     <OutlinedTextField
                       label="IBFT Reference #"
                       mono
-                      value={ibftRef}
-                      onChange={setIbftRef}
+                      value={entry.ref}
+                      onChange={(val) =>
+                        setIbftInputs((prev) => ({
+                          ...prev,
+                          [inv.id]: { ...entry, ref: val },
+                        }))
+                      }
                       placeholder="e.g. TXN-8849201"
                     />
                     <OutlinedTextField
                       label="Sender Bank"
-                      value={ibftBank}
-                      onChange={setIbftBank}
+                      value={entry.bank}
+                      onChange={(val) =>
+                        setIbftInputs((prev) => ({
+                          ...prev,
+                          [inv.id]: { ...entry, bank: val },
+                        }))
+                      }
                     />
                     <div className="flex items-center">
                       <Button
@@ -279,7 +345,7 @@ export default function BillingView({
                         disabled={submitting}
                         onClick={() => handleSubmitIbft(inv.id)}
                       >
-                        Submit IBFT Proof
+                        {inv.status === "FAILED" ? "Resubmit IBFT Proof" : "Submit IBFT Proof"}
                       </Button>
                     </div>
                   </div>
@@ -291,7 +357,8 @@ export default function BillingView({
                   </div>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </Card>

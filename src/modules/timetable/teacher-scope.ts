@@ -20,30 +20,42 @@ export async function teacherSectionScope(
 ): Promise<Set<string> | null> {
   if (actor.role !== "TEACHER") return null;
 
-  const [classTeacherRows, slotRows, subjectClassRows] = [
-    await tx
-      .select({ id: sections.id })
-      .from(sections)
-      .where(and(eq(sections.tenantId, tenantId), eq(sections.classTeacherUserId, actor.id))),
-    await tx
+  const classTeacherRows = await tx
+    .select({ id: sections.id })
+    .from(sections)
+    .where(and(eq(sections.tenantId, tenantId), eq(sections.classTeacherUserId, actor.id)));
+
+  const [activeTimetable] = await tx
+    .select({ id: timetables.id })
+    .from(timetables)
+    .where(and(eq(timetables.tenantId, tenantId), eq(timetables.isActive, true)))
+    .limit(1);
+
+  if (activeTimetable) {
+    const slotRows = await tx
       .selectDistinct({ id: timetableSlots.sectionId })
       .from(timetableSlots)
-      .innerJoin(timetables, eq(timetableSlots.timetableId, timetables.id))
       .where(
         and(
           eq(timetableSlots.tenantId, tenantId),
-          eq(timetables.isActive, true),
+          eq(timetableSlots.timetableId, activeTimetable.id),
           eq(timetableSlots.teacherUserId, actor.id)
         )
-      ),
-    await tx
-      .selectDistinct({ id: sections.id })
-      .from(classSubjects)
-      .innerJoin(sections, eq(sections.classId, classSubjects.classId))
-      .where(and(eq(classSubjects.tenantId, tenantId), eq(classSubjects.teacherUserId, actor.id))),
-  ];
+      );
+    return new Set([...classTeacherRows, ...slotRows].map((r) => r.id));
+  }
 
-  return new Set([...classTeacherRows, ...slotRows, ...subjectClassRows].map((r) => r.id));
+  // Fallback only when the school has no active timetable yet.
+  const subjectClassRows = await tx
+    .selectDistinct({ id: sections.id })
+    .from(classSubjects)
+    .innerJoin(
+      sections,
+      and(eq(sections.tenantId, tenantId), eq(sections.classId, classSubjects.classId))
+    )
+    .where(and(eq(classSubjects.tenantId, tenantId), eq(classSubjects.teacherUserId, actor.id)));
+
+  return new Set([...classTeacherRows, ...subjectClassRows].map((r) => r.id));
 }
 
 /** Throws 403 when a teacher tries to use a section they don't teach. */

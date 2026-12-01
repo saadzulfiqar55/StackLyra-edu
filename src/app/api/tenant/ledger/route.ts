@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { hasTenantPermission } from "@/core/auth/permissions";
 import { requireTenantSession } from "@/core/auth/session";
 import { toApiErrorResponse } from "@/core/db/http-errors";
+import { resolveIdempotencyKey, runIdempotent } from "@/core/db/idempotency";
 import { withTenantDb } from "@/core/db/tenant-db";
 import { toMinorUnits } from "@/core/money";
 import { assertFeatureEnabled } from "@/core/saas/entitlements";
@@ -10,17 +12,19 @@ import { AccountingService } from "@/modules/accounting/accounting.service";
 const ManualJournalSchema = z.object({
   action: z.literal("POST_MANUAL").default("POST_MANUAL"),
   entryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  description: z.string().min(3).max(200),
+  description: z.string().trim().min(3).max(200),
+  idempotencyKey: z.string().max(120).optional(),
   lines: z
     .array(
       z.object({
         accountId: z.string().uuid(),
-        debitPkr: z.number().min(0),
-        creditPkr: z.number().min(0),
+        debitPkr: z.number().min(0).max(1_000_000_000),
+        creditPkr: z.number().min(0).max(1_000_000_000),
         memo: z.string().max(160).optional(),
       })
     )
-    .min(2),
+    .min(2)
+    .max(100),
 });
 
 const ReverseJournalSchema = z.object({
@@ -36,7 +40,9 @@ export async function GET() {
       actor.tenantId,
       async (tx) => {
         await assertFeatureEnabled(tx, actor.tenantId, "ledger", "Growth");
-        return AccountingService.listLedgerWithBalances(tx, actor.tenantId);
+        return AccountingService.listLedgerWithBalances(tx, actor.tenantId, {
+          includePayrollDetails: hasTenantPermission(actor.role, "payroll:view"),
+        });
       },
       { mode: "read", actorUserId: actor.id }
     );
@@ -74,30 +80,34 @@ export async function POST(req: NextRequest) {
 
     const actor = await requireTenantSession("accounting:journal:post");
     const parsed = ManualJournalSchema.parse(body);
-    const entry = await withTenantDb(
+    const idempotencyKey = resolveIdempotencyKey(req, parsed.idempotencyKey);
+    const result = await withTenantDb(
       actor.tenantId,
       async (tx) => {
         await assertFeatureEnabled(tx, actor.tenantId, "ledger", "Growth");
-        return AccountingService.postJournalEntry(
-          tx,
-          {
-            tenantId: actor.tenantId,
-            entryDate: parsed.entryDate,
-            description: parsed.description,
-            sourceType: "MANUAL_VOUCHER",
-            lines: parsed.lines.map((l) => ({
-              accountId: l.accountId,
-              debitMinor: toMinorUnits(l.debitPkr),
-              creditMinor: toMinorUnits(l.creditPkr),
-              memo: l.memo,
-            })),
-          },
-          actor
-        );
+        return runIdempotent(tx, actor.tenantId, "MANUAL_JOURNAL", idempotencyKey, 201, async () => {
+          const entry = await AccountingService.postJournalEntry(
+            tx,
+            {
+              tenantId: actor.tenantId,
+              entryDate: parsed.entryDate,
+              description: parsed.description,
+              sourceType: "MANUAL_VOUCHER",
+              lines: parsed.lines.map((l) => ({
+                accountId: l.accountId,
+                debitMinor: toMinorUnits(l.debitPkr),
+                creditMinor: toMinorUnits(l.creditPkr),
+                memo: l.memo,
+              })),
+            },
+            actor
+          );
+          return { entry };
+        });
       },
       { mode: "write", actorUserId: actor.id }
     );
-    return NextResponse.json({ entry }, { status: 201 });
+    return NextResponse.json(result, { status: 201 });
   } catch (err) {
     return toApiErrorResponse(err);
   }

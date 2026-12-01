@@ -98,7 +98,7 @@ export default function CustomFieldsPanel({ onNotify }: { onNotify: (m: string) 
       )}
 
       {editing && (
-        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
           <Card className="w-full max-w-md space-y-3">
             <h3 className="text-base font-semibold">{editing.id ? "Edit field" : "New field"}</h3>
             <label className="block text-xs space-y-1">

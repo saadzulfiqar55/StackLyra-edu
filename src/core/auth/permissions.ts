@@ -126,6 +126,27 @@ export function hasTenantPermission(
   return ROLE_PERMISSION_MATRIX[role]?.includes(permission) ?? false;
 }
 
+/**
+ * Tenant role hierarchy used for user-management authorization (pure & client-safe).
+ * An actor may only manage/assign roles strictly below their own whose permissions
+ * are a subset of the actor's own permissions (preventing PRINCIPAL -> ACCOUNTANT escalation).
+ */
+export const ROLE_RANK: Record<TenantRole, number> = {
+  TENANT_OWNER: 100,
+  PRINCIPAL: 80,
+  ACCOUNTANT: 60,
+  TEACHER: 40,
+  PARENT: 10,
+};
+
+export function canManageRole(actorRole: TenantRole, targetRole: TenantRole): boolean {
+  if (actorRole === "TENANT_OWNER") return true;
+  if (ROLE_RANK[targetRole] >= ROLE_RANK[actorRole]) return false;
+  const actorPerms = new Set(ROLE_PERMISSION_MATRIX[actorRole] ?? []);
+  const targetPerms = ROLE_PERMISSION_MATRIX[targetRole] ?? [];
+  return targetPerms.every((p) => actorPerms.has(p));
+}
+
 export const ROLE_LABELS: Record<TenantRole, string> = {
   TENANT_OWNER: "School Owner",
   PRINCIPAL: "Principal",

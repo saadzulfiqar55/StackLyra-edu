@@ -92,9 +92,12 @@ async function main() {
       -- (platform_users holds the super-admin password hashes).
       REVOKE ALL ON
         platform_users, platform_audit_logs, billing_webhook_events, tenants,
-        rate_limit_buckets, _stacklyra_migrations
+        rate_limit_buckets, revoked_sessions, _stacklyra_migrations
       FROM stacklyra_app;
       REVOKE USAGE, SELECT ON SEQUENCE billing_invoice_no_seq FROM stacklyra_app;
+
+      -- Append-only audit logs: tenant code may read & append, never mutate or delete.
+      REVOKE UPDATE, DELETE ON tenant_audit_logs FROM stacklyra_app;
 
       -- Billing tables tenants need to see: read-only, row-scoped by RLS (migration 0003).
       REVOKE ALL ON subscriptions, billing_invoices, tenant_entitlement_overrides, plans FROM stacklyra_app;

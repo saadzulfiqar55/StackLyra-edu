@@ -11,6 +11,7 @@ import {
 import { requireTenantSession } from "@/core/auth/session";
 import { getBillingProvider } from "@/core/billing";
 import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
+import { withTenantDb } from "@/core/db/tenant-db";
 
 const CreateProformaSchema = z.object({
   action: z.literal("CREATE_PROFORMA"),
@@ -37,25 +38,29 @@ const SubmitIbftSchema = z.object({
 export async function GET() {
   try {
     const actor = await requireTenantSession("billing:manage");
-    const db = getDb();
+    const data = await withTenantDb(
+      actor.tenantId,
+      async (tx) => {
+        const [sub] = await tx
+          .select()
+          .from(subscriptions)
+          .where(eq(subscriptions.tenantId, actor.tenantId))
+          .limit(1);
 
-    const [sub] = await db
-      .select()
-      .from(subscriptions)
-      .where(eq(subscriptions.tenantId, actor.tenantId))
-      .limit(1);
+        const allPlans = await tx.select().from(plans).where(eq(plans.isActive, true));
+        const invoices = await tx
+          .select()
+          .from(billingInvoices)
+          .where(eq(billingInvoices.tenantId, actor.tenantId))
+          .orderBy(desc(billingInvoices.createdAt));
 
-    const allPlans = await db.select().from(plans);
-    const invoices = await db
-      .select()
-      .from(billingInvoices)
-      .where(eq(billingInvoices.tenantId, actor.tenantId))
-      .orderBy(desc(billingInvoices.createdAt));
+        return { subscription: sub || null, plans: allPlans, invoices };
+      },
+      { mode: "read", actorUserId: actor.id }
+    );
 
     return NextResponse.json({
-      subscription: sub || null,
-      plans: allPlans,
-      invoices,
+      ...data,
       ibftAccount: {
         bankName: process.env.IBFT_BANK_NAME?.trim() || "Meezan Bank",
         accountTitle:

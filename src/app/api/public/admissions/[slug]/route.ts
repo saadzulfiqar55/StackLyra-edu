@@ -28,12 +28,16 @@ async function resolveSchool(slug: string) {
   return t;
 }
 
-export async function GET(_req: NextRequest, ctx: Ctx) {
+export async function GET(req: NextRequest, ctx: Ctx) {
   try {
+    await enforceRateLimit(`apply:get:ip:${clientIp(req)}`, 30, 60, "form loads");
     const school = await resolveSchool((await ctx.params).slug);
     const data = await withTenantDb(school.id, async (tx) => {
       const prefs = await FeeExtrasService.getPreferences(tx, school.id);
-      if (!prefs.onlineAdmissionEnabled) throw new DomainError("FORM_CLOSED", 404, "Online admissions are closed for this school.");
+      if (!prefs.onlineAdmissionEnabled) {
+        // Return identical error code/message as nonexistent school to prevent slug enumeration.
+        throw new DomainError("FORM_NOT_FOUND", 404, "Admission form not found.");
+      }
       return { schoolName: school.name, note: prefs.onlineAdmissionNote, classes: await AdmissionsService.classesForForm(tx, school.id) };
     });
     return NextResponse.json(data);
@@ -44,12 +48,11 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
 
 export async function POST(req: NextRequest, ctx: Ctx) {
   try {
-    const school = await resolveSchool((await ctx.params).slug);
     const ip = clientIp(req);
     await enforceRateLimit(`apply:ip:${ip}`, 5, 3600, "applications from this connection");
-    await enforceRateLimit(`apply:school:${school.id}`, 200, 86_400, "applications today");
+    const school = await resolveSchool((await ctx.params).slug);
     const raw = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    // Honeypot: real visitors never see or fill this field.
+    // Honeypot: check before burning the school's daily quota.
     if (typeof raw.website === "string" && raw.website.trim() !== "") {
       return NextResponse.json({ ok: true, inquiryNo: "" }, { status: 201 });
     }
@@ -58,7 +61,10 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       school.id,
       async (tx) => {
         const prefs = await FeeExtrasService.getPreferences(tx, school.id);
-        if (!prefs.onlineAdmissionEnabled) throw new DomainError("FORM_CLOSED", 404, "Online admissions are closed for this school.");
+        if (!prefs.onlineAdmissionEnabled) {
+          throw new DomainError("FORM_NOT_FOUND", 404, "Admission form not found.");
+        }
+        await enforceRateLimit(`apply:school:${school.id}`, 200, 86_400, "applications today");
         return AdmissionsService.createInquiry(
           tx,
           school.id,

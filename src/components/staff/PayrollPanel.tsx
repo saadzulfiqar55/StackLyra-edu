@@ -7,6 +7,7 @@ import {
   fromRupeeInput,
   inputClass,
   MODE_LABEL,
+  newIdempotencyKey,
   pkr,
   staffApi,
   toRupeeInput,
@@ -38,7 +39,7 @@ export default function PayrollPanel({ canManage, onNotify }: { canManage: boole
   const [adjust, setAdjust] = useState<Record<string, Adjust>>({});
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<null | "FINALIZE" | "DELETE" | "REOPEN">(null);
-  const [pay, setPay] = useState<null | { slips: Payslip[]; amount: string; mode: PaymentMode; date: string; ref: string }>(null);
+  const [pay, setPay] = useState<null | { slips: Payslip[]; amount: string; mode: PaymentMode; date: string; ref: string; idempotencyKey: string }>(null);
 
   const loadRuns = useCallback(async () => {
     try {
@@ -168,6 +169,7 @@ export default function PayrollPanel({ canManage, onNotify }: { canManage: boole
             paymentMode: pay.mode,
             paidOn: pay.date,
             referenceNo: pay.ref,
+            idempotencyKey: pay.idempotencyKey,
           },
         }),
       (r) => `Paid ${pkr(r.totalMinor)} to ${r.paidCount} staff member(s) · voucher ${r.voucherNo}.`
@@ -289,7 +291,7 @@ export default function PayrollPanel({ canManage, onNotify }: { canManage: boole
                         size="sm"
                         disabled={busy}
                         icon={<Banknote className="w-4 h-4" />}
-                        onClick={() => setPay({ slips: unpaid, amount: "", mode: "BANK_TRANSFER", date: todayIso(), ref: "" })}
+                        onClick={() => setPay({ slips: unpaid, amount: "", mode: "BANK_TRANSFER", date: todayIso(), ref: "", idempotencyKey: newIdempotencyKey() })}
                       >
                         Pay all due ({unpaid.length})
                       </Button>
@@ -378,7 +380,7 @@ export default function PayrollPanel({ canManage, onNotify }: { canManage: boole
                                   size="sm"
                                   disabled={busy}
                                   onClick={() =>
-                                    setPay({ slips: [p], amount: toRupeeInput(p.netMinor - p.paidMinor), mode: p.paymentMode, date: todayIso(), ref: "" })
+                                    setPay({ slips: [p], amount: toRupeeInput(p.netMinor - p.paidMinor), mode: p.paymentMode, date: todayIso(), ref: "", idempotencyKey: newIdempotencyKey() })
                                   }
                                 >
                                   Pay
@@ -428,7 +430,7 @@ export default function PayrollPanel({ canManage, onNotify }: { canManage: boole
       )}
 
       {pay && (
-        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
           <Card className="w-full max-w-md space-y-4">
             <h3 className="text-base font-semibold">
               {pay.slips.length === 1 ? `Pay ${pay.slips[0].staffName}` : `Pay ${pay.slips.length} staff members`}

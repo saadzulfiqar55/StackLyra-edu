@@ -17,7 +17,9 @@ import { users } from "@/db/schema/tenant";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
+import { assertStaffQuota } from "@/core/saas/entitlements";
 import { AccountingService } from "@/modules/accounting/accounting.service";
+import { daysInMonth } from "./payslip-calc";
 
 export const PAYROLL_ACCOUNT_CODES = {
   cash: "1010",
@@ -169,7 +171,11 @@ function mapUniqueViolation(err: unknown): never {
 
 export const StaffService = {
   // -------------------------------------------------------------- directory
-  async listStaff(tx: DbTransaction, tenantId: string, opts: { includeSalary: boolean }) {
+  async listStaff(
+    tx: DbTransaction,
+    tenantId: string,
+    opts: { includeSalary: boolean; includeLogins?: boolean }
+  ) {
     const rows = await tx
       .select({
         staff: staffMembers,
@@ -182,11 +188,14 @@ export const StaffService = {
       .where(eq(staffMembers.tenantId, tenantId))
       .orderBy(asc(staffMembers.status), asc(staffMembers.fullName));
 
-    const loginUsers = await tx
-      .select({ id: users.id, fullName: users.fullName, username: users.username, role: users.role })
-      .from(users)
-      .where(and(eq(users.tenantId, tenantId), eq(users.isActive, true)))
-      .orderBy(asc(users.fullName));
+    const loginUsers =
+      opts.includeLogins !== false
+        ? await tx
+            .select({ id: users.id, fullName: users.fullName, username: users.username, role: users.role })
+            .from(users)
+            .where(and(eq(users.tenantId, tenantId), eq(users.isActive, true)))
+            .orderBy(asc(users.fullName))
+        : [];
 
     let itemsByStaff = new Map<string, Array<{ componentId: string; amountMinor: number }>>();
     let outstandingByStaff = new Map<string, number>();
@@ -258,6 +267,9 @@ export const StaffService = {
   },
 
   async createStaff(tx: DbTransaction, tenantId: string, input: StaffInput, actor: AuthenticatedTenantActor) {
+    if ((input.status ?? "ACTIVE") === "ACTIVE") {
+      await assertStaffQuota(tx, tenantId, 1);
+    }
     if (input.userId) await assertUserLinkable(tx, tenantId, input.userId);
     const employeeCode = input.employeeCode?.trim() || (await nextEmployeeCode(tx, tenantId));
     try {
@@ -297,6 +309,9 @@ export const StaffService = {
     actor: AuthenticatedTenantActor
   ) {
     const existing = await assertStaff(tx, tenantId, staffId);
+    if (input.status === "ACTIVE" && existing.status !== "ACTIVE") {
+      await assertStaffQuota(tx, tenantId, 1);
+    }
     if (input.userId) await assertUserLinkable(tx, tenantId, input.userId, staffId);
     const patch: Partial<typeof staffMembers.$inferInsert> = { updatedAt: new Date() };
     const textFields = [
@@ -360,6 +375,10 @@ export const StaffService = {
       .leftJoin(staffMembers, and(eq(staffMembers.userId, users.id), eq(staffMembers.tenantId, tenantId)))
       .where(and(eq(users.tenantId, tenantId), eq(users.isActive, true), isNull(staffMembers.id)))
       .orderBy(asc(users.createdAt));
+    const toCreate = candidates.filter((u) => u.role !== "PARENT");
+    if (toCreate.length > 0) {
+      await assertStaffQuota(tx, tenantId, toCreate.length);
+    }
     const designationFor: Record<string, string> = {
       TENANT_OWNER: "Director",
       PRINCIPAL: "Principal",
@@ -367,8 +386,7 @@ export const StaffService = {
       TEACHER: "Teacher",
     };
     let created = 0;
-    for (const u of candidates) {
-      if (u.role === "PARENT") continue;
+    for (const u of toCreate) {
       const employeeCode = await nextEmployeeCode(tx, tenantId);
       await tx.insert(staffMembers).values({
         tenantId,
@@ -589,8 +607,11 @@ export const StaffService = {
   },
 
   async getAttendanceMonth(tx: DbTransaction, tenantId: string, periodKey: string) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodKey)) {
+      throw new DomainError("INVALID_PERIOD", 400, "Choose a valid month (YYYY-MM).");
+    }
     const from = `${periodKey}-01`;
-    const to = `${periodKey}-31`;
+    const to = `${periodKey}-${String(daysInMonth(periodKey)).padStart(2, "0")}`;
     const rows = await tx
       .select({
         staffId: staffAttendance.staffId,

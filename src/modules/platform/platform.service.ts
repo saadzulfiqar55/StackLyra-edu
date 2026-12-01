@@ -187,18 +187,37 @@ export const PlatformService = {
           .update(tenants)
           .set({ status: "SUSPENDED", updatedAt: new Date() })
           .where(eq(tenants.id, tenantId));
+        await tx
+          .update(subscriptions)
+          .set({ status: "SUSPENDED", updatedAt: new Date() })
+          .where(eq(subscriptions.tenantId, tenantId));
       } else if (input.action === "REACTIVATE") {
         await tx
           .update(tenants)
           .set({ status: "ACTIVE", graceEndsAt: null, updatedAt: new Date() })
           .where(eq(tenants.id, tenantId));
+        await tx
+          .update(subscriptions)
+          .set({ status: "ACTIVE", updatedAt: new Date() })
+          .where(eq(subscriptions.tenantId, tenantId));
       } else if (input.action === "MARK_PAST_DUE") {
         const graceEndsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
         await tx
           .update(tenants)
           .set({ status: "PAST_DUE", graceEndsAt, updatedAt: new Date() })
           .where(eq(tenants.id, tenantId));
+        await tx
+          .update(subscriptions)
+          .set({ status: "PAST_DUE", updatedAt: new Date() })
+          .where(eq(subscriptions.tenantId, tenantId));
       } else if (input.action === "EXTEND_TRIAL") {
+        if (tenant.status === "ACTIVE") {
+          throw new DomainError(
+            "TENANT_ALREADY_ACTIVE",
+            409,
+            "Cannot extend trial on an active paid school."
+          );
+        }
         const base =
           tenant.trialEndsAt && tenant.trialEndsAt > new Date()
             ? tenant.trialEndsAt
@@ -218,6 +237,14 @@ export const PlatformService = {
             updatedAt: new Date(),
           })
           .where(eq(tenants.id, tenantId));
+        await tx
+          .update(subscriptions)
+          .set({
+            status: "TRIALING",
+            currentPeriodEnd: nextTrial,
+            updatedAt: new Date(),
+          })
+          .where(eq(subscriptions.tenantId, tenantId));
       } else if (input.action === "SET_OVERRIDE") {
         await tx
           .insert(tenantEntitlementOverrides)

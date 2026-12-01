@@ -58,6 +58,7 @@ export const users = pgTable(
     passwordHash: text("password_hash").notNull(),
     role: text("role").$type<TenantRole>().notNull().default("TEACHER"),
     isActive: boolean("is_active").notNull().default(true),
+    tokenVersion: integer("token_version").notNull().default(1),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),

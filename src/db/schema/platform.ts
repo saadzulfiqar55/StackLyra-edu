@@ -153,6 +153,7 @@ export const platformUsers = pgTable(
       .notNull()
       .default("PLATFORM_SUPER_ADMIN"),
     isActive: boolean("is_active").notNull().default(true),
+    tokenVersion: integer("token_version").notNull().default(1),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -279,4 +280,14 @@ export const billingWebhookEvents = pgTable(
       t.externalEventId
     ),
   ]
+);
+
+export const revokedSessions = pgTable(
+  "revoked_sessions",
+  {
+    sid: uuid("sid").primaryKey(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("revoked_sessions_expires_idx").on(t.expiresAt)]
 );

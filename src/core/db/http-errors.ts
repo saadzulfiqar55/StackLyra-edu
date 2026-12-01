@@ -84,11 +84,11 @@ export function toApiErrorResponse(err: unknown): NextResponse {
     // `fieldErrors` maps a top-level field name to its first message so forms
     // can highlight the exact input; `error` names the field for toast-only UIs.
     const fieldErrors: Record<string, string> = {};
-    for (const issue of err.errors) {
+    for (const issue of err.issues) {
       const key = issue.path.length > 0 ? String(issue.path[0]) : "_form";
       if (!fieldErrors[key]) fieldErrors[key] = issue.message;
     }
-    const first = err.errors[0];
+    const first = err.issues[0];
     const fieldLabel = first?.path.length
       ? humanizeFieldName(String(first.path[first.path.length - 1]))
       : "";
@@ -101,7 +101,7 @@ export function toApiErrorResponse(err: unknown): NextResponse {
           : "Invalid request payload.",
         code: "VALIDATION_ERROR",
         fieldErrors,
-        issues: err.errors,
+        issues: err.issues,
       },
       { status: 400 }
     );
@@ -184,6 +184,19 @@ function mapPostgresError(
         status: 409,
         code: "LEDGER_IMMUTABLE",
         message: "Posted ledger entries can't be changed. Post a reversal instead.",
+      };
+    case "22P02": // invalid_text_representation (e.g. malformed UUID)
+      return {
+        status: 400,
+        code: "INVALID_IDENTIFIER",
+        message: "The supplied identifier or value is invalid.",
+      };
+    case "22007": // invalid_datetime_format
+    case "22008": // datetime_field_overflow (e.g. 2026-02-31)
+      return {
+        status: 400,
+        code: "INVALID_DATE",
+        message: "Please provide a valid calendar date.",
       };
     case "40001": // serialization_failure
     case "40P01": // deadlock_detected

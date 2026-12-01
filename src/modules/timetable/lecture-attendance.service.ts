@@ -207,6 +207,10 @@ export const LectureAttendanceService = {
   async getLecture(tx: DbTransaction, tenantId: string, actor: AuthenticatedTenantActor, slotId: string, date: string) {
     const slot = await loadSlot(tx, tenantId, slotId);
     assertCanTakeLecture(actor, slot);
+    if (!slot.isActiveTimetable) {
+      throw new DomainError("TIMETABLE_NOT_ACTIVE", 400, "Roll call can only be opened for classes in the active timetable.");
+    }
+    assertDateMatchesSlot(date, slot);
     const roster = await sectionRoster(tx, tenantId, slot.sectionId, slot.studyGroupId);
     const session = await findSession(tx, tenantId, {
       sectionId: slot.sectionId,
@@ -272,17 +276,18 @@ export const LectureAttendanceService = {
           })
           .returning();
 
-    if (input.records.length) {
+    const dedupedRecords = [...new Map(input.records.map((r) => [r.studentId, r])).values()];
+    if (dedupedRecords.length) {
       await tx
         .insert(lectureAttendanceRecords)
-        .values(input.records.map((r) => ({ tenantId, sessionId: session.id, studentId: r.studentId, status: r.status })))
+        .values(dedupedRecords.map((r) => ({ tenantId, sessionId: session.id, studentId: r.studentId, status: r.status })))
         .onConflictDoUpdate({
           target: [lectureAttendanceRecords.tenantId, lectureAttendanceRecords.sessionId, lectureAttendanceRecords.studentId],
           set: { status: sql`excluded.status`, updatedAt: new Date() },
         });
     }
 
-    const absent = input.records.filter((r) => r.status === "ABSENT").length;
+    const absent = dedupedRecords.filter((r) => r.status === "ABSENT").length;
     await appendTenantAuditLog(tx, {
       tenantId,
       actorUserId: actor.id,

@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { platformAuditLogs, platformUsers } from "@/db/schema/platform";
-import { PLATFORM_COOKIE_NAME, signPlatformJwt } from "@/core/auth/jwt";
+import { PLATFORM_COOKIE_NAME, signPlatformJwt, verifyPlatformJwt } from "@/core/auth/jwt";
 import { burnPasswordCheck, verifyPassword } from "@/core/auth/password";
 import {
   assertNotLockedOut,
@@ -13,7 +13,7 @@ import {
   LOGIN_LIMITS,
   recordFailure,
 } from "@/core/security/rate-limit";
-import { tryResolvePlatformSession } from "@/core/auth/session";
+import { revokeSessionSid, tryResolvePlatformSession } from "@/core/auth/session";
 import { AuthError, toApiErrorResponse } from "@/core/db/http-errors";
 
 const PlatformLoginSchema = z.object({
@@ -82,6 +82,7 @@ export async function POST(req: NextRequest) {
       username: admin.username,
       fullName: admin.fullName,
       role: admin.role,
+      tv: admin.tokenVersion,
     });
 
     const response = NextResponse.json({
@@ -108,7 +109,14 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
+  const token = req.cookies.get(PLATFORM_COOKIE_NAME)?.value;
+  if (token) {
+    const decoded = verifyPlatformJwt(token);
+    if (decoded) {
+      await revokeSessionSid(decoded.sid, decoded.exp).catch(() => undefined);
+    }
+  }
   const response = NextResponse.json({ ok: true });
   response.cookies.delete(PLATFORM_COOKIE_NAME);
   return response;

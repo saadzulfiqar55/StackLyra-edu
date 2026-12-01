@@ -445,8 +445,8 @@ export default function PlatformAdminShell() {
           decision,
           reviewNotes:
             decision === "APPROVE"
-              ? "Verified IBFT deposit by Saad"
-              : "IBFT reference could not be verified",
+              ? `Verified IBFT deposit by ${data?.admin.fullName || "Platform Admin"}`
+              : `IBFT reference rejected by ${data?.admin.fullName || "Platform Admin"}`,
         }),
       });
       const json = await res.json();
@@ -684,20 +684,22 @@ export default function PlatformAdminShell() {
                       </td>
                       <td className="py-3 px-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5 justify-end">
-                          <Button
-                            variant="tonal"
-                            size="sm"
-                            disabled={busy}
-                            onClick={() =>
-                              void runTenantAction(
-                                t.id,
-                                { action: "EXTEND_TRIAL", extraDays: 14 },
-                                `Extended trial by +14 days for ${t.slug}.`
-                              )
-                            }
-                          >
-                            +14d Trial
-                          </Button>
+                          {t.status !== "ACTIVE" && (
+                            <Button
+                              variant="tonal"
+                              size="sm"
+                              disabled={busy}
+                              onClick={() =>
+                                void runTenantAction(
+                                  t.id,
+                                  { action: "EXTEND_TRIAL", extraDays: 14 },
+                                  `Extended trial by +14 days for ${t.slug}.`
+                                )
+                              }
+                            >
+                              +14d Trial
+                            </Button>
+                          )}
                           <Button
                             variant="outlined"
                             size="sm"
@@ -1136,9 +1138,23 @@ export default function PlatformAdminShell() {
                 variant="filled"
                 disabled={busy}
                 onClick={async () => {
-                  const parsedVal = overrideKey.startsWith("feature:")
-                    ? overrideVal === "true"
-                    : Number(overrideVal);
+                  let parsedVal: number | boolean | null;
+                  if (overrideKey.startsWith("feature:")) {
+                    if (overrideVal.trim() !== "true" && overrideVal.trim() !== "false") {
+                      setSnackbar('Feature override value must be "true" or "false".');
+                      return;
+                    }
+                    parsedVal = overrideVal.trim() === "true";
+                  } else if (overrideVal.trim().toLowerCase() === "unlimited" || overrideVal.trim() === "") {
+                    parsedVal = null;
+                  } else {
+                    const n = Number(overrideVal.trim());
+                    if (!Number.isInteger(n) || n < 0) {
+                      setSnackbar('Enter a whole number (0 or higher) or "unlimited".');
+                      return;
+                    }
+                    parsedVal = n;
+                  }
                   await runTenantAction(
                     overrideTenantId,
                     {

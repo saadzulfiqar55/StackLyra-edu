@@ -10,6 +10,7 @@ import type { DbTransaction } from "@/db";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
 import { withTenantDb } from "@/core/db/tenant-db";
+import { readJson } from "@/core/http/tenant-route";
 
 const UpdateUserSchema = z.object({
   fullName: z.string().min(2).max(100).optional(),
@@ -45,9 +46,14 @@ export async function PATCH(
 ) {
   try {
     const actor = await requireTenantSession("users:manage");
-    const { id } = await context.params;
-    const body = await req.json();
+    const id = z.string().uuid().parse((await context.params).id);
+    const body = await readJson(req);
     const parsed = UpdateUserSchema.parse(body);
+
+    // Hash password outside the DB transaction so we never hold a pool connection during scrypt.
+    const nextPasswordHash = parsed.password
+      ? await hashPassword(parsed.password)
+      : null;
 
     const updated = await withTenantDb(
       actor.tenantId,
@@ -96,6 +102,9 @@ export async function PATCH(
           );
         }
 
+        const shouldRevokeSessions =
+          Boolean(nextPasswordHash) || roleChanged || nextActive !== existing.isActive;
+
         const [row] = await tx
           .update(users)
           .set({
@@ -104,9 +113,10 @@ export async function PATCH(
             phone: parsed.phone !== undefined ? parsed.phone.trim() : existing.phone,
             role: nextRole,
             isActive: nextActive,
-            passwordHash: parsed.password
-              ? await hashPassword(parsed.password)
-              : existing.passwordHash,
+            passwordHash: nextPasswordHash ?? existing.passwordHash,
+            tokenVersion: shouldRevokeSessions
+              ? existing.tokenVersion + 1
+              : existing.tokenVersion,
             updatedAt: new Date(),
           })
           .where(and(eq(users.tenantId, actor.tenantId), eq(users.id, id)))
@@ -147,7 +157,7 @@ export async function DELETE(
 ) {
   try {
     const actor = await requireTenantSession("users:manage");
-    const { id } = await context.params;
+    const id = z.string().uuid().parse((await context.params).id);
 
     if (id === actor.id) {
       throw new DomainError(

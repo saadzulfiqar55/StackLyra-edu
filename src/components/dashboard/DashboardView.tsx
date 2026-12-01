@@ -38,9 +38,6 @@ export default function DashboardView({
   );
   const [hoveredMonth, setHoveredMonth] = useState<string | null>(null);
 
-  const rangeMultiplier =
-    range === "today" ? 0.08 : range === "week" ? 0.28 : range === "quarter" ? 2.85 : 1;
-
   const activeStudents = useMemo(
     () => data.students.filter((s) => s.status === "ACTIVE"),
     [data.students]
@@ -59,11 +56,44 @@ export default function DashboardView({
     [activeChallans]
   );
 
-  const totalCollectedMinor = useMemo(
-    () => activeChallans.reduce((acc, c) => acc + c.paidMinor, 0),
-    [activeChallans]
+  const activePayments = useMemo(
+    () => data.fees.payments.filter((p) => !p.isReversed),
+    [data.fees.payments]
   );
-  const displayedCollectedMinor = Math.round(totalCollectedMinor * rangeMultiplier);
+
+  const { displayedCollectedMinor, rangeReceiptCount, rangeCaption } = useMemo(() => {
+    const nowDate = new Date();
+    const start = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());
+    let caption = "Collected this month";
+    if (range === "today") {
+      caption = "Collected today";
+    } else if (range === "week") {
+      start.setDate(start.getDate() - 6);
+      caption = "Collected in last 7 days";
+    } else if (range === "month") {
+      start.setDate(1);
+      caption = "Collected this month";
+    } else if (range === "quarter") {
+      const qStartMonth = Math.floor(nowDate.getMonth() / 3) * 3;
+      start.setMonth(qStartMonth, 1);
+      caption = "Collected this quarter";
+    }
+    const startMs = start.getTime();
+    let total = 0;
+    let count = 0;
+    for (const pay of activePayments) {
+      const t = new Date(pay.collectedAt).getTime();
+      if (!Number.isNaN(t) && t >= startMs) {
+        total += pay.amountMinor;
+        count += 1;
+      }
+    }
+    return {
+      displayedCollectedMinor: total,
+      rangeReceiptCount: count,
+      rangeCaption: caption,
+    };
+  }, [activePayments, range]);
 
   const totalReceivableMinor = useMemo(
     () => activeChallans.reduce((acc, c) => acc + c.balanceMinor, 0),
@@ -102,14 +132,14 @@ export default function DashboardView({
     ];
     const buckets = new Array<number>(12).fill(0);
 
-    for (const pay of data.fees.payments) {
+    for (const pay of activePayments) {
       const d = new Date(pay.collectedAt);
       if (!Number.isNaN(d.getTime()) && d.getFullYear() === activeYear) {
         buckets[d.getMonth()] += pay.amountMinor;
       }
     }
     // Also reflect billed challan amounts if no payments collected yet so chart responds immediately to challan billing
-    if (data.fees.payments.length === 0) {
+    if (activePayments.length === 0) {
       for (const ch of activeChallans) {
         const [y, m] = ch.billingMonth.split("-").map(Number);
         if (y === activeYear && m >= 1 && m <= 12) {
@@ -123,7 +153,7 @@ export default function DashboardView({
       revenueMinor: buckets[idx],
       isCurrent: idx === currentMonthIdx,
     }));
-  }, [data.fees.payments, activeChallans, activeYear, currentMonthIdx]);
+  }, [activePayments, activeChallans, activeYear, currentMonthIdx]);
 
   const maxBarMinor = Math.max(
     1,
@@ -286,9 +316,9 @@ export default function DashboardView({
           label="Fee revenue (live ledger)"
           value={formatPkr(displayedCollectedMinor)}
           icon={<TrendingUp className="w-5 h-5" strokeWidth={1.8} />}
-          chipLabel={`${data.fees.payments.length} receipts`}
+          chipLabel={`${rangeReceiptCount} receipt${rangeReceiptCount === 1 ? "" : "s"}`}
           chipVariant="primary"
-          caption="Counter POS + bank IBFT"
+          caption={rangeCaption}
         />
         )}
         <StatCard

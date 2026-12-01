@@ -52,6 +52,9 @@ export async function POST(req: NextRequest) {
     const parsed = CreateUserSchema.parse(body);
     assertCanAssignRole(actor.role, parsed.role);
 
+    // Hash password outside the DB transaction so scrypt never holds a pool connection.
+    const passwordHash = await hashPassword(parsed.password);
+
     const created = await withTenantDb(
       actor.tenantId,
       async (tx) => {
@@ -87,7 +90,7 @@ export async function POST(req: NextRequest) {
             email: parsed.email.trim().toLowerCase(),
             fullName: parsed.fullName.trim(),
             phone: parsed.phone?.trim() || "",
-            passwordHash: await hashPassword(parsed.password),
+            passwordHash,
             role: parsed.role,
             isActive: true,
           })

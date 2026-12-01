@@ -227,6 +227,31 @@ export const AcademicsService = {
     groupId: string,
     actor: AuthenticatedTenantActor
   ) {
+    const [existing] = await tx
+      .select()
+      .from(studyGroups)
+      .where(and(eq(studyGroups.tenantId, tenantId), eq(studyGroups.id, groupId)))
+      .limit(1);
+    if (!existing) throw new DomainError("STUDY_GROUP_NOT_FOUND", 404, "Study group not found.");
+
+    const [refs] = (
+      await tx.execute<{ in_use: boolean }>(sql`
+        SELECT (
+          EXISTS (SELECT 1 FROM exam_papers WHERE tenant_id = ${tenantId} AND study_group_id = ${groupId})
+          OR EXISTS (SELECT 1 FROM class_subjects WHERE tenant_id = ${tenantId} AND study_group_id = ${groupId})
+          OR EXISTS (SELECT 1 FROM timetable_slots WHERE tenant_id = ${tenantId} AND study_group_id = ${groupId})
+        ) AS in_use
+      `)
+    ).rows;
+
+    if (refs?.in_use) {
+      throw new DomainError(
+        "STUDY_GROUP_IN_USE",
+        409,
+        `Cannot delete study group "${existing.name}" because it is linked to class subjects, exam papers, or timetable slots.`
+      );
+    }
+
     const [row] = await tx
       .delete(studyGroups)
       .where(and(eq(studyGroups.tenantId, tenantId), eq(studyGroups.id, groupId)))

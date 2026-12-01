@@ -307,7 +307,7 @@ export default function StaffDirectoryPanel({
       </Card>
 
       {editing && (
-        <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
           <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4">
             <h3 className="text-base font-semibold">{editing.id ? `Edit ${editing.form.fullName}` : "Add staff member"}</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -457,7 +457,7 @@ function SalaryModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
       <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-4">
         <div>
           <h3 className="text-base font-semibold">Monthly salary · {staff.fullName}</h3>

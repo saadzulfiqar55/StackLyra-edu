@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import {
   classFeeStructures,
@@ -20,7 +20,7 @@ import {
   completeIdempotencyKey,
 } from "@/core/db/idempotency";
 import { nextDocumentNumber } from "@/core/db/sequences";
-import { addMinor, multiplyMinorByRate, subtractMinor } from "@/core/money";
+import { addMinor, multiplyMinorByRate, subtractMinor, toMinorUnits } from "@/core/money";
 import { AccountingService } from "@/modules/accounting/accounting.service";
 import { SisService } from "@/modules/sis/sis.service";
 import { journalEntries } from "@/db/schema/finance";
@@ -49,6 +49,16 @@ export const FeesService = {
       throw new DomainError("CLASS_NOT_FOUND", 404, "Class not found.");
     }
 
+    // Verify feeHead belongs to this tenant before insert/update (PG FKs bypass RLS).
+    const [head] = await tx
+      .select()
+      .from(feeHeads)
+      .where(and(eq(feeHeads.tenantId, tenantId), eq(feeHeads.id, input.feeHeadId)))
+      .limit(1);
+    if (!head) {
+      throw new DomainError("FEE_HEAD_NOT_FOUND", 404, "Fee head not found.");
+    }
+
     const amountMinor = Math.max(0, Math.round(input.amountMinor));
 
     const [existing] = await tx
@@ -70,7 +80,12 @@ export const FeesService = {
       [row] = await tx
         .update(classFeeStructures)
         .set({ amountMinor })
-        .where(eq(classFeeStructures.id, existing.id))
+        .where(
+          and(
+            eq(classFeeStructures.tenantId, tenantId),
+            eq(classFeeStructures.id, existing.id)
+          )
+        )
         .returning();
     } else {
       [row] = await tx
@@ -88,14 +103,7 @@ export const FeesService = {
     }
 
     // Keep class.monthlyTuitionMinor synced when TUITION monthly is set
-    const [head] = await tx
-      .select()
-      .from(feeHeads)
-      .where(
-        and(eq(feeHeads.tenantId, tenantId), eq(feeHeads.id, input.feeHeadId))
-      )
-      .limit(1);
-    if (head?.code === "TUITION" && input.frequency === "MONTHLY") {
+    if (head.code === "TUITION" && input.frequency === "MONTHLY") {
       await tx
         .update(classes)
         .set({ monthlyTuitionMinor: amountMinor })
@@ -138,6 +146,34 @@ export const FeesService = {
     }
     if (input.value < 0) {
       throw new DomainError("INVALID_DISCOUNT", 400, "Discount cannot be negative.");
+    }
+
+    // Verify student and optional feeHead belong to this tenant (PG FKs bypass RLS).
+    const [stu] = await tx
+      .select({ id: students.id })
+      .from(students)
+      .where(and(eq(students.tenantId, tenantId), eq(students.id, input.studentId)))
+      .limit(1);
+    if (!stu) {
+      throw new DomainError("STUDENT_NOT_FOUND", 404, "Student not found.");
+    }
+
+    if (input.feeHeadId) {
+      const [head] = await tx
+        .select({ id: feeHeads.id, code: feeHeads.code })
+        .from(feeHeads)
+        .where(and(eq(feeHeads.tenantId, tenantId), eq(feeHeads.id, input.feeHeadId)))
+        .limit(1);
+      if (!head) {
+        throw new DomainError("FEE_HEAD_NOT_FOUND", 404, "Fee head not found.");
+      }
+      if (head.code === "SECURITY") {
+        throw new DomainError(
+          "DEPOSIT_DISCOUNT_FORBIDDEN",
+          400,
+          "Discounts cannot be applied to refundable security deposits."
+        );
+      }
     }
 
     const [created] = await tx
@@ -287,7 +323,9 @@ export const FeesService = {
           sql`${studentFeeItems.billingMonth} <= ${input.billingMonth}`,
           inArray(studentFeeItems.studentId, activeEnrollments.map((e) => e.studentId))
         )
-      );
+      )
+      .orderBy(asc(studentFeeItems.id))
+      .for("update");
 
     // Students holding unused advance money: their new challans are paid from it.
     const advanceRows = await tx
@@ -388,26 +426,30 @@ export const FeesService = {
       }> = [];
 
       for (const line of allLines) {
+        const lineHead = headMap.get(line.feeHeadId);
         let lineDiscount = 0;
-        // Percentages first, then fixed amounts fill the remaining line value.
-        // Scheduled one-off charges only get discounts set for their own fee head.
-        for (const d of stuDiscounts) {
-          if (d.feeHeadId && d.feeHeadId !== line.feeHeadId) continue;
-          if (line.scheduled && !d.feeHeadId) continue;
-          if (d.discountType === "PERCENT") {
-            lineDiscount += multiplyMinorByRate(line.grossMinor, d.value);
+        // Refundable liability deposits (SECURITY) are never discounted so liability account 2030 stays exact.
+        if (lineHead?.code !== "SECURITY") {
+          // Percentages first, then fixed amounts fill the remaining line value.
+          // Scheduled one-off charges only get discounts set for their own fee head.
+          for (const d of stuDiscounts) {
+            if (d.feeHeadId && d.feeHeadId !== line.feeHeadId) continue;
+            if (line.scheduled && !d.feeHeadId) continue;
+            if (d.discountType === "PERCENT") {
+              lineDiscount += multiplyMinorByRate(line.grossMinor, d.value);
+            }
           }
-        }
-        lineDiscount = Math.min(line.grossMinor, Math.max(0, lineDiscount));
-        for (const d of stuDiscounts) {
-          if (d.discountType === "PERCENT") continue;
-          if (d.feeHeadId && d.feeHeadId !== line.feeHeadId) continue;
-          if (line.scheduled && !d.feeHeadId) continue;
-          const available = fixedRemaining.get(d.id) ?? 0;
-          const take = Math.min(available, line.grossMinor - lineDiscount);
-          if (take <= 0) continue;
-          lineDiscount += take;
-          fixedRemaining.set(d.id, available - take);
+          lineDiscount = Math.min(line.grossMinor, Math.max(0, lineDiscount));
+          for (const d of stuDiscounts) {
+            if (d.discountType === "PERCENT") continue;
+            if (d.feeHeadId && d.feeHeadId !== line.feeHeadId) continue;
+            if (line.scheduled && !d.feeHeadId) continue;
+            const available = fixedRemaining.get(d.id) ?? 0;
+            const take = Math.min(available, line.grossMinor - lineDiscount);
+            if (take <= 0) continue;
+            lineDiscount += take;
+            fixedRemaining.set(d.id, available - take);
+          }
         }
         const netMinor = subtractMinor(line.grossMinor, lineDiscount);
         totalGross = addMinor(totalGross, line.grossMinor);
@@ -726,6 +768,23 @@ export const FeesService = {
     reason: string,
     actor: AuthenticatedTenantActor
   ) {
+    // Look up studentId first so we can lock the student row before fee_payments/fee_challans,
+    // matching FeeExtrasService.refund()'s lock order and serializing deposit refund vs reversal.
+    const [paymentRef] = await tx
+      .select({ id: feePayments.id, studentId: feePayments.studentId })
+      .from(feePayments)
+      .where(and(eq(feePayments.tenantId, tenantId), eq(feePayments.id, paymentId)))
+      .limit(1);
+    if (!paymentRef) {
+      throw new DomainError("PAYMENT_NOT_FOUND", 404, "Fee receipt not found.");
+    }
+    await tx
+      .select({ id: students.id })
+      .from(students)
+      .where(and(eq(students.tenantId, tenantId), eq(students.id, paymentRef.studentId)))
+      .limit(1)
+      .for("update");
+
     const [payment] = await tx
       .select()
       .from(feePayments)
@@ -760,6 +819,34 @@ export const FeesService = {
         409,
         `Challan ${challan.challanNo} records less paid than receipt ${payment.receiptNo}; reconcile manually.`
       );
+    }
+
+    // If this challan is currently PAID and includes a SECURITY deposit line, reversing any
+    // payment will un-pay the challan and remove it from depositPaid. Block if that deposit
+    // has already been refunded so liability account 2030 can never go negative.
+    if (challan.status === "PAID") {
+      const [challanDep] = await tx
+        .select({ total: sql<number>`COALESCE(SUM(${feeChallanLines.netMinor}), 0)::bigint` })
+        .from(feeChallanLines)
+        .innerJoin(feeHeads, eq(feeChallanLines.feeHeadId, feeHeads.id))
+        .where(
+          and(
+            eq(feeChallanLines.tenantId, tenantId),
+            eq(feeChallanLines.challanId, challan.id),
+            eq(feeHeads.code, "SECURITY")
+          )
+        );
+      const challanDepositMinor = Number(challanDep?.total ?? 0);
+      if (challanDepositMinor > 0) {
+        const wallet = await FeeExtrasService.walletSummary(tx, tenantId, payment.studentId);
+        if (wallet.depositHeldMinor < challanDepositMinor) {
+          throw new DomainError(
+            "DEPOSIT_ALREADY_REFUNDED",
+            409,
+            `Receipt ${payment.receiptNo} cannot be reversed because the security deposit on ${challan.challanNo} has already been refunded.`
+          );
+        }
+      }
     }
 
     const reversalEntry = payment.journalEntryId
@@ -921,6 +1008,19 @@ export const FeesService = {
         )
       );
 
+    // Keep classes.monthlyTuitionMinor synced when monthly TUITION is removed.
+    const [head] = await tx
+      .select({ code: feeHeads.code })
+      .from(feeHeads)
+      .where(and(eq(feeHeads.tenantId, tenantId), eq(feeHeads.id, existing.feeHeadId)))
+      .limit(1);
+    if (head?.code === "TUITION" && existing.frequency === "MONTHLY") {
+      await tx
+        .update(classes)
+        .set({ monthlyTuitionMinor: 0 })
+        .where(and(eq(classes.tenantId, tenantId), eq(classes.id, existing.classId)));
+    }
+
     await appendTenantAuditLog(tx, {
       tenantId,
       actorUserId: actor.id,
@@ -943,6 +1043,8 @@ export const FeesService = {
     input: {
       discountType?: DiscountType;
       value?: number;
+      /** Raw user-entered value (PKR for FIXED_MINOR, percent 0-100 for PERCENT); converted using resolved discountType. */
+      rawValue?: number;
       reason?: string;
     },
     actor: AuthenticatedTenantActor
@@ -963,7 +1065,27 @@ export const FeesService = {
     }
 
     const nextType = input.discountType ?? existing.discountType;
-    const nextVal = input.value !== undefined ? Math.round(input.value) : existing.value;
+    if (
+      input.discountType !== undefined &&
+      input.discountType !== existing.discountType &&
+      input.value === undefined &&
+      input.rawValue === undefined
+    ) {
+      throw new DomainError(
+        "INVALID_DISCOUNT",
+        400,
+        "Provide the new discount value when changing discount type."
+      );
+    }
+
+    const nextVal =
+      input.rawValue !== undefined
+        ? nextType === "FIXED_MINOR"
+          ? toMinorUnits(input.rawValue)
+          : Math.round(input.rawValue)
+        : input.value !== undefined
+        ? Math.round(input.value)
+        : existing.value;
     if (nextType === "PERCENT" && (nextVal < 0 || nextVal > 100)) {
       throw new DomainError("INVALID_DISCOUNT", 400, "Percentage must be 0–100.");
     }

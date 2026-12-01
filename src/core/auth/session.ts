@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { getDb } from "@/db";
-import { platformUsers, type PlatformRole } from "@/db/schema/platform";
+import { platformUsers, revokedSessions, type PlatformRole } from "@/db/schema/platform";
 import { users, type TenantRole } from "@/db/schema/tenant";
 import { AuthError } from "@/core/db/http-errors";
 import { TenantBoundaryError, withTenantDb } from "@/core/db/tenant-db";
@@ -55,6 +55,27 @@ export async function readTenantSessionClaims(): Promise<{
   return { userId: decoded.sub, tenantId: decoded.tenantId, role: decoded.role };
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function revokeSessionSid(sid: string, expUnixSec: number): Promise<void> {
+  if (!UUID_RE.test(sid)) return;
+  const expiresAt = new Date(Math.max(Date.now() + 60_000, expUnixSec * 1000));
+  await getDb()
+    .insert(revokedSessions)
+    .values({ sid, expiresAt })
+    .onConflictDoNothing();
+}
+
+async function isSessionRevoked(sid: string): Promise<boolean> {
+  if (!UUID_RE.test(sid)) return true;
+  const [row] = await getDb()
+    .select({ sid: revokedSessions.sid })
+    .from(revokedSessions)
+    .where(eq(revokedSessions.sid, sid))
+    .limit(1);
+  return Boolean(row);
+}
+
 export async function tryResolveTenantSession(): Promise<AuthenticatedTenantActor | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(TENANT_COOKIE_NAME)?.value;
@@ -63,8 +84,12 @@ export async function tryResolveTenantSession(): Promise<AuthenticatedTenantActo
   const decoded = verifyTenantJwt(token);
   if (!decoded) return null;
 
-  // Host-bound check when request arrives on a tenant host
-  const hostTenant = await resolveRequestTenant();
+  // Host-bound check & server-side logout revocation check
+  const [hostTenant, revoked] = await Promise.all([
+    resolveRequestTenant(),
+    isSessionRevoked(decoded.sid),
+  ]);
+  if (revoked) return null;
   if (hostTenant && hostTenant.id !== decoded.tenantId) {
     return null;
   }
@@ -81,16 +106,24 @@ export async function tryResolveTenantSession(): Promise<AuthenticatedTenantActo
         email: users.email,
         role: users.role,
         isActive: users.isActive,
+        tokenVersion: users.tokenVersion,
       })
       .from(users)
       .where(and(eq(users.id, decoded.sub), eq(users.tenantId, tenant.id)))
       .limit(1);
 
     if (!user || !user.isActive) return null;
+    if ((decoded.tv ?? 1) !== user.tokenVersion) return null;
     // Parent portal is not available yet; parent accounts get no workspace session.
     if (user.role === "PARENT") return null;
     return {
-      ...user,
+      id: user.id,
+      tenantId: user.tenantId,
+      campusId: user.campusId,
+      username: user.username,
+      fullName: user.fullName,
+      email: user.email,
+      role: user.role,
       tenantSlug: tenant.slug,
     };
     });
@@ -127,12 +160,25 @@ export async function requireTenantSession(
 }
 
 export async function tryResolvePlatformSession(): Promise<AuthenticatedPlatformActor | null> {
+  const configuredAdminHost = process.env.PLATFORM_ADMIN_HOST?.trim().toLowerCase();
+  if (configuredAdminHost) {
+    const hdrs = await headers();
+    const rawHost = hdrs.get("x-forwarded-host") || hdrs.get("host") || "";
+    const reqHost = rawHost.split(":")[0].trim().toLowerCase();
+    const allowLocal = process.env.NODE_ENV !== "production" && reqHost === "admin.localhost";
+    if (reqHost !== configuredAdminHost && !allowLocal) {
+      return null;
+    }
+  }
+
   const cookieStore = await cookies();
   const token = cookieStore.get(PLATFORM_COOKIE_NAME)?.value;
   if (!token) return null;
 
   const decoded = verifyPlatformJwt(token);
   if (!decoded) return null;
+
+  if (await isSessionRevoked(decoded.sid)) return null;
 
   const db = getDb();
   const [admin] = await db
@@ -143,12 +189,14 @@ export async function tryResolvePlatformSession(): Promise<AuthenticatedPlatform
       email: platformUsers.email,
       role: platformUsers.role,
       isActive: platformUsers.isActive,
+      tokenVersion: platformUsers.tokenVersion,
     })
     .from(platformUsers)
     .where(eq(platformUsers.id, decoded.sub))
     .limit(1);
 
   if (!admin || !admin.isActive) return null;
+  if ((decoded.tv ?? 1) !== admin.tokenVersion) return null;
   return {
     id: admin.id,
     username: admin.username,

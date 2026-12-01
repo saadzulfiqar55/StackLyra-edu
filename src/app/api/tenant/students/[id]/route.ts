@@ -3,11 +3,12 @@ import { z } from "zod";
 import { requireTenantSession } from "@/core/auth/session";
 import { toApiErrorResponse } from "@/core/db/http-errors";
 import { withTenantDb } from "@/core/db/tenant-db";
+import { readJson } from "@/core/http/tenant-route";
 import { SisService } from "@/modules/sis/sis.service";
 
 const UpdateStudentSchema = z.object({
-  firstName: z.string().min(1).max(80).optional(),
-  lastName: z.string().min(1).max(80).optional(),
+  firstName: z.string().trim().min(1).max(80).optional(),
+  lastName: z.string().trim().min(1).max(80).optional(),
   gender: z.enum(["MALE", "FEMALE", "OTHER"]).nullable().optional(),
   bFormNo: z.string().max(40).optional(),
   bloodGroup: z.string().max(10).optional(),
@@ -17,8 +18,8 @@ const UpdateStudentSchema = z.object({
   rollNumber: z.string().max(20).optional(),
   guardian: z
     .object({
-      fullName: z.string().min(2).max(100).optional(),
-      phone: z.string().min(5).max(30).optional(),
+      fullName: z.string().trim().min(2).max(100).optional(),
+      phone: z.string().trim().min(5).max(30).optional(),
       address: z.string().max(240).optional(),
     })
     .optional(),
@@ -30,8 +31,8 @@ export async function PATCH(
 ) {
   try {
     const actor = await requireTenantSession("sis:students:write");
-    const { id } = await context.params;
-    const body = await req.json();
+    const id = z.string().uuid().parse((await context.params).id);
+    const body = await readJson(req);
     const parsed = UpdateStudentSchema.parse(body);
 
     const student = await withTenantDb(
@@ -51,7 +52,7 @@ export async function DELETE(
 ) {
   try {
     const actor = await requireTenantSession("sis:students:write");
-    const { id } = await context.params;
+    const id = z.string().uuid().parse((await context.params).id);
 
     const result = await withTenantDb(
       actor.tenantId,

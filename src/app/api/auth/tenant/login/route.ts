@@ -4,9 +4,9 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { tenants } from "@/db/schema/platform";
 import { users } from "@/db/schema/tenant";
-import { signTenantJwt, TENANT_COOKIE_NAME } from "@/core/auth/jwt";
+import { signTenantJwt, TENANT_COOKIE_NAME, verifyTenantJwt } from "@/core/auth/jwt";
 import { burnPasswordCheck, verifyPassword } from "@/core/auth/password";
-import { tryResolveTenantSession } from "@/core/auth/session";
+import { revokeSessionSid, tryResolveTenantSession } from "@/core/auth/session";
 import { AuthError, DomainError, toApiErrorResponse } from "@/core/db/http-errors";
 import { withTenantDb } from "@/core/db/tenant-db";
 import { DEV_TENANT_COOKIE, resolveRequestTenant } from "@/core/saas/tenant-host";
@@ -125,6 +125,7 @@ export async function POST(req: NextRequest) {
       username: user.username,
       fullName: user.fullName,
       role: user.role,
+      tv: user.tokenVersion,
     });
 
     const response = NextResponse.json({
@@ -169,8 +170,18 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
+  const token = req.cookies.get(TENANT_COOKIE_NAME)?.value;
+  if (token) {
+    const decoded = verifyTenantJwt(token);
+    if (decoded) {
+      await revokeSessionSid(decoded.sid, decoded.exp).catch(() => undefined);
+    }
+  }
   const response = NextResponse.json({ ok: true });
   response.cookies.delete(TENANT_COOKIE_NAME);
+  if (process.env.NODE_ENV !== "production") {
+    response.cookies.delete(DEV_TENANT_COOKIE);
+  }
   return response;
 }

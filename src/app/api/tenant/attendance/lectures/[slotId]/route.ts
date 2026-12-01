@@ -10,7 +10,8 @@ const Body = z.object({
   date: isoDate,
   records: z
     .array(z.object({ studentId: z.string().uuid(), status: z.enum(["PRESENT", "ABSENT", "LATE", "EXCUSED"]) }))
-    .min(1, "There are no students in this class."),
+    .min(1, "There are no students in this class.")
+    .max(500),
 });
 
 export async function GET(req: NextRequest, ctx: Ctx) {

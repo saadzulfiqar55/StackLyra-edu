@@ -7,6 +7,7 @@ import {
   fromRupeeInput,
   inputClass,
   MODE_LABEL,
+  newIdempotencyKey,
   pkr,
   staffApi,
   todayIso,
@@ -65,6 +66,7 @@ export default function AdvancesPanel({
           issuedOn: form.issuedOn,
           paymentMode: form.mode,
           notes: form.notes,
+          idempotencyKey: newIdempotencyKey(),
         },
       });
       onNotify(`Advance recorded · voucher ${res.advance.voucherNo}. It will be recovered from payroll.`);

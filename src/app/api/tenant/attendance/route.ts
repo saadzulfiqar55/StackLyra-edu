@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireTenantSession } from "@/core/auth/session";
 import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
 import { withTenantDb } from "@/core/db/tenant-db";
+import { readJson } from "@/core/http/tenant-route";
 import { AttendanceService } from "@/modules/attendance/attendance.service";
 import { assertSectionInScope, teacherSectionScope } from "@/modules/timetable/teacher-scope";
 
@@ -17,24 +18,27 @@ const SubmitAttendanceSchema = z.object({
         remarks: z.string().max(120).optional(),
       })
     )
-    .min(1),
+    .min(1)
+    .max(500),
 });
 
 export async function GET(req: NextRequest) {
   try {
     const actor = await requireTenantSession("attendance:view");
-    const sectionId = req.nextUrl.searchParams.get("sectionId");
-    const date =
+    const rawSectionId = req.nextUrl.searchParams.get("sectionId");
+    const rawDate =
       req.nextUrl.searchParams.get("date") ||
       new Date().toISOString().slice(0, 10);
 
-    if (!sectionId) {
+    if (!rawSectionId) {
       throw new DomainError(
         "SECTION_REQUIRED",
         400,
         "sectionId query parameter is required."
       );
     }
+    const sectionId = z.string().uuid().parse(rawSectionId);
+    const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(rawDate);
 
     const data = await withTenantDb(
       actor.tenantId,
@@ -59,7 +63,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const actor = await requireTenantSession("attendance:mark");
-    const body = await req.json();
+    const body = await readJson(req);
     const parsed = SubmitAttendanceSchema.parse(body);
 
     const result = await withTenantDb(

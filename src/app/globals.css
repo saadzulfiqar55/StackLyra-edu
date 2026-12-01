@@ -315,7 +315,7 @@ select:-webkit-autofill {
   background: var(--md-outline);
 }
 
-/* Print Rules: 80mm Fee Receipt, A4 Challan, and Student ID Card */
+/* Print Rules: 80mm Fee Receipt, A4 Challan, Student ID Card, and /print/* Pages */
 @media print {
   body * {
     visibility: hidden;
@@ -325,8 +325,15 @@ select:-webkit-autofill {
   #printable-challan,
   #printable-challan *,
   #printable-id-card,
-  #printable-id-card * {
+  #printable-id-card *,
+  .print-root,
+  .print-root * {
     visibility: visible;
+  }
+  .print-root .no-print,
+  .print-root .no-print * {
+    display: none !important;
+    visibility: hidden !important;
   }
   #printable-receipt {
     position: absolute;

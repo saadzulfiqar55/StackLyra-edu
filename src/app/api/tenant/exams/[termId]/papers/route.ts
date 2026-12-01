@@ -14,12 +14,11 @@ type Ctx = { params: Promise<{ termId: string }> };
 export async function GET(req: NextRequest, ctx: Ctx) {
   const { termId } = await ctx.params;
   const classId = req.nextUrl.searchParams.get("classId");
-  const mine = req.nextUrl.searchParams.get("mine") === "1";
   return tenantRoute("exams:results:view", "read", async ({ tx, actor }) => ({
     papers: await ExamsService.listPapers(tx, actor.tenantId, z.string().uuid().parse(termId), {
       classId: classId ? z.string().uuid().parse(classId) : undefined,
-      // Teachers without exam management only ever see their own papers when asking for "mine".
-      teacherUserId: mine && !hasTenantPermission(actor.role, "exams:manage") ? actor.id : undefined,
+      // Teachers without exam management only ever see papers assigned to them.
+      teacherUserId: !hasTenantPermission(actor.role, "exams:manage") ? actor.id : undefined,
     }),
   }));
 }

@@ -99,11 +99,18 @@ export default function EduWorkspaceShell({
   const [autoSyncRequested, setAutoSyncRequested] = useState(false);
 
   const lastTenantIdRef = useRef<string | null>(null);
+  const lastActorIdRef = useRef<string | null>(null);
 
   const loadBootstrap = useCallback(async () => {
     try {
       const res = await fetch("/api/tenant/bootstrap", { cache: "no-store" });
       if (res.status === 401) {
+        if (lastTenantIdRef.current) {
+          void clearTenantWorkspaceCache(
+            lastTenantIdRef.current,
+            lastActorIdRef.current ?? undefined
+          );
+        }
         setNeedsLogin(true);
         setData(null);
         return;
@@ -117,8 +124,23 @@ export default function EduWorkspaceShell({
       setData(json);
       setNeedsLogin(false);
 
-      const { cacheKey } = tenantStorageKeys(json.tenant.id);
-      writeDurableTenantSnapshot(json.tenant.id, cacheKey, json);
+      // Strip high-sensitivity PII/staff/ledger payloads before persisting offline cache.
+      const { auditLogs: _omitAudit, ...restJson } = json as WorkspaceBootstrapData & {
+        auditLogs?: unknown[];
+      };
+      void _omitAudit;
+      const sanitizedCache: WorkspaceBootstrapData = {
+        ...restJson,
+        students: json.students.map((s) => ({
+          ...s,
+          bFormNo: "",
+          guardianAddress: "",
+        })),
+        users: [],
+        ledger: { accounts: [], entries: [], fiscalPeriods: [] },
+      };
+      const { cacheKey } = tenantStorageKeys(json.tenant.id, json.actor.id);
+      writeDurableTenantSnapshot(json.tenant.id, cacheKey, sanitizedCache);
       const pending = await readTenantOutboxAsync(json.tenant.id);
       setOutbox(pending);
       if (pending.some((i) => i.userId === json.actor.id && !i.failedAt)) {
@@ -126,14 +148,15 @@ export default function EduWorkspaceShell({
       }
     } catch {
       const lastTenantId = lastTenantIdRef.current;
-      if (lastTenantId) {
-        const { cacheKey } = tenantStorageKeys(lastTenantId);
+      const lastActorId = lastActorIdRef.current;
+      if (lastTenantId && lastActorId) {
+        const { cacheKey } = tenantStorageKeys(lastTenantId, lastActorId);
         const cached =
           await readDurableTenantSnapshotAsync<WorkspaceBootstrapData>(
             lastTenantId,
             cacheKey
           );
-        if (cached) {
+        if (cached && cached.actor?.id === lastActorId) {
           setData(cached);
           setSnackbar("Offline mode: showing last synced workspace snapshot.");
         }
@@ -147,7 +170,8 @@ export default function EduWorkspaceShell({
 
   useEffect(() => {
     lastTenantIdRef.current = data?.tenant.id ?? lastTenantIdRef.current;
-  }, [data?.tenant.id]);
+    lastActorIdRef.current = data?.actor.id ?? lastActorIdRef.current;
+  }, [data?.tenant.id, data?.actor.id]);
 
   useEffect(() => {
     void loadBootstrap();
@@ -307,9 +331,10 @@ export default function EduWorkspaceShell({
       return;
     }
     const tenantId = data?.tenant.id;
+    const currentActorId = data?.actor.id;
     await fetch("/api/auth/tenant/login", { method: "DELETE" }).catch(() => undefined);
     // Wipe cached student/guardian/fee data so the next person on this PC can't read it.
-    if (tenantId) await clearTenantWorkspaceCache(tenantId);
+    if (tenantId) await clearTenantWorkspaceCache(tenantId, currentActorId);
     setOutbox([]);
     setNeedsLogin(true);
     setData(null);

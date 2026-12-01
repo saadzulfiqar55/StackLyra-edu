@@ -23,11 +23,13 @@ export function parseHostHeader(rawHost: string | null): HostContext {
   const host = (rawHost || "").split(":")[0].trim().toLowerCase();
   const rootDomain = getRootDomain();
 
+  const isDev = process.env.NODE_ENV !== "production";
+
   if (!host || host === "localhost" || host === "127.0.0.1" || host === rootDomain || host === `www.${rootDomain}`) {
     return { kind: "marketing", slug: null, customDomain: null, host };
   }
 
-  if (host === `admin.${rootDomain}` || host === "admin.localhost") {
+  if (host === `admin.${rootDomain}` || (isDev && host === "admin.localhost")) {
     return { kind: "platform", slug: null, customDomain: null, host };
   }
 
@@ -38,7 +40,7 @@ export function parseHostHeader(rawHost: string | null): HostContext {
     }
   }
 
-  if (host.endsWith(".localhost")) {
+  if (isDev && host.endsWith(".localhost")) {
     const sub = host.slice(0, -".localhost".length);
     if (sub && !sub.includes(".")) {
       return { kind: "tenant", slug: sub, customDomain: null, host };

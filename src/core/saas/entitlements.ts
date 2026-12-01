@@ -9,7 +9,38 @@ import {
 } from "@/db/schema/platform";
 import { campuses } from "@/db/schema/tenant";
 import { students } from "@/db/schema/sis";
+import { staffMembers } from "@/db/schema/payroll";
 import { PlanLimitError } from "@/core/db/tenant-db";
+
+export const ALLOWED_OVERRIDE_KEYS = [
+  "max_students",
+  "max_staff",
+  "max_campuses",
+  "feature:payroll",
+  "feature:ledger",
+  "feature:parentPortal",
+  "feature:notifications",
+  "feature:multiCampus",
+  "feature:transport",
+  "feature:library",
+  "feature:customDomain",
+] as const;
+
+export type AllowedOverrideKey = (typeof ALLOWED_OVERRIDE_KEYS)[number];
+
+function parseQuotaOverride(val: unknown, fallback: number | null): number | null {
+  if (val === null) return null;
+  if (typeof val === "number" && Number.isInteger(val) && val >= 0) return val;
+  if (typeof val === "string" && /^\d+$/.test(val.trim())) return Number(val.trim());
+  return fallback;
+}
+
+function parseBoolOverride(val: unknown, fallback: boolean): boolean {
+  if (typeof val === "boolean") return val;
+  if (val === "true") return true;
+  if (val === "false") return false;
+  return fallback;
+}
 
 export interface ResolvedEntitlements {
   planCode: PlanCode;
@@ -81,18 +112,15 @@ export async function resolveTenantEntitlements(
 
   for (const ov of overrides) {
     if (ov.overrideKey === "max_students") {
-      base.maxStudents =
-        ov.overrideValue === null ? null : Number(ov.overrideValue);
+      base.maxStudents = parseQuotaOverride(ov.overrideValue, base.maxStudents);
     } else if (ov.overrideKey === "max_staff") {
-      base.maxStaff =
-        ov.overrideValue === null ? null : Number(ov.overrideValue);
+      base.maxStaff = parseQuotaOverride(ov.overrideValue, base.maxStaff);
     } else if (ov.overrideKey === "max_campuses") {
-      base.maxCampuses =
-        ov.overrideValue === null ? null : Number(ov.overrideValue);
+      base.maxCampuses = parseQuotaOverride(ov.overrideValue, base.maxCampuses);
     } else if (ov.overrideKey.startsWith("feature:")) {
       const featureKey = ov.overrideKey.slice("feature:".length) as keyof PlanFeatures;
       if (featureKey in base.features) {
-        base.features[featureKey] = Boolean(ov.overrideValue);
+        base.features[featureKey] = parseBoolOverride(ov.overrideValue, base.features[featureKey]);
       }
     }
   }
@@ -105,6 +133,7 @@ export async function assertStudentQuota(
   tenantId: string,
   additionalCount = 1
 ): Promise<ResolvedEntitlements> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`quota:students:${tenantId}`}))`);
   const ent = await resolveTenantEntitlements(tx, tenantId);
   if (ent.maxStudents === null) return ent;
 
@@ -124,10 +153,37 @@ export async function assertStudentQuota(
   return ent;
 }
 
+export async function assertStaffQuota(
+  tx: DbTransaction,
+  tenantId: string,
+  additionalCount = 1
+): Promise<ResolvedEntitlements> {
+  if (additionalCount <= 0) return resolveTenantEntitlements(tx, tenantId);
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`quota:staff:${tenantId}`}))`);
+  const ent = await resolveTenantEntitlements(tx, tenantId);
+  if (ent.maxStaff === null) return ent;
+
+  const [row] = await tx
+    .select({ total: count() })
+    .from(staffMembers)
+    .where(and(eq(staffMembers.tenantId, tenantId), eq(staffMembers.status, "ACTIVE")));
+
+  const current = Number(row?.total ?? 0);
+  if (current + additionalCount > ent.maxStaff) {
+    throw new PlanLimitError("PLAN_LIMIT_REACHED", {
+      metric: "active_staff",
+      current,
+      limit: ent.maxStaff,
+    });
+  }
+  return ent;
+}
+
 export async function assertCampusQuota(
   tx: DbTransaction,
   tenantId: string
 ): Promise<ResolvedEntitlements> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`quota:campuses:${tenantId}`}))`);
   const ent = await resolveTenantEntitlements(tx, tenantId);
   if (ent.maxCampuses === null) return ent;
 

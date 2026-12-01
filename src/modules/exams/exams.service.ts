@@ -80,7 +80,6 @@ async function classRoster(
         eq(enrollments.tenantId, tenantId),
         eq(enrollments.academicYearId, academicYearId),
         eq(enrollments.classId, classId),
-        eq(students.status, "ACTIVE"),
         filters.sectionId ? eq(enrollments.sectionId, filters.sectionId) : undefined,
         filters.studyGroupId ? eq(enrollments.studyGroupId, filters.studyGroupId) : undefined
       )
@@ -374,6 +373,10 @@ export const ExamsService = {
     actor: AuthenticatedTenantActor
   ) {
     const paper = await getPaper(tx, tenantId, paperId);
+    const term = await getTerm(tx, tenantId, paper.termId);
+    if (term.marksLocked) {
+      throw new DomainError("MARKS_LOCKED", 409, `Marks for "${term.name}" are locked. Unlock the term before modifying papers.`);
+    }
     const nextTotal = input.totalMarks ?? Number(paper.totalMarks);
     const nextPass = input.passMarks ?? Number(paper.passMarks);
     if (nextPass > nextTotal) {
@@ -430,6 +433,10 @@ export const ExamsService = {
 
   async deletePaper(tx: DbTransaction, tenantId: string, paperId: string, actor: AuthenticatedTenantActor) {
     const paper = await getPaper(tx, tenantId, paperId);
+    const term = await getTerm(tx, tenantId, paper.termId);
+    if (term.marksLocked) {
+      throw new DomainError("MARKS_LOCKED", 409, `Marks for "${term.name}" are locked. Unlock the term before deleting papers.`);
+    }
     const marks = await tx.execute<{ n: number }>(
       sql`SELECT count(*)::int AS n FROM exam_marks WHERE tenant_id = ${tenantId} AND paper_id = ${paper.id}`
     );
@@ -518,9 +525,21 @@ export const ExamsService = {
     entries: Array<{ studentId: string; obtained: number | null; isAbsent: boolean; remarks?: string }>,
     actor: AuthenticatedTenantActor
   ) {
-    const paper = await getPaper(tx, tenantId, paperId);
+    const [paper] = await tx
+      .select()
+      .from(examPapers)
+      .where(and(eq(examPapers.tenantId, tenantId), eq(examPapers.id, paperId)))
+      .limit(1)
+      .for("share");
+    if (!paper) throw new DomainError("PAPER_NOT_FOUND", 404, "Exam paper not found.");
     assertCanEnterMarks(actor, paper);
-    const term = await getTerm(tx, tenantId, paper.termId);
+    const [term] = await tx
+      .select()
+      .from(examTerms)
+      .where(and(eq(examTerms.tenantId, tenantId), eq(examTerms.id, paper.termId)))
+      .limit(1)
+      .for("share");
+    if (!term) throw new DomainError("TERM_NOT_FOUND", 404, "Exam term not found.");
     if (term.marksLocked) {
       throw new DomainError(
         "MARKS_LOCKED",
@@ -528,8 +547,9 @@ export const ExamsService = {
         `Marks for "${term.name}" are locked. Ask the principal to unlock them to make changes.`
       );
     }
+    const dedupedEntries = [...new Map(entries.map((e) => [e.studentId, e])).values()];
     const total = Number(paper.totalMarks);
-    for (const e of entries) {
+    for (const e of dedupedEntries) {
       if (!e.isAbsent && e.obtained !== null && (e.obtained < 0 || e.obtained > total)) {
         throw new DomainError("INVALID_MARKS", 400, `Marks must be between 0 and ${total}.`);
       }
@@ -539,7 +559,7 @@ export const ExamsService = {
       studyGroupId: paper.studyGroupId,
     });
     const allowed = new Set(roster.map((r) => r.studentId));
-    const stray = entries.filter((e) => !allowed.has(e.studentId));
+    const stray = dedupedEntries.filter((e) => !allowed.has(e.studentId));
     if (stray.length > 0) {
       throw new DomainError(
         "STUDENT_NOT_ON_PAPER",
@@ -548,8 +568,15 @@ export const ExamsService = {
       );
     }
 
-    const toClear = entries.filter((e) => !e.isAbsent && e.obtained === null && !(e.remarks ?? "").trim());
-    const toSave = entries.filter((e) => !toClear.includes(e));
+    const toClear: typeof dedupedEntries = [];
+    const toSave: typeof dedupedEntries = [];
+    for (const e of dedupedEntries) {
+      if (!e.isAbsent && e.obtained === null && !(e.remarks ?? "").trim()) {
+        toClear.push(e);
+      } else {
+        toSave.push(e);
+      }
+    }
     if (toClear.length) {
       await tx.delete(examMarks).where(
         and(

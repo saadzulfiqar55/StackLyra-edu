@@ -37,6 +37,15 @@ export async function POST(req: NextRequest) {
     const parsed = BulkUsersSchema.parse(body);
     for (const r of parsed.rows) assertCanAssignRole(actor.role, r.role);
 
+    // Pre-hash all passwords outside the DB transaction so we never hold a connection during scrypt.
+    const hashedRows = await Promise.all(
+      parsed.rows.map(async (r) => ({
+        ...r,
+        uname: r.username.trim().toLowerCase(),
+        passwordHash: await hashPassword(r.password),
+      }))
+    );
+
     const result = await withTenantDb(
       actor.tenantId,
       async (tx) => {
@@ -55,9 +64,9 @@ export async function POST(req: NextRequest) {
         let skipped = 0;
         const errors: string[] = [];
 
-        for (let i = 0; i < parsed.rows.length; i++) {
-          const r = parsed.rows[i];
-          const uname = r.username.trim().toLowerCase();
+        for (let i = 0; i < hashedRows.length; i++) {
+          const r = hashedRows[i];
+          const uname = r.uname;
           if (existingSet.has(uname)) {
             skipped += 1;
             errors.push(`Row ${i + 1}: Username "${uname}" already exists (skipped).`);
@@ -71,7 +80,7 @@ export async function POST(req: NextRequest) {
             email: r.email.trim().toLowerCase(),
             fullName: r.fullName.trim(),
             phone: r.phone?.trim() || "",
-            passwordHash: await hashPassword(r.password),
+            passwordHash: r.passwordHash,
             role: r.role,
             isActive: true,
           });

@@ -12,6 +12,7 @@ import {
   type StudentStatus,
 } from "@/db/schema/sis";
 import { feeChallans, feePayments } from "@/db/schema/finance";
+import { certificatesIssued, studentFeeItems, studentWalletEntries } from "@/db/schema/admissions";
 import { campuses } from "@/db/schema/tenant";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
@@ -267,7 +268,7 @@ export const SisService = {
     });
 
     const existingSectionEnrollments = await tx
-      .select({ id: enrollments.id })
+      .select({ rollNumber: enrollments.rollNumber })
       .from(enrollments)
       .where(
         and(
@@ -277,9 +278,15 @@ export const SisService = {
         )
       );
 
-    const rollNumber =
-      input.rollNumber?.trim() ||
-      String(existingSectionEnrollments.length + 1).padStart(2, "0");
+    let rollNumber = input.rollNumber?.trim() || "";
+    if (!rollNumber) {
+      const usedRolls = new Set(existingSectionEnrollments.map((e) => e.rollNumber));
+      let nextRoll = existingSectionEnrollments.length + 1;
+      while (usedRolls.has(String(nextRoll).padStart(2, "0"))) {
+        nextRoll += 1;
+      }
+      rollNumber = String(nextRoll).padStart(2, "0");
+    }
 
     const [enrollment] = await tx
       .insert(enrollments)
@@ -403,10 +410,17 @@ export const SisService = {
       .where(eq(students.tenantId, tenantId))
       .orderBy(desc(students.createdAt));
 
+    const [currentAy] = await tx
+      .select({ id: academicYears.id })
+      .from(academicYears)
+      .where(and(eq(academicYears.tenantId, tenantId), eq(academicYears.isCurrent, true)))
+      .limit(1);
+
     const enrollmentRows = await tx
       .select()
       .from(enrollments)
-      .where(eq(enrollments.tenantId, tenantId));
+      .where(eq(enrollments.tenantId, tenantId))
+      .orderBy(desc(enrollments.createdAt));
 
     const sgRows = await tx
       .select({
@@ -421,14 +435,27 @@ export const SisService = {
       })
       .from(studentGuardians)
       .innerJoin(guardians, eq(studentGuardians.guardianId, guardians.id))
-      .where(eq(studentGuardians.tenantId, tenantId));
+      .where(eq(studentGuardians.tenantId, tenantId))
+      .orderBy(desc(studentGuardians.isPrimary));
 
     const classMap = new Map(classRows.map((c) => [c.id, c]));
     const sectionMap = new Map(sectionRows.map((s) => [s.id, s]));
-    const enrollmentByStudent = new Map(
-      enrollmentRows.map((e) => [e.studentId, e])
-    );
-    const guardianByStudent = new Map(sgRows.map((g) => [g.studentId, g]));
+    // Prefer the current academic year's enrollment; fall back to the most recent historical enrollment.
+    const enrollmentByStudent = new Map<string, (typeof enrollmentRows)[number]>();
+    for (const e of enrollmentRows) {
+      const existing = enrollmentByStudent.get(e.studentId);
+      if (!existing) {
+        enrollmentByStudent.set(e.studentId, e);
+      } else if (currentAy && e.academicYearId === currentAy.id && existing.academicYearId !== currentAy.id) {
+        enrollmentByStudent.set(e.studentId, e);
+      }
+    }
+    const guardianByStudent = new Map<string, (typeof sgRows)[number]>();
+    for (const g of sgRows) {
+      if (!guardianByStudent.has(g.studentId)) {
+        guardianByStudent.set(g.studentId, g);
+      }
+    }
 
     const scopedSections = scope ? sectionRows.filter((s) => scope.has(s.id)) : sectionRows;
     const scopedClassIds = new Set(scopedSections.map((s) => s.classId));
@@ -781,6 +808,19 @@ export const SisService = {
       throw new DomainError("STUDENT_NOT_FOUND", 404, "Student not found.");
     }
 
+    const nextStatus = input.status ?? existing.status;
+    if (nextStatus !== existing.status) {
+      if (nextStatus !== "ACTIVE") {
+        throw new DomainError(
+          "USE_TRANSFER_FLOW",
+          400,
+          "Use the Transfer / Withdraw action to change a student's status to transferred, withdrawn, or graduated."
+        );
+      }
+      // Reactivating a previously inactive student counts against the tenant's active student quota.
+      await assertStudentQuota(tx, tenantId, 1);
+    }
+
     const [updated] = await tx
       .update(students)
       .set({
@@ -790,7 +830,7 @@ export const SisService = {
         bFormNo: input.bFormNo !== undefined ? input.bFormNo.trim() : existing.bFormNo,
         bloodGroup:
           input.bloodGroup !== undefined ? input.bloodGroup.trim() : existing.bloodGroup,
-        status: input.status ?? existing.status,
+        status: nextStatus,
         updatedAt: new Date(),
       })
       .where(and(eq(students.tenantId, tenantId), eq(students.id, studentId)))
@@ -811,7 +851,7 @@ export const SisService = {
         const [g] = await tx
           .select()
           .from(guardians)
-          .where(eq(guardians.id, link.guardianId))
+          .where(and(eq(guardians.tenantId, tenantId), eq(guardians.id, link.guardianId)))
           .limit(1);
         if (g) {
           await tx
@@ -825,12 +865,13 @@ export const SisService = {
                   ? input.guardian.address.trim()
                   : g.address,
             })
-            .where(eq(guardians.id, g.id));
+            .where(and(eq(guardians.tenantId, tenantId), eq(guardians.id, g.id)));
         }
       }
     }
 
-    if (input.classId || input.sectionId || input.rollNumber) {
+    const reactivating = nextStatus === "ACTIVE" && existing.status !== "ACTIVE";
+    if (input.classId || input.sectionId || input.rollNumber || reactivating) {
       const ay = await this.getCurrentAcademicYear(tx, tenantId);
       const [enr] = await tx
         .select()
@@ -844,14 +885,54 @@ export const SisService = {
         )
         .limit(1);
       if (enr) {
+        const targetClassId = input.classId || enr.classId;
+        const targetSectionId = input.sectionId || enr.sectionId;
+        let nextCampusId = enr.campusId;
+
+        // Verify target (classId, sectionId) belong to this tenant and match each other
+        // (PostgreSQL FK checks bypass RLS, so explicit tenant ownership verification is required).
+        if (input.classId || input.sectionId) {
+          const [cls] = await tx
+            .select({ id: classes.id, campusId: classes.campusId })
+            .from(classes)
+            .where(and(eq(classes.tenantId, tenantId), eq(classes.id, targetClassId)))
+            .limit(1);
+          if (!cls) {
+            throw new DomainError("CLASS_NOT_FOUND", 404, "Selected class not found.");
+          }
+          const [sec] = await tx
+            .select({ id: sections.id })
+            .from(sections)
+            .where(
+              and(
+                eq(sections.tenantId, tenantId),
+                eq(sections.id, targetSectionId),
+                eq(sections.classId, targetClassId)
+              )
+            )
+            .limit(1);
+          if (!sec) {
+            throw new DomainError(
+              "INVALID_CLASS_SECTION",
+              400,
+              "Selected section does not belong to the chosen class."
+            );
+          }
+          nextCampusId = cls.campusId;
+        }
+
+        const classChanged = targetClassId !== enr.classId;
         await tx
           .update(enrollments)
           .set({
-            classId: input.classId || enr.classId,
-            sectionId: input.sectionId || enr.sectionId,
+            campusId: nextCampusId,
+            classId: targetClassId,
+            sectionId: targetSectionId,
             rollNumber: input.rollNumber?.trim() || enr.rollNumber,
+            ...(classChanged ? { studyGroupId: null } : {}),
+            ...(reactivating ? { status: "ENROLLED" as const } : {}),
           })
-          .where(eq(enrollments.id, enr.id));
+          .where(and(eq(enrollments.tenantId, tenantId), eq(enrollments.id, enr.id)));
       }
     }
 
@@ -904,14 +985,38 @@ export const SisService = {
         )
       );
 
+    const [walletCount] = await tx
+      .select({ total: count() })
+      .from(studentWalletEntries)
+      .where(
+        and(eq(studentWalletEntries.tenantId, tenantId), eq(studentWalletEntries.studentId, studentId))
+      );
+
+    const [feeItemCount] = await tx
+      .select({ total: count() })
+      .from(studentFeeItems)
+      .where(
+        and(eq(studentFeeItems.tenantId, tenantId), eq(studentFeeItems.studentId, studentId))
+      );
+
+    const [certCount] = await tx
+      .select({ total: count() })
+      .from(certificatesIssued)
+      .where(
+        and(eq(certificatesIssued.tenantId, tenantId), eq(certificatesIssued.studentId, studentId))
+      );
+
     if (
       Number(paymentCount?.total ?? 0) > 0 ||
-      Number(activeChallanCount?.total ?? 0) > 0
+      Number(activeChallanCount?.total ?? 0) > 0 ||
+      Number(walletCount?.total ?? 0) > 0 ||
+      Number(feeItemCount?.total ?? 0) > 0 ||
+      Number(certCount?.total ?? 0) > 0
     ) {
       throw new DomainError(
         "STUDENT_HAS_FINANCIAL_RECORDS",
         409,
-        `Cannot permanently delete ${existing.admissionNo} because fee challans or payment receipts exist. Void unpaid challans or use Transfer / Withdraw instead.`
+        `Cannot permanently delete ${existing.admissionNo} because fee challans, receipts, wallet entries, scheduled charges, or issued certificates exist. Use Transfer / Withdraw instead.`
       );
     }
 
