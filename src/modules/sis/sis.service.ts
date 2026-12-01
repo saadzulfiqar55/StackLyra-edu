@@ -362,8 +362,13 @@ export const SisService = {
   async listDirectory(
     tx: DbTransaction,
     tenantId: string,
-    options: { includeSensitive: boolean }
+    options: {
+      includeSensitive: boolean;
+      /** Teachers: only these sections (and their classes and students). null = whole school. */
+      sectionScope?: Set<string> | null;
+    }
   ) {
+    const scope = options.sectionScope ?? null;
     const classRows = await tx
       .select()
       .from(classes)
@@ -409,10 +414,19 @@ export const SisService = {
     );
     const guardianByStudent = new Map(sgRows.map((g) => [g.studentId, g]));
 
+    const scopedSections = scope ? sectionRows.filter((s) => scope.has(s.id)) : sectionRows;
+    const scopedClassIds = new Set(scopedSections.map((s) => s.classId));
+    const scopedStudents = scope
+      ? studentRows.filter((s) => {
+          const enr = enrollmentByStudent.get(s.id);
+          return !!enr && scope.has(enr.sectionId);
+        })
+      : studentRows;
+
     return {
-      classes: classRows,
-      sections: sectionRows,
-      students: studentRows.map((s) => {
+      classes: scope ? classRows.filter((c) => scopedClassIds.has(c.id)) : classRows,
+      sections: scopedSections,
+      students: scopedStudents.map((s) => {
         const enr = enrollmentByStudent.get(s.id);
         const cls = enr ? classMap.get(enr.classId) : undefined;
         const sec = enr ? sectionMap.get(enr.sectionId) : undefined;

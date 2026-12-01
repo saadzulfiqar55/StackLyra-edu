@@ -4,6 +4,7 @@ import { requireTenantSession } from "@/core/auth/session";
 import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
 import { withTenantDb } from "@/core/db/tenant-db";
 import { AttendanceService } from "@/modules/attendance/attendance.service";
+import { assertSectionInScope, teacherSectionScope } from "@/modules/timetable/teacher-scope";
 
 const SubmitAttendanceSchema = z.object({
   sectionId: z.string().uuid(),
@@ -37,13 +38,15 @@ export async function GET(req: NextRequest) {
 
     const data = await withTenantDb(
       actor.tenantId,
-      (tx) =>
-        AttendanceService.getSectionAttendance(
+      async (tx) => {
+        assertSectionInScope(await teacherSectionScope(tx, actor.tenantId, actor), sectionId);
+        return AttendanceService.getSectionAttendance(
           tx,
           actor.tenantId,
           sectionId,
           date
-        ),
+        );
+      },
       { mode: "read", actorUserId: actor.id }
     );
 
@@ -61,13 +64,10 @@ export async function POST(req: NextRequest) {
 
     const result = await withTenantDb(
       actor.tenantId,
-      (tx) =>
-        AttendanceService.submitSectionAttendance(
-          tx,
-          actor.tenantId,
-          parsed,
-          actor
-        ),
+      async (tx) => {
+        assertSectionInScope(await teacherSectionScope(tx, actor.tenantId, actor), parsed.sectionId);
+        return AttendanceService.submitSectionAttendance(tx, actor.tenantId, parsed, actor);
+      },
       { mode: "write", actorUserId: actor.id }
     );
 

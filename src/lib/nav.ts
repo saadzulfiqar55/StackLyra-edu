@@ -36,6 +36,12 @@ export const EDU_NAV_ITEMS: EduNavItemConfig[] = [
     section: "PRIMARY",
   },
   {
+    key: "timetable",
+    label: "Timetable",
+    permission: "timetable:view",
+    section: "PRIMARY",
+  },
+  {
     key: "staff",
     label: "Staff & Payroll",
     permission: "staff:view",

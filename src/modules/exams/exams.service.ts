@@ -605,7 +605,9 @@ export const ExamsService = {
     termId: string,
     classId: string,
     sectionId: string | null,
-    tenant: { name: string; settings: unknown }
+    tenant: { name: string; settings: unknown },
+    /** Teachers: only results of students in these sections. null = whole class. */
+    sectionScope: Set<string> | null = null
   ) {
     const term = await getTerm(tx, tenantId, termId);
     const [cls] = await tx
@@ -654,7 +656,7 @@ export const ExamsService = {
       bands
     );
     const results: Array<StudentResult & { teacherRemarks: string; principalRemarks: string }> = all
-      .filter((r) => !sectionId || r.sectionId === sectionId)
+      .filter((r) => (!sectionId || r.sectionId === sectionId) && (!sectionScope || sectionScope.has(r.sectionId)))
       .map((r) => ({
         ...r,
         teacherRemarks: remarksByStudent.get(r.studentId)?.teacherRemarks ?? "",
@@ -692,7 +694,8 @@ export const ExamsService = {
     tenantId: string,
     termId: string,
     input: { studentId: string; teacherRemarks: string; principalRemarks?: string },
-    actor: AuthenticatedTenantActor
+    actor: AuthenticatedTenantActor,
+    sectionScope: Set<string> | null = null
   ) {
     const term = await getTerm(tx, tenantId, termId);
     const [stu] = await tx
@@ -701,6 +704,22 @@ export const ExamsService = {
       .where(and(eq(students.tenantId, tenantId), eq(students.id, input.studentId)))
       .limit(1);
     if (!stu) throw new DomainError("STUDENT_NOT_FOUND", 404, "Student not found.");
+    if (sectionScope) {
+      const [enr] = await tx
+        .select({ sectionId: enrollments.sectionId })
+        .from(enrollments)
+        .where(
+          and(
+            eq(enrollments.tenantId, tenantId),
+            eq(enrollments.academicYearId, term.academicYearId),
+            eq(enrollments.studentId, stu.id)
+          )
+        )
+        .limit(1);
+      if (!enr || !sectionScope.has(enr.sectionId)) {
+        throw new DomainError("SECTION_NOT_ASSIGNED", 403, "You can only write remarks for students in the sections you teach.");
+      }
+    }
     await tx
       .insert(examResultRemarks)
       .values({

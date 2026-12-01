@@ -14,6 +14,7 @@ import { attendanceRecords, attendanceSessions } from "@/db/schema/attendance";
 import { SisService } from "@/modules/sis/sis.service";
 import { FeesService } from "@/modules/fees/fees.service";
 import { AccountingService } from "@/modules/accounting/accounting.service";
+import { teacherSectionScope } from "@/modules/timetable/teacher-scope";
 
 const EMPTY_FEES = { feeHeads: [], structures: [], discounts: [], challans: [], payments: [] };
 const EMPTY_LEDGER = { accounts: [], entries: [], fiscalPeriods: [] };
@@ -76,9 +77,11 @@ async function loadWorkspace(tenantId: string, userId: string, role: TenantRole)
       // 2. Classes, sections, students + today's attendance
       canViewStudents || canViewAttendance
         ? read(async (tx) => {
+            const sectionScope = await teacherSectionScope(tx, tenantId, { id: userId, role });
             const directory = canViewStudents
               ? await SisService.listDirectory(tx, tenantId, {
                   includeSensitive: hasTenantPermission(role, "sis:students:write"),
+                  sectionScope,
                 })
               : EMPTY_DIRECTORY;
             if (!canViewAttendance) return { directory, sessions: [], records: [] };
@@ -102,6 +105,15 @@ async function loadWorkspace(tenantId: string, userId: string, role: TenantRole)
                   eq(attendanceSessions.attendanceDate, todayIso)
                 )
               );
+            if (sectionScope) {
+              const allowed = sessions.filter((x) => sectionScope.has(x.sectionId));
+              const allowedIds = new Set(allowed.map((x) => x.id));
+              return {
+                directory,
+                sessions: allowed,
+                records: recordRows.map((r) => r.record).filter((r) => allowedIds.has(r.sessionId)),
+              };
+            }
             return { directory, sessions, records: recordRows.map((r) => r.record) };
           })
         : Promise.resolve({ directory: EMPTY_DIRECTORY, sessions: [], records: [] }),

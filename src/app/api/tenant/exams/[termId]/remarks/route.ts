@@ -3,6 +3,7 @@ import { z } from "zod";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { ExamsService } from "@/modules/exams/exams.service";
+import { teacherSectionScope } from "@/modules/timetable/teacher-scope";
 
 const Body = z.object({
   studentId: z.string().uuid(),
@@ -20,6 +21,6 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
       teacherRemarks: body.teacherRemarks,
       // Only exam managers (principal / owner) may write the principal's remarks.
       principalRemarks: hasTenantPermission(actor.role, "exams:manage") ? body.principalRemarks : undefined,
-    }, actor);
+    }, actor, await teacherSectionScope(tx, actor.tenantId, actor));
   });
 }

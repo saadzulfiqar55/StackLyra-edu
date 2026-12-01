@@ -153,7 +153,7 @@ Each phase ships end to end: schema with RLS, permissions, APIs, UI, print views
 |---|---|---|
 | **1. Academic core** (done) | Subjects, study groups, subjects per student. **Exams:** sessions, tests per class with a teacher per subject, total marks, schedule, syllabus. **Date sheets, award lists, marks entry, grading scales, result cards / progress reports** (customisable, with teacher remarks, positions). | 2 wks |
 | **2. Staff & payroll** (done) | Staff profiles separate from logins, staff attendance, salary heads/plans, monthly salary run with advances and partial payments **posted to the ledger**, payslips, salary sheet. Leave applications. | 1.5 wks |
-| **3. Timetable** | Sessions, periods, breaks, teacher-subject-section assignment with clash detection, print/share. Also delivers **teacher scoping** (teachers see only their sections) and **subject-wise attendance**. | 1 wk |
+| **3. Timetable** (done) | Sessions, periods, breaks, teacher-subject-section assignment with clash detection, print/share. Also delivers **teacher scoping** (teachers see only their sections) and **subject-wise attendance**. | 1 wk |
 | **4. Admissions & fee depth** | Inquiry pipeline and **online admission link**, **family ID / sibling grouping and family billing**, per-student fee plans with annual instalments, security deposit and advances, **late-fee fines**, custom fields, **certificate designer**. | 2 wks |
 | **5. School operations** | Daily diary and homework, circulars, news, calendar, documents, complaints, visitor log, student/employee of the month, warning letters. | 1 wk |
 | **6. Reports centre** | Attendance, fee collection (date/particular/class), expected revenue, exam analytics, staff and payroll reports, with print and CSV/PDF export. | 1 wk |

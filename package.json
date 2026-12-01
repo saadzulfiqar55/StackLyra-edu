@@ -12,7 +12,8 @@
     "db:migrate": "tsx scripts/db-migrate.ts",
     "db:verify-rls": "tsx scripts/verify-rls.ts",
     "db:verify-exams": "tsx scripts/verify-exams.ts",
-    "db:verify-payroll": "tsx scripts/verify-payroll.ts"
+    "db:verify-payroll": "tsx scripts/verify-payroll.ts",
+    "db:verify-timetable": "tsx scripts/verify-timetable.ts"
   },
   "dependencies": {
     "dotenv": "^16.4.7",

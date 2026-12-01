@@ -19,8 +19,10 @@ import {
   writeDurableTenantSnapshot,
 } from "@/lib/crash-safe-store";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
+import LectureAttendancePanel from "./LectureAttendancePanel";
+import SubjectReportPanel from "./SubjectReportPanel";
 
-export default function AttendanceView({
+function DailyAttendance({
   data,
   onReload,
   onNotify,
@@ -220,7 +222,12 @@ export default function AttendanceView({
           />
         </div>
 
-        {sectionStudents.length === 0 ? (
+        {data.sections.length === 0 && data.actor.role === "TEACHER" ? (
+          <EmptyState
+            title="You aren't assigned to a section"
+            subtitle="Ask your Principal to make you a class teacher or add you to the timetable."
+          />
+        ) : sectionStudents.length === 0 ? (
           <EmptyState
             title="No students in this section yet"
             subtitle="Create classes and admit students under Students & SIS first."
@@ -270,6 +277,29 @@ export default function AttendanceView({
           <code className="font-mono">stacklyra_{data.tenant.id}_db</code> before network sync.
         </span>
       </div>
+    </div>
+  );
+}
+
+type AttendanceMode = "DAILY" | "SUBJECT" | "REPORT";
+
+/** Attendance hub: daily class roll call, subject-wise (per period) roll call, and the subject-wise report. */
+export default function AttendanceView(props: React.ComponentProps<typeof DailyAttendance>) {
+  const [mode, setMode] = useState<AttendanceMode>("DAILY");
+  return (
+    <div className="space-y-4">
+      <SegmentedButton
+        value={mode}
+        onChange={setMode}
+        options={[
+          { value: "DAILY", label: "Daily roll call" },
+          { value: "SUBJECT", label: "Subject-wise" },
+          { value: "REPORT", label: "Subject report" },
+        ]}
+      />
+      {mode === "DAILY" && <DailyAttendance {...props} />}
+      {mode === "SUBJECT" && <LectureAttendancePanel data={props.data} onNotify={props.onNotify} />}
+      {mode === "REPORT" && <SubjectReportPanel data={props.data} onNotify={props.onNotify} />}
     </div>
   );
 }

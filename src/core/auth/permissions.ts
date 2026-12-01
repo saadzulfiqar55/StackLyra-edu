@@ -20,6 +20,8 @@ export type EduPermission =
   | "staff:attendance:mark"
   | "payroll:view"
   | "payroll:manage"
+  | "timetable:view"
+  | "timetable:manage"
   | "attendance:mark"
   | "accounting:ledger:view"
   | "accounting:journal:post"
@@ -58,6 +60,8 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "staff:attendance:mark",
     "payroll:view",
     "payroll:manage",
+    "timetable:view",
+    "timetable:manage",
   ],
   PRINCIPAL: [
     "sis:students:view",
@@ -79,6 +83,8 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "staff:view",
     "staff:manage",
     "staff:attendance:mark",
+    "timetable:view",
+    "timetable:manage",
   ],
   ACCOUNTANT: [
     "sis:students:view",
@@ -101,6 +107,7 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "attendance:mark",
     "exams:marks:enter",
     "exams:results:view",
+    "timetable:view",
   ],
   // PARENT has no workspace permissions until a parent portal exists that
   // scopes every read to the parent's own children (guardians.portal_user_id).
@@ -145,6 +152,8 @@ export const PERMISSION_LABELS: Record<EduPermission, string> = {
   "staff:attendance:mark": "mark staff attendance",
   "payroll:view": "view salaries and payroll",
   "payroll:manage": "set salaries, issue advances and run payroll",
+  "timetable:view": "view the timetable",
+  "timetable:manage": "build and change the timetable",
   "accounting:ledger:view": "view the accounting ledger",
   "accounting:journal:post": "post journal vouchers",
   "accounting:journal:reverse": "reverse journal vouchers",
