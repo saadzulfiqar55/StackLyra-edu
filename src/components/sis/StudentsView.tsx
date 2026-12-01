@@ -1146,7 +1146,7 @@ export default function StudentsView({
                     Official Student Identity Card
                   </div>
                 </div>
-                <BadgeCheck className="w-6 h-6 text-md-primary" />
+                <BadgeCheck className="w-6 h-6 text-md-primary shrink-0" />
               </div>
               <div className="space-y-1 text-xs">
                 <div className="text-base font-semibold text-md-on-surface">

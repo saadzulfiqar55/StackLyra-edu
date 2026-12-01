@@ -110,7 +110,7 @@ export default function BillingView({
               className="h-9 px-4 rounded-full bg-md-secondary-container text-md-on-secondary-container text-xs font-semibold inline-flex items-center shrink-0 whitespace-nowrap gap-1.5 hover:bg-md-primary-container transition"
             >
               <span>Compare &amp; Purchase on stacklyra.com</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
+              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
             </a>
             <StatusChip
               label={`${data.entitlements.planName} · ${data.tenant.status}`}
@@ -154,7 +154,7 @@ export default function BillingView({
       {/* Plan Upgrade & IBFT Proforma */}
       <Card className="space-y-4">
         <div className="flex items-center gap-2.5">
-          <CreditCard className="w-5 h-5 text-md-primary" />
+          <CreditCard className="w-5 h-5 text-md-primary shrink-0" />
           <h3 className="text-base font-semibold">
             Upgrade or Renew via IBFT Bank Transfer
           </h3>
@@ -180,7 +180,7 @@ export default function BillingView({
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-sm">{p.name}</span>
                   {selectedPlan === p.code && (
-                    <CheckCircle2 className="w-4 h-4 text-md-primary" />
+                    <CheckCircle2 className="w-4 h-4 text-md-primary shrink-0" />
                   )}
                 </div>
                 <div className="font-mono text-lg font-semibold mt-1">
@@ -219,7 +219,7 @@ export default function BillingView({
 
         <div className="p-4 rounded-xl bg-md-surface-container-low text-xs space-y-1">
           <div className="font-semibold flex items-center gap-1.5 text-md-on-surface">
-            <Building2 className="w-4 h-4 text-md-primary" />
+            <Building2 className="w-4 h-4 text-md-primary shrink-0" />
             StackLyra IBFT / Raast Bank Instructions
           </div>
           <div className="text-md-on-surface-variant">

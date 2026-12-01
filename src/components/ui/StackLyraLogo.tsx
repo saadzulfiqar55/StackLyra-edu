@@ -18,7 +18,7 @@ export function StackLyraLogo({ size = 40, className }: StackLyraLogoProps) {
       viewBox="0 0 64 64"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className={className}
+      className={`shrink-0 ${className ?? ""}`.trim()}
       aria-hidden="true"
     >
       <rect x="2" y="2" width="60" height="60" rx="16" fill="#0e1b3d" />

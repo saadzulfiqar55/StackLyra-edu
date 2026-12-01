@@ -74,7 +74,7 @@ export function Checkbox({
         e.stopPropagation();
         onChange(!checked);
       }}
-      className={`w-[18px] h-[18px] rounded-[4px] flex items-center justify-center transition-all duration-150 ${
+      className={`w-[18px] h-[18px] rounded-[4px] flex items-center justify-center shrink-0 transition-all duration-150 ${
         checked
           ? "bg-md-primary text-md-on-primary shadow-2xs"
           : "border border-md-outline-variant bg-md-surface-container-lowest hover:border-md-primary"

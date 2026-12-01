@@ -271,7 +271,7 @@ function DailyAttendance({
         )}
       </Card>
       <div className="text-xs text-md-on-surface-variant flex items-center gap-1.5">
-        <CalendarCheck2 className="w-3.5 h-3.5 text-md-primary" />
+        <CalendarCheck2 className="w-3.5 h-3.5 text-md-primary shrink-0" />
         <span>
           Every tap is durably mirrored to{" "}
           <code className="font-mono">stacklyra_{data.tenant.id}_db</code> before network sync.

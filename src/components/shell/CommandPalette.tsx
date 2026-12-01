@@ -109,9 +109,9 @@ export default function CommandPalette({
                   }}
                   className="w-full px-3 py-2.5 rounded-xl hover:bg-md-secondary-container text-md-on-surface flex items-center justify-between transition"
                 >
-                  <div className="flex items-center gap-3">
-                    <LayoutDashboard className="w-4 h-4 text-md-primary" />
-                    <span className="font-medium">{nav.label}</span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <LayoutDashboard className="w-4 h-4 text-md-primary shrink-0" />
+                    <span className="font-medium truncate">{nav.label}</span>
                   </div>
                   <span className="text-xs text-md-on-surface-variant">Open →</span>
                 </button>
@@ -134,9 +134,9 @@ export default function CommandPalette({
                   }}
                   className="w-full px-3 py-2.5 rounded-xl hover:bg-md-surface-container-low text-md-on-surface flex items-center justify-between transition"
                 >
-                  <div className="flex items-center gap-3">
-                    <GraduationCap className="w-4 h-4 text-md-primary" />
-                    <span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <GraduationCap className="w-4 h-4 text-md-primary shrink-0" />
+                    <span className="truncate">
                       {s.firstName} {s.lastName}
                     </span>
                     <span className="font-mono text-xs text-md-on-surface-variant">
@@ -167,9 +167,9 @@ export default function CommandPalette({
                   }}
                   className="w-full px-3 py-2.5 rounded-xl hover:bg-md-surface-container-low text-md-on-surface flex items-center justify-between transition"
                 >
-                  <div className="flex items-center gap-3">
-                    <Receipt className="w-4 h-4 text-md-primary" />
-                    <span className="font-mono font-medium">{c.challanNo}</span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Receipt className="w-4 h-4 text-md-primary shrink-0" />
+                    <span className="font-mono font-medium shrink-0">{c.challanNo}</span>
                     <span className="text-xs text-md-on-surface-variant">
                       {c.billingMonth}
                     </span>

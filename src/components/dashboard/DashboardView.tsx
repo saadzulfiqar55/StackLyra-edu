@@ -344,11 +344,11 @@ export default function DashboardView({
 
             <div className="flex items-center gap-4 text-xs text-md-on-surface-variant">
               <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-xs bg-md-primary-container inline-block" />
+                <span className="w-3 h-3 rounded-xs bg-md-primary-container inline-block shrink-0" />
                 <span>Previous months</span>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-xs bg-md-primary-strong inline-block" />
+                <span className="w-3 h-3 rounded-xs bg-md-primary-strong inline-block shrink-0" />
                 <span>Current month ({currentMonthShort})</span>
               </div>
             </div>

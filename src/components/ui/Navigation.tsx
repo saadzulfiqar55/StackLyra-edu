@@ -251,7 +251,7 @@ export function EmptyState({
   return (
     <div className="py-10 sm:py-12 px-4 text-center flex flex-col items-center md-anim-fade">
       {icon && (
-        <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-[20px] sm:rounded-[22px] bg-md-primary-container text-md-primary flex items-center justify-center mb-4">
+        <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-[20px] sm:rounded-[22px] bg-md-primary-container text-md-primary flex items-center justify-center shrink-0 mb-4">
           {icon}
         </div>
       )}

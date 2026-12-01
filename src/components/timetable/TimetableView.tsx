@@ -286,7 +286,7 @@ function CreateTimetableDialog({
     <div className="fixed inset-0 z-50 bg-md-on-surface/40 flex items-center justify-center p-4" role="dialog" aria-modal="true">
       <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4">
         <div className="flex items-center gap-3">
-          <CalendarClock className="w-5 h-5 text-md-primary" />
+          <CalendarClock className="w-5 h-5 text-md-primary shrink-0" />
           <h3 className="text-base font-semibold">New timetable</h3>
         </div>
         <label className="block text-xs space-y-1">

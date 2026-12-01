@@ -200,7 +200,7 @@ export default function PayrollPanel({ canManage, onNotify }: { canManage: boole
                 <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className={`${inputClass} w-40`} />
               </label>
               <label className="flex items-center gap-2 text-xs h-9">
-                <input type="checkbox" checked={deductAbsences} onChange={(e) => setDeductAbsences(e.target.checked)} className="w-4 h-4" />
+                <input type="checkbox" checked={deductAbsences} onChange={(e) => setDeductAbsences(e.target.checked)} className="w-4 h-4 shrink-0" />
                 Deduct absences
               </label>
               <Button variant="filled" size="sm" disabled={busy || !month} onClick={createRun} icon={<Wallet className="w-4 h-4" />}>

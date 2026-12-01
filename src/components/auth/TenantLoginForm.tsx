@@ -123,7 +123,7 @@ export default function TenantLoginForm({
                       className="inline-flex items-center gap-1 text-xs font-medium text-md-primary hover:underline"
                     >
                       <span>Get a Plan on stacklyra.com</span>
-                      <ArrowUpRight className="w-3.5 h-3.5" />
+                      <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
                     </a>
                   </div>
                   <p className="text-sm text-md-on-surface leading-relaxed">
@@ -160,7 +160,7 @@ export default function TenantLoginForm({
           {/* Role Capabilities Box (Matches StackLyra ERP AuthScreen bottom box) */}
           <Card variant="tonal" className="mt-6 p-4! space-y-1.5">
             <div className="text-sm font-medium text-md-on-surface flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-md-primary" strokeWidth={1.8} />
+              <ShieldCheck className="w-4 h-4 text-md-primary shrink-0" strokeWidth={1.8} />
               {previewRole === "TENANT_OWNER" ? "OWNER" : previewRole}{" "}
               RBAC Hierarchy Permissions:
             </div>

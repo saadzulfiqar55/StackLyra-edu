@@ -572,9 +572,9 @@ export default function FeesView({
 
       {subTab === "CHALLANS" && (
         <Card className="max-w-2xl space-y-4">
-          <div className="flex items-center gap-2.5">
-            <Receipt className="w-5 h-5 text-md-primary" />
-            <div>
+          <div className="flex items-start gap-2.5">
+            <Receipt className="w-5 h-5 text-md-primary shrink-0 mt-0.5" />
+            <div className="min-w-0">
               <h3 className="text-base font-semibold">
                 Batch Monthly Challan Generator
               </h3>
@@ -727,7 +727,7 @@ export default function FeesView({
                   ? "Edit Scholarship / Discount"
                   : "Scholarships & Fee Discounts"}
               </h3>
-              <Percent className="w-4 h-4 text-md-primary" />
+              <Percent className="w-4 h-4 text-md-primary shrink-0" />
             </div>
             {!canManageDiscounts ? (
               <div className="text-xs text-md-on-surface-variant p-4 rounded-xl bg-md-surface-container-low">

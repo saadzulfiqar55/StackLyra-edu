@@ -129,7 +129,7 @@ function SignupWizardInner() {
               href="/"
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-md-primary hover:underline mb-2"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
               Back to StackLyra Edu
             </Link>
             <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em]">
@@ -274,7 +274,7 @@ function SignupWizardInner() {
 
             <div className="flex items-center justify-between flex-wrap gap-3 pt-2">
               <div className="flex items-center gap-2 text-xs text-md-on-surface-variant">
-                <CheckCircle2 className="w-4 h-4 text-md-primary" />
+                <CheckCircle2 className="w-4 h-4 text-md-primary shrink-0" />
                 <span>Seeds only Chart of Accounts, Fiscal Period & Fee Heads</span>
               </div>
               <Button

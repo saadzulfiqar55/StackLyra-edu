@@ -287,7 +287,7 @@ export function BulkImportModal<T>({
           {result && (
             <div className="p-3.5 rounded-xl bg-md-success-container text-md-on-success-container text-xs space-y-1">
               <div className="font-semibold flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" />
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{result.summaryText}</span>
               </div>
               {result.errors && result.errors.length > 0 && (
