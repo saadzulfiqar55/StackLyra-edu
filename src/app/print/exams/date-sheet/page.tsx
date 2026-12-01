@@ -3,7 +3,7 @@
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { examApi } from "@/components/exams/exam-api";
-import { PrintShell, SchoolHeader, formatDate } from "@/components/exams/PrintShell";
+import { PrintShell, SchoolHeader, formatDate, isPrintUuid } from "@/components/exams/PrintShell";
 
 interface DateSheet {
   school: { name: string; address: string; phone: string };
@@ -28,7 +28,16 @@ function DateSheetInner() {
   useEffect(() => {
     const termId = params.get("termId");
     const classId = params.get("classId");
-    examApi<DateSheet>(`/api/tenant/exams/${termId}/date-sheet${classId ? `?classId=${classId}` : ""}`)
+    if (!isPrintUuid(termId)) {
+      setError("Invalid or missing exam term ID.");
+      return;
+    }
+    if (classId && !isPrintUuid(classId)) {
+      setError("Invalid class ID.");
+      return;
+    }
+    const qs = classId ? `?classId=${encodeURIComponent(classId)}` : "";
+    examApi<DateSheet>(`/api/tenant/exams/${encodeURIComponent(termId)}/date-sheet${qs}`)
       .then(setData)
       .catch((e) => setError((e as Error).message));
   }, [params]);

@@ -17,7 +17,8 @@ import { campuses } from "@/db/schema/tenant";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
-import { nextDocumentNumber, nextFamilyCode } from "@/core/db/sequences";
+import { nextDocumentNumber, nextDocumentNumbers, nextFamilyCode } from "@/core/db/sequences";
+import { schoolTodayIso } from "@/core/time";
 import { assertStudentQuota } from "@/core/saas/entitlements";
 
 export interface CreateStudentInput {
@@ -1114,10 +1115,30 @@ export const SisService = {
       usedRollsBySection.set(e.sectionId, set);
     }
 
+    // Preload all tenant guardians once into an in-memory map (eliminates N unindexed regex table scans).
+    const existingGuardians = await tx
+      .select()
+      .from(guardians)
+      .where(eq(guardians.tenantId, tenantId));
+    const guardianKey = (fullName: string, phone: string) => {
+      const digits = phone.replace(/\D/g, "").slice(-10);
+      if (digits.length < 7) return null;
+      return `${fullName.trim().toLowerCase()}:${digits}`;
+    };
+    const guardianByKey = new Map<string, (typeof existingGuardians)[number]>();
+    for (const g of existingGuardians) {
+      const k = guardianKey(g.fullName, g.phone);
+      if (k && !guardianByKey.has(k)) guardianByKey.set(k, g);
+    }
+
+    // Pre-allocate admission numbers in one atomic sequence UPDATE instead of N round trips.
+    const admissionNos = await nextDocumentNumbers(tx, tenantId, "ADM", "ADM", rows.length);
+    let admIdx = 0;
+
     let imported = 0;
     let skipped = 0;
     const errors: string[] = [];
-    const today = new Date().toISOString().slice(0, 10);
+    const today = schoolTodayIso();
 
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
@@ -1183,7 +1204,7 @@ export const SisService = {
       usedRollsBySection.set(sec.id, usedRolls);
       rollCountBySection.set(sec.id, nextSeq);
 
-      const admissionNo = await nextDocumentNumber(tx, tenantId, "ADM", "ADM");
+      const admissionNo = admissionNos[admIdx++] ?? (await nextDocumentNumber(tx, tenantId, "ADM", "ADM"));
 
       const [student] = await tx
         .insert(students)
@@ -1200,22 +1221,9 @@ export const SisService = {
         })
         .returning();
 
-      // Siblings: same guardian name and phone number joins the existing family.
-      const phoneDigits = r.guardianPhone.replace(/\D/g, "").slice(-10);
-      const [sameFamily] =
-        phoneDigits.length >= 7
-          ? await tx
-              .select()
-              .from(guardians)
-              .where(
-                and(
-                  eq(guardians.tenantId, tenantId),
-                  sql`lower(trim(${guardians.fullName})) = lower(${r.guardianName.trim()})`,
-                  sql`right(regexp_replace(${guardians.phone}, '[^0-9]', '', 'g'), 10) = ${phoneDigits}`
-                )
-              )
-              .limit(1)
-          : [];
+      // Siblings: same guardian name and phone number joins the existing family (O(1) preloaded lookup).
+      const gKey = guardianKey(r.guardianName, r.guardianPhone);
+      const sameFamily = gKey ? guardianByKey.get(gKey) : undefined;
       const [guardian] = sameFamily
         ? [sameFamily]
         : await tx
@@ -1229,6 +1237,9 @@ export const SisService = {
               address: r.guardianAddress?.trim() || "",
             })
             .returning();
+      if (!sameFamily && gKey) {
+        guardianByKey.set(gKey, guardian);
+      }
 
       await tx.insert(studentGuardians).values({
         tenantId,

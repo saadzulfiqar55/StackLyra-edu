@@ -16,6 +16,7 @@ import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
 import { nextDocumentNumber } from "@/core/db/sequences";
+import { schoolTodayIso } from "@/core/time";
 import { SisService, type CreateStudentInput } from "@/modules/sis/sis.service";
 import { FeeExtrasService } from "@/modules/fees/fee-extras.service";
 
@@ -384,9 +385,32 @@ export const AdmissionsService = {
     return row;
   },
 
-  async deleteCustomField(tx: DbTransaction, tenantId: string, id: string) {
-    const deleted = await tx.delete(customFieldDefs).where(and(eq(customFieldDefs.tenantId, tenantId), eq(customFieldDefs.id, id))).returning({ id: customFieldDefs.id });
+  async deleteCustomField(tx: DbTransaction, tenantId: string, id: string, actor?: AuthenticatedTenantActor) {
+    const deleted = await tx
+      .delete(customFieldDefs)
+      .where(and(eq(customFieldDefs.tenantId, tenantId), eq(customFieldDefs.id, id)))
+      .returning({ id: customFieldDefs.id, label: customFieldDefs.label });
     if (!deleted.length) throw new DomainError("FIELD_NOT_FOUND", 404, "Field not found.");
+
+    // Strip the deleted custom field key from all tenant students' JSONB payload so no stale data remains.
+    await tx
+      .update(students)
+      .set({ customFields: sql`${students.customFields} - ${id}`, updatedAt: new Date() })
+      .where(and(eq(students.tenantId, tenantId), sql`${students.customFields} ? ${id}`));
+
+    if (actor) {
+      await appendTenantAuditLog(tx, {
+        tenantId,
+        actorUserId: actor.id,
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        module: "SETTINGS",
+        action: "DELETE_CUSTOM_FIELD",
+        entityType: "CustomField",
+        entityId: id,
+        summary: `Deleted student field "${deleted[0].label}".`,
+      });
+    }
     return { ok: true };
   },
 
@@ -466,19 +490,34 @@ export const AdmissionsService = {
     return { templates, issued, placeholders: CERTIFICATE_PLACEHOLDERS };
   },
 
-  async addDefaultTemplates(tx: DbTransaction, tenantId: string) {
+  async addDefaultTemplates(tx: DbTransaction, tenantId: string, actor?: AuthenticatedTenantActor) {
     const existing = new Set(
       (await tx.select({ name: certificateTemplates.name }).from(certificateTemplates).where(eq(certificateTemplates.tenantId, tenantId))).map((t) => t.name.toLowerCase())
     );
     const toAdd = DEFAULT_CERTIFICATES.filter((d) => !existing.has(d.name.toLowerCase()));
-    if (toAdd.length) await tx.insert(certificateTemplates).values(toAdd.map((d) => ({ tenantId, ...d })));
+    if (toAdd.length) {
+      await tx.insert(certificateTemplates).values(toAdd.map((d) => ({ tenantId, ...d })));
+      if (actor) {
+        await appendTenantAuditLog(tx, {
+          tenantId,
+          actorUserId: actor.id,
+          actorName: actor.fullName,
+          actorRole: actor.role,
+          module: "SIS",
+          action: "ADD_DEFAULT_CERT_TEMPLATES",
+          entityType: "CertificateTemplate",
+          summary: `Added ${toAdd.length} default certificate template(s).`,
+        });
+      }
+    }
     return { added: toAdd.length };
   },
 
   async saveTemplate(
     tx: DbTransaction,
     tenantId: string,
-    input: { id?: string; name: string; title: string; body: string; leftSignature: string; rightSignature: string; showWatermark: boolean }
+    input: { id?: string; name: string; title: string; body: string; leftSignature: string; rightSignature: string; showWatermark: boolean },
+    actor?: AuthenticatedTenantActor
   ) {
     const name = input.name.trim();
     const [dup] = await tx
@@ -496,18 +535,48 @@ export const AdmissionsService = {
       showWatermark: input.showWatermark,
       updatedAt: new Date(),
     };
+    let row;
     if (input.id) {
-      const [row] = await tx.update(certificateTemplates).set(values).where(and(eq(certificateTemplates.tenantId, tenantId), eq(certificateTemplates.id, input.id))).returning();
+      [row] = await tx.update(certificateTemplates).set(values).where(and(eq(certificateTemplates.tenantId, tenantId), eq(certificateTemplates.id, input.id))).returning();
       if (!row) throw new DomainError("TEMPLATE_NOT_FOUND", 404, "Template not found.");
-      return row;
+    } else {
+      [row] = await tx.insert(certificateTemplates).values({ tenantId, ...values }).returning();
     }
-    const [row] = await tx.insert(certificateTemplates).values({ tenantId, ...values }).returning();
+    if (actor) {
+      await appendTenantAuditLog(tx, {
+        tenantId,
+        actorUserId: actor.id,
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        module: "SIS",
+        action: input.id ? "UPDATE_CERT_TEMPLATE" : "CREATE_CERT_TEMPLATE",
+        entityType: "CertificateTemplate",
+        entityId: row.id,
+        summary: `${input.id ? "Updated" : "Created"} certificate template "${row.name}".`,
+      });
+    }
     return row;
   },
 
-  async deleteTemplate(tx: DbTransaction, tenantId: string, id: string) {
-    const deleted = await tx.delete(certificateTemplates).where(and(eq(certificateTemplates.tenantId, tenantId), eq(certificateTemplates.id, id))).returning({ id: certificateTemplates.id });
+  async deleteTemplate(tx: DbTransaction, tenantId: string, id: string, actor?: AuthenticatedTenantActor) {
+    const deleted = await tx
+      .delete(certificateTemplates)
+      .where(and(eq(certificateTemplates.tenantId, tenantId), eq(certificateTemplates.id, id)))
+      .returning({ id: certificateTemplates.id, name: certificateTemplates.name });
     if (!deleted.length) throw new DomainError("TEMPLATE_NOT_FOUND", 404, "Template not found.");
+    if (actor) {
+      await appendTenantAuditLog(tx, {
+        tenantId,
+        actorUserId: actor.id,
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        module: "SIS",
+        action: "DELETE_CERT_TEMPLATE",
+        entityType: "CertificateTemplate",
+        entityId: id,
+        summary: `Deleted certificate template "${deleted[0].name}".`,
+      });
+    }
     return { ok: true };
   },
 
@@ -554,16 +623,25 @@ export const AdmissionsService = {
       leaving_reason: stu.leavingReason || "—",
       session: session || "—",
       school_name: schoolName,
-      today: formatCertDate(new Date().toISOString()),
+      today: formatCertDate(schoolTodayIso()),
     };
   },
 
-  /** Renders a template for a student; sentence-start placeholders are capitalised. */
+  /** Renders a template for a student; sentence-start placeholders are capitalised without corrupting abbreviations like "No. adm-1". */
   async previewCertificate(tx: DbTransaction, tenantId: string, templateId: string, studentId: string, schoolName: string) {
     const [tpl] = await tx.select().from(certificateTemplates).where(and(eq(certificateTemplates.tenantId, tenantId), eq(certificateTemplates.id, templateId))).limit(1);
     if (!tpl) throw new DomainError("TEMPLATE_NOT_FOUND", 404, "Template not found.");
     const values = await this.certificateValues(tx, tenantId, studentId, schoolName);
-    const body = renderTemplate(tpl.body, values).replace(/(^|[.!?]\s+|\n\s*)([a-z])/g, (_m, pre: string, ch: string) => pre + capitalise(ch));
+    const rendered = renderTemplate(tpl.body, values);
+    const body = rendered.replace(/(^|[.!?]\s+|\n\s*)([a-z])/g, (match, pre: string, ch: string, offset: number, full: string) => {
+      if (pre.startsWith(".")) {
+        const beforeDot = full.slice(Math.max(0, offset - 12), offset);
+        if (/\b(?:no|mr|mrs|ms|dr|sr|jr|st|prof|vs|etc)$/i.test(beforeDot)) {
+          return match;
+        }
+      }
+      return pre + capitalise(ch);
+    });
     return { template: tpl, title: renderTemplate(tpl.title, values), body };
   },
 

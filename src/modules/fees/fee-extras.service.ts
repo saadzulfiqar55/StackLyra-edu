@@ -15,6 +15,7 @@ import { claimIdempotencyKey, completeIdempotencyKey } from "@/core/db/idempoten
 import { nextDocumentNumber, nextFamilyCode } from "@/core/db/sequences";
 export { nextFamilyCode };
 import { AccountingService } from "@/modules/accounting/accounting.service";
+import { schoolTodayIso } from "@/core/time";
 import { FeesService } from "./fees.service";
 
 export const FEE_ACCOUNT_CODES = {
@@ -27,7 +28,7 @@ export const FEE_ACCOUNT_CODES = {
 } as const;
 
 export const LATE_FINE_LINE = "Late payment fine";
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => schoolTodayIso();
 
 // ------------------------------------------------------------------ pure helpers
 
@@ -730,7 +731,7 @@ export const FeeExtrasService = {
   async familyDetail(tx: DbTransaction, tenantId: string, guardianId: string) {
     const [g] = await tx.select().from(guardians).where(and(eq(guardians.tenantId, tenantId), eq(guardians.id, guardianId))).limit(1);
     if (!g) throw new DomainError("FAMILY_NOT_FOUND", 404, "Family not found.");
-    const children = await tx
+    const rawChildren = await tx
       .select({
         studentId: students.id,
         name: sql<string>`${students.firstName} || ' ' || ${students.lastName}`,
@@ -741,11 +742,13 @@ export const FeeExtrasService = {
       })
       .from(studentGuardians)
       .innerJoin(students, eq(studentGuardians.studentId, students.id))
-      .leftJoin(enrollments, and(eq(enrollments.studentId, students.id), eq(enrollments.status, "ENROLLED")))
+      .leftJoin(enrollments, and(eq(enrollments.tenantId, tenantId), eq(enrollments.studentId, students.id), eq(enrollments.status, "ENROLLED")))
       .leftJoin(classes, eq(enrollments.classId, classes.id))
       .leftJoin(sections, eq(enrollments.sectionId, sections.id))
       .where(and(eq(studentGuardians.tenantId, tenantId), eq(studentGuardians.guardianId, g.id)))
       .orderBy(asc(students.admissionNo));
+    // Deduplicate children if a student has multiple ENROLLED rows across academic years.
+    const children = [...new Map(rawChildren.map((c) => [c.studentId, c])).values()];
     const ids = children.map((c) => c.studentId);
     const challans = ids.length
       ? await tx
@@ -765,10 +768,23 @@ export const FeeExtrasService = {
           .where(and(eq(feeChallans.tenantId, tenantId), inArray(feeChallans.studentId, ids), inArray(feeChallans.status, ["UNPAID", "PARTIAL"]), gt(feeChallans.balanceMinor, 0)))
           .orderBy(asc(feeChallans.dueDate), asc(feeChallans.challanNo))
       : [];
-    const wallets = await Promise.all(ids.map(async (id) => [id, (await advanceBalance(tx, tenantId, id)).advance] as const));
+    // Single GROUP BY query instead of N+1 per-child wallet queries.
+    const walletRows = ids.length
+      ? await tx
+          .select({
+            studentId: studentWalletEntries.studentId,
+            bal: sql<number>`COALESCE(SUM(CASE WHEN ${studentWalletEntries.kind} IN ('ADVANCE_IN','ADVANCE_RESTORED') THEN ${studentWalletEntries.amountMinor}
+                                              WHEN ${studentWalletEntries.kind} IN ('ADVANCE_APPLIED','ADVANCE_REFUND') THEN -${studentWalletEntries.amountMinor}
+                                              ELSE 0 END), 0)::bigint`,
+          })
+          .from(studentWalletEntries)
+          .where(and(eq(studentWalletEntries.tenantId, tenantId), inArray(studentWalletEntries.studentId, ids)))
+          .groupBy(studentWalletEntries.studentId)
+      : [];
+    const walletByStudent = new Map(walletRows.map((w) => [w.studentId, Number(w.bal)]));
     return {
       guardian: { id: g.id, familyCode: g.familyCode, fullName: g.fullName, phone: g.phone, cnic: g.cnic, address: g.address },
-      children: children.map((c) => ({ ...c, advanceMinor: wallets.find((w) => w[0] === c.studentId)?.[1] ?? 0 })),
+      children: children.map((c) => ({ ...c, advanceMinor: walletByStudent.get(c.studentId) ?? 0 })),
       challans,
       totalDueMinor: challans.reduce((t, c) => t + c.balanceMinor, 0),
     };

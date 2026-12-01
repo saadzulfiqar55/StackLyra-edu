@@ -23,6 +23,8 @@ import { EDU_VERSION_TAG } from "@/lib/version";
 
 const MARKETING_SITE_URL =
   process.env.NEXT_PUBLIC_MARKETING_SITE_URL || "https://stacklyra.com";
+const ROOT_DOMAIN =
+  process.env.NEXT_PUBLIC_ROOT_DOMAIN || "edu.stacklyra.com";
 
 const PREVIEW_ROLES: TenantRole[] = [
   "TENANT_OWNER",
@@ -100,7 +102,7 @@ export default function TenantLoginForm({
                     <StatusChip label={EDU_VERSION_TAG} variant="neutral" />
                   </div>
                   <p className="text-sm text-md-on-surface-variant mt-0.5">
-                    HS256 JWT Session · Role-Based Hierarchy · PostgreSQL RLS
+                    School Operating System · Role-Based Access · Isolated Workspaces
                   </p>
                 </div>
               </div>
@@ -111,9 +113,9 @@ export default function TenantLoginForm({
                 <Card variant="tonal" className="space-y-3">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div className="flex items-center gap-2">
-                      <StatusChip label="TENANT ISOLATED (RLS)" variant="primary" />
+                      <StatusChip label="ISOLATED SCHOOL WORKSPACE" variant="primary" />
                       <span className="text-xs font-medium text-md-on-surface-variant">
-                        Multi-Session JWT + scrypt
+                        Role-Based Security
                       </span>
                     </div>
                     <a
@@ -127,15 +129,9 @@ export default function TenantLoginForm({
                     </a>
                   </div>
                   <p className="text-sm text-md-on-surface leading-relaxed">
-                    Every school workspace is strictly isolated in PostgreSQL via{" "}
-                    <code className="font-mono text-xs bg-md-surface-container-high px-1.5 py-0.5 rounded">
-                      FORCE ROW LEVEL SECURITY
-                    </code>{" "}
-                    and salted{" "}
-                    <code className="font-mono text-xs bg-md-surface-container-high px-1.5 py-0.5 rounded">
-                      scrypt
-                    </code>{" "}
-                    password hashes.
+                    Every school workspace is strictly isolated with dedicated tenant boundaries,
+                    audited financial records, and role-based permissions for owners, principals,
+                    accountants, and teachers.
                   </p>
                 </Card>
 
@@ -218,7 +214,7 @@ export default function TenantLoginForm({
               </h3>
               <p className="text-sm text-md-on-surface-variant mt-1">
                 {boundSlug
-                  ? `Workspace: ${boundSlug}.edu.stacklyra.com`
+                  ? `Workspace: ${boundSlug}.${ROOT_DOMAIN}`
                   : "Enter your school slug, username & password"}
               </p>
             </div>

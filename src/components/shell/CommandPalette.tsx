@@ -22,11 +22,9 @@ export default function CommandPalette({
   const [query, setQuery] = useState("");
 
   useEffect(() => {
+    if (!open) return;
     function handleKeyDown(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        if (open) onClose();
-      } else if (e.key === "Escape" && open) {
+      if (e.key === "Escape") {
         onClose();
       }
     }

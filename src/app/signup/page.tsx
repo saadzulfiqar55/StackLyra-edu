@@ -8,6 +8,9 @@ import { Button, Card, OutlinedTextField, StatusChip } from "@/components/ui/m3"
 import { StackLyraLogo } from "@/components/ui/StackLyraLogo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
+const ROOT_DOMAIN =
+  process.env.NEXT_PUBLIC_ROOT_DOMAIN || "edu.stacklyra.com";
+
 function SignupWizardInner() {
   const router = useRouter();
   const params = useSearchParams();
@@ -170,8 +173,8 @@ function SignupWizardInner() {
                 placeholder="alnoor-grammar"
                 helperText={
                   slugStatus
-                    ? `${slugStatus} · ${slug || "school"}.edu.stacklyra.com`
-                    : `${slug || "school"}.edu.stacklyra.com`
+                    ? `${slugStatus} · ${slug || "school"}.${ROOT_DOMAIN}`
+                    : `${slug || "school"}.${ROOT_DOMAIN}`
                 }
               />
             </div>

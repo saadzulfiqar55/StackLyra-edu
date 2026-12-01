@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { PrintShell, SchoolHeader } from "@/components/exams/PrintShell";
+import { PrintShell, SchoolHeader, isPrintUuid } from "@/components/exams/PrintShell";
 import {
   DAY_NAMES,
   indexTimetable,
@@ -23,7 +23,12 @@ function TimetablePrintInner() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    ttApi<TimetableDetail>(`/api/tenant/timetable/${params.get("timetableId")}`)
+    const timetableId = params.get("timetableId");
+    if (!isPrintUuid(timetableId)) {
+      setError("Invalid or missing timetable ID.");
+      return;
+    }
+    ttApi<TimetableDetail>(`/api/tenant/timetable/${encodeURIComponent(timetableId)}`)
       .then(setData)
       .catch((e) => setError((e as Error).message));
   }, [params]);

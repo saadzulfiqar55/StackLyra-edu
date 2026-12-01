@@ -24,6 +24,35 @@ export async function nextDocumentNumber(
   return `${prefix}-${fiscalYear}-${String(nextNum).padStart(4, "0")}`;
 }
 
+/**
+ * Batch-allocates `count` sequential document numbers in ONE atomic UPDATE,
+ * eliminating N sequential sequence locks during bulk student import or challan generation.
+ */
+export async function nextDocumentNumbers(
+  tx: DbTransaction,
+  tenantId: string,
+  docType: DocumentType,
+  prefix: string,
+  count: number,
+  fiscalYear = new Date().getFullYear()
+): Promise<string[]> {
+  if (count <= 0) return [];
+  const result = await tx.execute<{ last_number: number }>(sql`
+    INSERT INTO document_sequences (tenant_id, doc_type, prefix, fiscal_year, last_number)
+    VALUES (${tenantId}, ${docType}, ${prefix}, ${fiscalYear}, ${count})
+    ON CONFLICT (tenant_id, doc_type, fiscal_year)
+    DO UPDATE SET last_number = document_sequences.last_number + ${count}
+    RETURNING last_number
+  `);
+  const endNum = Number(result.rows[0]?.last_number ?? count);
+  const startNum = endNum - count + 1;
+  const out: string[] = [];
+  for (let n = startNum; n <= endNum; n++) {
+    out.push(`${prefix}-${fiscalYear}-${String(n).padStart(4, "0")}`);
+  }
+  return out;
+}
+
 /** Next family code, e.g. FAM-0042: one running number per school (siblings share a family). */
 export async function nextFamilyCode(tx: DbTransaction, tenantId: string): Promise<string> {
   const res = await tx.execute<{ last_number: number }>(sql`

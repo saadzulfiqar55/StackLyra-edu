@@ -38,6 +38,9 @@ import { formatPkr } from "@/core/money";
 import type { BillingCycle, PlanCode } from "@/db/schema/platform";
 import { EDU_VERSION_TAG } from "@/lib/version";
 
+const ROOT_DOMAIN =
+  process.env.NEXT_PUBLIC_ROOT_DOMAIN || "edu.stacklyra.com";
+
 interface PlatformOverviewPayload {
   admin: {
     id: string;
@@ -666,7 +669,7 @@ export default function PlatformAdminShell() {
                       <td className="py-3 px-3 whitespace-nowrap">
                         <div className="font-medium">{t.name}</div>
                         <div className="font-mono text-xs text-md-on-surface-variant">
-                          {t.slug}.edu.stacklyra.com
+                          {t.slug}.{ROOT_DOMAIN}
                         </div>
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
@@ -922,7 +925,7 @@ export default function PlatformAdminShell() {
                     maxLength={48}
                     value={provSlug}
                     errorText={provErrors.slug}
-                    helperText={`${provSlug.replace(/-+$/, "") || "your-school"}.edu.stacklyra.com`}
+                    helperText={`${provSlug.replace(/-+$/, "") || "your-school"}.${ROOT_DOMAIN}`}
                     inputRef={(el) => {
                       provFieldRefs.current.slug = el;
                     }}

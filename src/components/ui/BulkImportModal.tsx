@@ -83,9 +83,16 @@ export function BulkImportModal<T>({
 
   if (!open) return null;
 
+  const MAX_IMPORT_BYTES = 2 * 1024 * 1024; // 2 MB
+
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > MAX_IMPORT_BYTES) {
+      setServerError("File is too large (maximum 2 MB). Split into smaller batches and try again.");
+      e.target.value = "";
+      return;
+    }
     const text = await file.text();
     setRawText(text);
     setResult(null);

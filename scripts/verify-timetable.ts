@@ -17,6 +17,7 @@ import {
 import { LectureAttendanceService } from "../src/modules/timetable/lecture-attendance.service";
 import { assertSectionInScope, teacherSectionScope } from "../src/modules/timetable/teacher-scope";
 import { hasTenantPermission } from "../src/core/auth/permissions";
+import { schoolTodayIso } from "../src/core/time";
 import { platformUsers } from "../src/db/schema/platform";
 import { users } from "../src/db/schema/tenant";
 import { lectureAttendanceSessions } from "../src/db/schema/timetable";
@@ -39,7 +40,10 @@ async function expectError(name: string, expected: string, fn: () => Promise<unk
   }
 }
 
-const isoDay = (offsetDays: number) => new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+const isoDay = (offsetDays: number) => {
+  const base = Date.parse(`${schoolTodayIso()}T00:00:00Z`);
+  return new Date(base + offsetDays * 86_400_000).toISOString().slice(0, 10);
+};
 
 async function main() {
   // ---------------------------------------------------------------- pure helpers

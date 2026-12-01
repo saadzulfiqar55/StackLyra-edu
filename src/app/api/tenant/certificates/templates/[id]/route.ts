@@ -9,11 +9,13 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function PUT(req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
   return tenantRoute("sis:students:write", "write", async ({ tx, actor }) =>
-    AdmissionsService.saveTemplate(tx, actor.tenantId, { ...TemplateBody.parse(await readJson(req)), id: z.string().uuid().parse(id) })
+    AdmissionsService.saveTemplate(tx, actor.tenantId, { ...TemplateBody.parse(await readJson(req)), id: z.string().uuid().parse(id) }, actor)
   );
 }
 
 export async function DELETE(_req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
-  return tenantRoute("sis:students:write", "write", ({ tx, actor }) => AdmissionsService.deleteTemplate(tx, actor.tenantId, z.string().uuid().parse(id)));
+  return tenantRoute("sis:students:write", "write", ({ tx, actor }) =>
+    AdmissionsService.deleteTemplate(tx, actor.tenantId, z.string().uuid().parse(id), actor)
+  );
 }

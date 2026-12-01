@@ -3,7 +3,7 @@
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { examApi, type MarksSheet } from "@/components/exams/exam-api";
-import { PrintShell, SchoolHeader, formatDate } from "@/components/exams/PrintShell";
+import { PrintShell, SchoolHeader, formatDate, isPrintUuid } from "@/components/exams/PrintShell";
 
 function AwardListInner() {
   const params = useSearchParams();
@@ -13,7 +13,16 @@ function AwardListInner() {
   useEffect(() => {
     const paperId = params.get("paperId");
     const sectionId = params.get("sectionId");
-    examApi<MarksSheet>(`/api/tenant/exams/papers/${paperId}/marks${sectionId ? `?sectionId=${sectionId}` : ""}`)
+    if (!isPrintUuid(paperId)) {
+      setError("Invalid or missing paper ID.");
+      return;
+    }
+    if (sectionId && !isPrintUuid(sectionId)) {
+      setError("Invalid section ID.");
+      return;
+    }
+    const qs = sectionId ? `?sectionId=${encodeURIComponent(sectionId)}` : "";
+    examApi<MarksSheet>(`/api/tenant/exams/papers/${encodeURIComponent(paperId)}/marks${qs}`)
       .then(setSheet)
       .catch((e) => setError((e as Error).message));
   }, [params]);

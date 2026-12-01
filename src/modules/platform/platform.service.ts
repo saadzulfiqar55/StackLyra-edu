@@ -466,14 +466,18 @@ export const PlatformService = {
         throw new DomainError("TENANT_NOT_FOUND", 404, "Tenant not found.");
       }
 
+      const nextCustomDomain =
+        input.customDomain !== undefined
+          ? input.customDomain?.trim().toLowerCase() || null
+          : existing.customDomain;
+      const domainChanged = nextCustomDomain !== existing.customDomain;
+
       const [updated] = await tx
         .update(tenants)
         .set({
           name: input.name?.trim() || existing.name,
-          customDomain:
-            input.customDomain !== undefined
-              ? input.customDomain?.trim() || null
-              : existing.customDomain,
+          customDomain: nextCustomDomain,
+          ...(domainChanged ? { customDomainVerifiedAt: null } : {}),
           updatedAt: new Date(),
         })
         .where(eq(tenants.id, tenantId))

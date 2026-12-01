@@ -6,6 +6,7 @@ export interface LifecycleRunResult {
   suspended: number;
   rateLimitRowsPurged: number;
   revokedSessionsPurged: number;
+  idempotencyKeysPurged: number;
 }
 
 const GRACE_DAYS = 7;
@@ -80,12 +81,16 @@ export async function runSubscriptionLifecycle(): Promise<LifecycleRunResult> {
     const purgedSessions = await tx.execute(sql`
       DELETE FROM revoked_sessions WHERE expires_at < now()
     `);
+    const purgedIdempotency = await tx.execute(sql`
+      DELETE FROM idempotency_keys WHERE created_at < now() - interval '30 days'
+    `);
 
     return {
       markedPastDue: pastDue.rows.length,
       suspended: suspended.rows.length,
       rateLimitRowsPurged: purged.rowCount ?? 0,
       revokedSessionsPurged: purgedSessions.rowCount ?? 0,
+      idempotencyKeysPurged: purgedIdempotency.rowCount ?? 0,
     };
   });
 }

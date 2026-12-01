@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   return tenantRoute(
     "sis:students:write",
     "write",
-    async ({ tx, actor }) => AdmissionsService.saveTemplate(tx, actor.tenantId, TemplateBody.parse(await readJson(req))),
+    async ({ tx, actor }) => AdmissionsService.saveTemplate(tx, actor.tenantId, TemplateBody.parse(await readJson(req)), actor),
     201
   );
 }

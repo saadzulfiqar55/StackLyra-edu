@@ -2,6 +2,23 @@
 
 import React from "react";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isPrintUuid(value: string | null | undefined): value is string {
+  return typeof value === "string" && UUID_RE.test(value);
+}
+
+function handlePrintClose() {
+  window.close();
+  // If this page was navigated to directly rather than opened via window.open(),
+  // browsers ignore window.close() — fall back to navigating back.
+  setTimeout(() => {
+    if (!window.closed && window.history.length > 1) {
+      window.history.back();
+    }
+  }, 100);
+}
+
 /**
  * Paper-style wrapper for printable pages: always black-on-white (ignores the app's
  * dark theme), A4 margins, and a toolbar that is hidden when printing.
@@ -47,7 +64,7 @@ export function PrintShell({
           >
             Print
           </button>
-          <button type="button" onClick={() => window.close()} className="px-4 py-1.5 rounded-full border border-gray-400 text-sm">
+          <button type="button" onClick={handlePrintClose} className="px-4 py-1.5 rounded-full border border-gray-400 text-sm">
             Close
           </button>
         </div>

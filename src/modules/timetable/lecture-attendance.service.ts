@@ -14,6 +14,7 @@ import { users } from "@/db/schema/tenant";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
+import { schoolTodayIso } from "@/core/time";
 import { assertSectionInScope, teacherSectionScope } from "./teacher-scope";
 import { DAY_NAMES, isoWeekday } from "./timetable.service";
 
@@ -89,7 +90,7 @@ function assertCanTakeLecture(actor: AuthenticatedTenantActor, slot: { teacherUs
 }
 
 function assertDateMatchesSlot(date: string, slot: { dayOfWeek: number }) {
-  if (date > new Date().toISOString().slice(0, 10)) {
+  if (date > schoolTodayIso()) {
     throw new DomainError("FUTURE_DATE", 400, "Attendance can't be marked for a future date.");
   }
   if (isoWeekday(date) !== slot.dayOfWeek) {
@@ -310,6 +311,14 @@ export const LectureAttendanceService = {
     input: { sectionId: string; from: string; to: string }
   ) {
     assertSectionInScope(await teacherSectionScope(tx, tenantId, actor), input.sectionId);
+    const fromMs = Date.parse(`${input.from}T00:00:00Z`);
+    const toMs = Date.parse(`${input.to}T00:00:00Z`);
+    if (Number.isNaN(fromMs) || Number.isNaN(toMs) || fromMs > toMs) {
+      throw new DomainError("INVALID_DATE_RANGE", 400, "Start date must be on or before end date.");
+    }
+    if ((toMs - fromMs) / 86_400_000 > 366) {
+      throw new DomainError("DATE_RANGE_TOO_LARGE", 400, "Subject attendance report spans at most 366 days.");
+    }
     const [section] = await tx
       .select({ id: sections.id, name: sections.name, className: classes.name })
       .from(sections)

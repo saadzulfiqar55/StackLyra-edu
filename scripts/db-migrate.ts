@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
@@ -6,6 +7,8 @@ import { hashPassword } from "../src/core/auth/password";
 
 dotenv.config({ path: ".env.local" });
 dotenv.config();
+
+const MIGRATION_LOCK_KEY = "stacklyra_edu_migrations";
 
 async function main() {
   const migrationUrl =
@@ -21,16 +24,24 @@ async function main() {
 
   const pool = createPgPool(migrationUrl);
   const client = await pool.connect();
+  let lockAcquired = false;
 
   try {
     console.log("[db:migrate] Connected to PostgreSQL.");
+
+    // Prevent concurrent deployments from racing migrations.
+    await client.query("SELECT pg_advisory_lock(hashtext($1))", [MIGRATION_LOCK_KEY]);
+    lockAcquired = true;
+    console.log("[db:migrate] Acquired PostgreSQL advisory migration lock.");
 
     await client.query(`
       CREATE TABLE IF NOT EXISTS _stacklyra_migrations (
         id serial PRIMARY KEY,
         filename text NOT NULL UNIQUE,
+        checksum text,
         applied_at timestamptz NOT NULL DEFAULT now()
       );
+      ALTER TABLE _stacklyra_migrations ADD COLUMN IF NOT EXISTS checksum text;
     `);
 
     // Create the non-bypass runtime role first: migrations reference it in policies.
@@ -56,25 +67,40 @@ async function main() {
       );
     }
 
-    const appliedRes = await client.query<{ filename: string }>(
-      "SELECT filename FROM _stacklyra_migrations"
+    const appliedRes = await client.query<{ filename: string; checksum: string | null }>(
+      "SELECT filename, checksum FROM _stacklyra_migrations"
     );
-    const appliedSet = new Set(appliedRes.rows.map((r) => r.filename));
+    const appliedMap = new Map(appliedRes.rows.map((r) => [r.filename, r.checksum]));
 
     for (const filename of sqlFiles) {
-      if (appliedSet.has(filename)) {
+      const sqlText = fs.readFileSync(path.join(drizzleDir, filename), "utf-8");
+      const sha256 = crypto.createHash("sha256").update(sqlText, "utf8").digest("hex");
+
+      if (appliedMap.has(filename)) {
+        const stored = appliedMap.get(filename);
+        if (!stored) {
+          await client.query(
+            "UPDATE _stacklyra_migrations SET checksum = $1 WHERE filename = $2",
+            [sha256, filename]
+          );
+        } else if (stored !== sha256) {
+          const msg = `[db:migrate] Checksum mismatch for already-applied migration ${filename} (stored=${stored.slice(0, 12)}, file=${sha256.slice(0, 12)}).`;
+          if (process.env.STRICT_MIGRATION_CHECKSUMS === "true") {
+            throw new Error(msg);
+          }
+          console.warn(msg);
+        }
         console.log(`[db:migrate] Skipping already applied: ${filename}`);
         continue;
       }
 
-      const sqlText = fs.readFileSync(path.join(drizzleDir, filename), "utf-8");
       console.log(`[db:migrate] Applying ${filename}...`);
       await client.query("BEGIN");
       try {
         await client.query(sqlText);
         await client.query(
-          "INSERT INTO _stacklyra_migrations (filename) VALUES ($1)",
-          [filename]
+          "INSERT INTO _stacklyra_migrations (filename, checksum) VALUES ($1, $2)",
+          [filename, sha256]
         );
         await client.query("COMMIT");
       } catch (err) {
@@ -203,9 +229,18 @@ async function main() {
     }
     console.log("[db:migrate] Seeded SaaS plans: STARTER, GROWTH, ENTERPRISE.");
 
-    // Bootstrap Platform Super Admin (`saad`): created once, never silently overwritten.
+    // Bootstrap Platform Super Admin (defaults to `saad`, configurable via PLATFORM_ADMIN_USERNAME):
+    // created once, never silently overwritten.
+    const adminUsername = (process.env.PLATFORM_ADMIN_USERNAME?.trim().toLowerCase() || "saad").slice(0, 60);
+    const adminEmail =
+      process.env.PLATFORM_ADMIN_EMAIL?.trim().toLowerCase() ||
+      `${adminUsername}@stacklyra.com`;
+    const adminFullName =
+      process.env.PLATFORM_ADMIN_FULL_NAME?.trim() || "Platform Owner";
+
     const existingAdmin = await client.query<{ id: string }>(
-      "SELECT id FROM platform_users WHERE username = 'saad' LIMIT 1"
+      "SELECT id FROM platform_users WHERE username = $1 LIMIT 1",
+      [adminUsername]
     );
     const adminPass = process.env.PLATFORM_ADMIN_PASSWORD?.trim() || "";
     const rotate = process.env.PLATFORM_ADMIN_RESET_PASSWORD?.trim() === "true";
@@ -223,22 +258,27 @@ async function main() {
         await client.query(
           `
           INSERT INTO platform_users (username, email, full_name, password_hash, role, is_active)
-          VALUES ('saad', 'saad@stacklyra.com', 'Saad (Platform Owner)', $1, 'PLATFORM_SUPER_ADMIN', true)
+          VALUES ($1, $2, $3, $4, 'PLATFORM_SUPER_ADMIN', true)
           `,
-          [passwordHash]
+          [adminUsername, adminEmail, adminFullName, passwordHash]
         );
-        console.log("[db:migrate] Bootstrapped Platform Super Admin: `saad`.");
+        console.log(`[db:migrate] Bootstrapped Platform Super Admin: \`${adminUsername}\`.`);
       } else {
         await client.query(
-          "UPDATE platform_users SET password_hash = $1 WHERE username = 'saad'",
-          [passwordHash]
+          "UPDATE platform_users SET password_hash = $1 WHERE username = $2",
+          [passwordHash, adminUsername]
         );
         console.log("[db:migrate] Rotated Platform Super Admin password (PLATFORM_ADMIN_RESET_PASSWORD=true).");
       }
     } else {
-      console.log("[db:migrate] Platform Super Admin exists; password left unchanged.");
+      console.log(`[db:migrate] Platform Super Admin (\`${adminUsername}\`) exists; password left unchanged.`);
     }
   } finally {
+    if (lockAcquired) {
+      await client
+        .query("SELECT pg_advisory_unlock(hashtext($1))", [MIGRATION_LOCK_KEY])
+        .catch(() => undefined);
+    }
     client.release();
     await pool.end();
   }

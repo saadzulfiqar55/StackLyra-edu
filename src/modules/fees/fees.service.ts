@@ -327,18 +327,47 @@ export const FeesService = {
       .orderBy(asc(studentFeeItems.id))
       .for("update");
 
-    // Students holding unused advance money: their new challans are paid from it.
-    const advanceRows = await tx
-      .select({
-        studentId: studentWalletEntries.studentId,
-        bal: sql<number>`SUM(CASE WHEN ${studentWalletEntries.kind} IN ('ADVANCE_IN','ADVANCE_RESTORED') THEN ${studentWalletEntries.amountMinor}
-                                  WHEN ${studentWalletEntries.kind} IN ('ADVANCE_APPLIED','ADVANCE_REFUND') THEN -${studentWalletEntries.amountMinor}
-                                  ELSE 0 END)::bigint`,
-      })
-      .from(studentWalletEntries)
-      .where(eq(studentWalletEntries.tenantId, tenantId))
-      .groupBy(studentWalletEntries.studentId);
+    // Students holding unused advance money: scoped to target enrollments instead of whole tenant.
+    const targetStudentIds = activeEnrollments.map((e) => e.studentId);
+    const advanceRows = targetStudentIds.length
+      ? await tx
+          .select({
+            studentId: studentWalletEntries.studentId,
+            bal: sql<number>`SUM(CASE WHEN ${studentWalletEntries.kind} IN ('ADVANCE_IN','ADVANCE_RESTORED') THEN ${studentWalletEntries.amountMinor}
+                                      WHEN ${studentWalletEntries.kind} IN ('ADVANCE_APPLIED','ADVANCE_REFUND') THEN -${studentWalletEntries.amountMinor}
+                                      ELSE 0 END)::bigint`,
+          })
+          .from(studentWalletEntries)
+          .where(
+            and(
+              eq(studentWalletEntries.tenantId, tenantId),
+              inArray(studentWalletEntries.studentId, targetStudentIds)
+            )
+          )
+          .groupBy(studentWalletEntries.studentId)
+      : [];
     const hasAdvance = new Set(advanceRows.filter((r) => Number(r.bal) > 0).map((r) => r.studentId));
+
+    // Pre-index structures, pending items, and discounts into O(1) maps (eliminates O(N*M) scans).
+    const structuresByClass = new Map<string, typeof structures>();
+    for (const s of structures) {
+      if (s.frequency !== "MONTHLY" && !(input.includeAnnual && s.frequency === "ANNUAL")) continue;
+      const arr = structuresByClass.get(s.classId) ?? [];
+      arr.push(s);
+      structuresByClass.set(s.classId, arr);
+    }
+    const pendingByStudent = new Map<string, typeof pendingItems>();
+    for (const item of pendingItems) {
+      const arr = pendingByStudent.get(item.studentId) ?? [];
+      arr.push(item);
+      pendingByStudent.set(item.studentId, arr);
+    }
+    const discountsByStudent = new Map<string, typeof allDiscounts>();
+    for (const d of allDiscounts) {
+      const arr = discountsByStudent.get(d.studentId) ?? [];
+      arr.push(d);
+      discountsByStudent.set(d.studentId, arr);
+    }
 
     const generated: Array<typeof feeChallans.$inferSelect> = [];
     let skippedExisting = 0;
@@ -349,12 +378,7 @@ export const FeesService = {
         continue;
       }
 
-      const classLines = structures.filter(
-        (s) =>
-          s.classId === enr.classId &&
-          (s.frequency === "MONTHLY" ||
-            (input.includeAnnual && s.frequency === "ANNUAL"))
-      );
+      const classLines = structuresByClass.get(enr.classId) ?? [];
 
       // Fallback to class.monthlyTuitionMinor if no explicit fee structure row exists yet
       const candidateLines =
@@ -377,7 +401,7 @@ export const FeesService = {
             ]
           : [];
 
-      const itemsForStudent = pendingItems.filter((it) => it.studentId === enr.studentId);
+      const itemsForStudent = pendingByStudent.get(enr.studentId) ?? [];
       const allLines: Array<{
         feeHeadId: string;
         description: string;
@@ -400,9 +424,8 @@ export const FeesService = {
       // Only discounts valid for the billed month apply (validFrom/validTo are dates).
       const monthStart = `${input.billingMonth}-01`;
       const monthEnd = `${input.billingMonth}-31`;
-      const stuDiscounts = allDiscounts.filter(
+      const stuDiscounts = (discountsByStudent.get(enr.studentId) ?? []).filter(
         (d) =>
-          d.studentId === enr.studentId &&
           (!d.validFrom || d.validFrom <= monthEnd) &&
           (!d.validTo || d.validTo >= monthStart)
       );
@@ -1179,13 +1202,17 @@ export const FeesService = {
       .select()
       .from(feeChallans)
       .where(and(eq(feeChallans.tenantId, tenantId), eq(feeChallans.id, challanId)))
-      .limit(1);
+      .limit(1)
+      .for("update");
 
     if (!existing) {
       throw new DomainError("CHALLAN_NOT_FOUND", 404, "Fee challan not found.");
     }
     if (existing.status === "VOID") {
       throw new DomainError("CHALLAN_VOID", 400, "Cannot edit a voided challan.");
+    }
+    if (existing.status === "PAID") {
+      throw new DomainError("CHALLAN_ALREADY_PAID", 409, "Cannot edit the due date of a paid challan.");
     }
 
     const [updated] = await tx

@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { PrintShell, SchoolHeader } from "@/components/exams/PrintShell";
+import { PrintShell, SchoolHeader, isPrintUuid } from "@/components/exams/PrintShell";
 import { feeApi, monthLabel, type FamilyDetail } from "@/components/fees/fee-extras-api";
 
 const n = (minor: number) => (Math.round(minor) / 100).toLocaleString("en-PK", { maximumFractionDigits: 2 });
@@ -14,7 +14,12 @@ function FamilyVoucherInner() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    feeApi<FamilyDetail>(`/api/tenant/fees/families/${params.get("guardianId")}`)
+    const guardianId = params.get("guardianId");
+    if (!isPrintUuid(guardianId)) {
+      setError("Invalid or missing family ID.");
+      return;
+    }
+    feeApi<FamilyDetail>(`/api/tenant/fees/families/${encodeURIComponent(guardianId)}`)
       .then(setD)
       .catch((e) => setError((e as Error).message));
   }, [params]);

@@ -14,6 +14,7 @@ import {
   assertBalancedJournal,
   type DoubleEntryInputLine,
 } from "@/core/money";
+import { schoolTodayIso } from "@/core/time";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 
 export const AccountingService = {
@@ -23,7 +24,10 @@ export const AccountingService = {
     isoDate: string
   ): Promise<string> {
     const periodKey = isoDate.slice(0, 7);
-    const [period] = await tx
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodKey)) {
+      throw new DomainError("INVALID_DATE", 400, "Please provide a valid entry date.");
+    }
+    let [period] = await tx
       .select()
       .from(fiscalPeriods)
       .where(
@@ -32,15 +36,8 @@ export const AccountingService = {
           eq(fiscalPeriods.periodKey, periodKey)
         )
       )
-      .limit(1);
-
-    if (period?.isLocked) {
-      throw new DomainError(
-        "FISCAL_PERIOD_LOCKED",
-        409,
-        `Fiscal Period Locked: Cannot post or mutate transactions in closed period "${period.label}" (${period.periodKey}).`
-      );
-    }
+      .limit(1)
+      .for("share");
 
     if (!period) {
       const [y, m] = periodKey.split("-");
@@ -56,6 +53,25 @@ export const AccountingService = {
         .insert(fiscalPeriods)
         .values({ tenantId, periodKey, label, isLocked: false })
         .onConflictDoNothing();
+      [period] = await tx
+        .select()
+        .from(fiscalPeriods)
+        .where(
+          and(
+            eq(fiscalPeriods.tenantId, tenantId),
+            eq(fiscalPeriods.periodKey, periodKey)
+          )
+        )
+        .limit(1)
+        .for("share");
+    }
+
+    if (period?.isLocked) {
+      throw new DomainError(
+        "FISCAL_PERIOD_LOCKED",
+        409,
+        `Fiscal Period Locked: Cannot post or mutate transactions in closed period "${period.label}" (${period.periodKey}).`
+      );
     }
 
     return periodKey;
@@ -81,6 +97,8 @@ export const AccountingService = {
       lines: DoubleEntryInputLine[];
       docType?: "VCH" | "REV";
       prefix?: string;
+      /** System reversals may reference accounts deactivated after the original posting. */
+      allowInactiveAccounts?: boolean;
     },
     actor: AuthenticatedTenantActor
   ) {
@@ -102,7 +120,7 @@ export const AccountingService = {
       .where(
         and(
           eq(accounts.tenantId, params.tenantId),
-          eq(accounts.isActive, true),
+          ...(params.allowInactiveAccounts ? [] : [eq(accounts.isActive, true)]),
           inArray(accounts.id, accountIds)
         )
       );
@@ -216,7 +234,7 @@ export const AccountingService = {
     }
 
     await this.assertFiscalPeriodOpen(tx, tenantId, original.entryDate);
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = schoolTodayIso();
 
     const origLines = await tx
       .select()
@@ -239,6 +257,7 @@ export const AccountingService = {
         sourceId: original.id,
         docType: "REV",
         prefix: "REV",
+        allowInactiveAccounts: true,
         lines: origLines.map((l) => ({
           accountId: l.accountId,
           debitMinor: l.creditMinor,
@@ -262,8 +281,12 @@ export const AccountingService = {
   async listLedgerWithBalances(
     tx: DbTransaction,
     tenantId: string,
-    opts?: { includePayrollDetails?: boolean }
+    opts?: { includePayrollDetails?: boolean; page?: number; limit?: number }
   ) {
+    const page = Math.max(1, Math.floor(opts?.page ?? 1));
+    const limit = Math.min(200, Math.max(1, Math.floor(opts?.limit ?? 100)));
+    const offset = (page - 1) * limit;
+
     const allAccounts = await tx
       .select()
       .from(accounts)
@@ -283,19 +306,25 @@ export const AccountingService = {
     const balMap = new Map(accountBalances.map((b) => [b.accountId, b]));
 
     const includePayrollDetails = opts?.includePayrollDetails !== false;
+    const entriesWhere = includePayrollDetails
+      ? eq(journalEntries.tenantId, tenantId)
+      : and(
+          eq(journalEntries.tenantId, tenantId),
+          notInArray(journalEntries.sourceType, ["SALARY_PAYMENT", "STAFF_ADVANCE"])
+        );
+
+    const [{ total }] = await tx
+      .select({ total: sql<number>`COUNT(*)::int` })
+      .from(journalEntries)
+      .where(entriesWhere);
+
     const entries = await tx
       .select()
       .from(journalEntries)
-      .where(
-        includePayrollDetails
-          ? eq(journalEntries.tenantId, tenantId)
-          : and(
-              eq(journalEntries.tenantId, tenantId),
-              notInArray(journalEntries.sourceType, ["SALARY_PAYMENT", "STAFF_ADVANCE"])
-            )
-      )
+      .where(entriesWhere)
       .orderBy(desc(journalEntries.createdAt))
-      .limit(100);
+      .limit(limit)
+      .offset(offset);
 
     const entryIds = entries.map((e) => e.id);
     const lines =
@@ -351,6 +380,12 @@ export const AccountingService = {
         lines: linesByEntry.get(e.id) || [],
       })),
       fiscalPeriods: periods,
+      pagination: {
+        page,
+        limit,
+        total: Number(total ?? 0),
+        totalPages: Math.max(1, Math.ceil(Number(total ?? 0) / limit)),
+      },
     };
   },
 };

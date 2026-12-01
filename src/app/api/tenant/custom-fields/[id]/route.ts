@@ -15,5 +15,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
 
 export async function DELETE(_req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
-  return tenantRoute("settings:manage", "write", ({ tx, actor }) => AdmissionsService.deleteCustomField(tx, actor.tenantId, z.string().uuid().parse(id)));
+  return tenantRoute("settings:manage", "write", ({ tx, actor }) =>
+    AdmissionsService.deleteCustomField(tx, actor.tenantId, z.string().uuid().parse(id), actor)
+  );
 }

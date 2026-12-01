@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { PrintShell, SchoolHeader } from "@/components/exams/PrintShell";
+import { PrintShell, SchoolHeader, isPrintUuid } from "@/components/exams/PrintShell";
 import { staffApi, type PayrollRunDetail } from "@/components/staff/staff-api";
 
 const n = (minor: number) => (minor ? (Math.round(minor) / 100).toLocaleString("en-PK", { maximumFractionDigits: 2 }) : "—");
@@ -13,7 +13,12 @@ function SalarySheetInner() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    staffApi<PayrollRunDetail>(`/api/tenant/payroll/runs/${params.get("runId")}`)
+    const runId = params.get("runId");
+    if (!isPrintUuid(runId)) {
+      setError("Invalid or missing payroll run ID.");
+      return;
+    }
+    staffApi<PayrollRunDetail>(`/api/tenant/payroll/runs/${encodeURIComponent(runId)}`)
       .then(setData)
       .catch((e) => setError((e as Error).message));
   }, [params]);

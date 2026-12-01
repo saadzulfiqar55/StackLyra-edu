@@ -3,7 +3,7 @@
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { examApi, ordinal, type ClassResults } from "@/components/exams/exam-api";
-import { PrintShell, SchoolHeader } from "@/components/exams/PrintShell";
+import { PrintShell, SchoolHeader, isPrintUuid } from "@/components/exams/PrintShell";
 
 function ResultCardsInner() {
   const params = useSearchParams();
@@ -14,9 +14,17 @@ function ResultCardsInner() {
     const termId = params.get("termId");
     const classId = params.get("classId");
     const sectionId = params.get("sectionId");
-    examApi<ClassResults>(
-      `/api/tenant/exams/${termId}/results?classId=${classId}${sectionId ? `&sectionId=${sectionId}` : ""}`
-    )
+    if (!isPrintUuid(termId) || !isPrintUuid(classId)) {
+      setError("Invalid or missing exam term or class ID.");
+      return;
+    }
+    if (sectionId && !isPrintUuid(sectionId)) {
+      setError("Invalid section ID.");
+      return;
+    }
+    const qs = new URLSearchParams({ classId });
+    if (sectionId) qs.set("sectionId", sectionId);
+    examApi<ClassResults>(`/api/tenant/exams/${encodeURIComponent(termId)}/results?${qs.toString()}`)
       .then(setRes)
       .catch((e) => setError((e as Error).message));
   }, [params]);

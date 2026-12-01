@@ -3,15 +3,17 @@ import { z } from "zod";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { requireTenantSession } from "@/core/auth/session";
 import { toApiErrorResponse } from "@/core/db/http-errors";
+import { readJson } from "@/core/http/tenant-route";
 import { resolveIdempotencyKey, runIdempotent } from "@/core/db/idempotency";
 import { withTenantDb } from "@/core/db/tenant-db";
 import { toMinorUnits } from "@/core/money";
 import { assertFeatureEnabled } from "@/core/saas/entitlements";
+import { isValidIsoDate } from "@/core/time";
 import { AccountingService } from "@/modules/accounting/accounting.service";
 
 const ManualJournalSchema = z.object({
   action: z.literal("POST_MANUAL").default("POST_MANUAL"),
-  entryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  entryDate: z.string().refine(isValidIsoDate, "Valid YYYY-MM-DD entryDate is required"),
   description: z.string().trim().min(3).max(200),
   idempotencyKey: z.string().max(120).optional(),
   lines: z
@@ -33,15 +35,22 @@ const ReverseJournalSchema = z.object({
   reason: z.string().min(2).max(200),
 });
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const actor = await requireTenantSession("accounting:ledger:view");
+    const sp = req.nextUrl.searchParams;
+    const rawPage = Number(sp.get("page") ?? 1);
+    const rawLimit = Number(sp.get("limit") ?? 100);
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+    const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(200, Math.floor(rawLimit)) : 100;
     const data = await withTenantDb(
       actor.tenantId,
       async (tx) => {
         await assertFeatureEnabled(tx, actor.tenantId, "ledger", "Growth");
         return AccountingService.listLedgerWithBalances(tx, actor.tenantId, {
           includePayrollDetails: hasTenantPermission(actor.role, "payroll:view"),
+          page,
+          limit,
         });
       },
       { mode: "read", actorUserId: actor.id }
@@ -54,7 +63,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    const body = (await readJson(req)) as Record<string, unknown>;
 
     if (body?.action === "REVERSE") {
       const actor = await requireTenantSession("accounting:journal:reverse");

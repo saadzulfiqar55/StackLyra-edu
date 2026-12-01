@@ -428,12 +428,19 @@ export const PayrollService = {
     assertDraft(run);
 
     if (input.advanceRecoveryMinor !== undefined && input.advanceRecoveryMinor > 0) {
+      const periodEnd = `${run.periodKey}-${String(daysInMonth(run.periodKey)).padStart(2, "0")}`;
       const [o] = await tx
         .select({
           outstanding: sql<number>`COALESCE(SUM(${staffAdvances.amountMinor} - ${staffAdvances.recoveredMinor}), 0)::bigint`,
         })
         .from(staffAdvances)
-        .where(and(eq(staffAdvances.tenantId, tenantId), eq(staffAdvances.staffId, slip.staffId)));
+        .where(
+          and(
+            eq(staffAdvances.tenantId, tenantId),
+            eq(staffAdvances.staffId, slip.staffId),
+            lte(staffAdvances.issuedOn, periodEnd)
+          )
+        );
       const outstanding = Number(o?.outstanding ?? 0);
       if (input.advanceRecoveryMinor > outstanding) {
         throw new DomainError(
@@ -514,7 +521,9 @@ export const PayrollService = {
       .orderBy(asc(payslips.staffName));
     if (!slips.length) throw new DomainError("EMPTY_PAYROLL", 409, "This payroll run has no payslips.");
 
-    // Apply advance recoveries oldest-first, locking the advances so two runs can't over-recover.
+    // Apply advance recoveries oldest-first (issued on or before period end), locking advances so two runs can't over-recover.
+    const periodEnd = `${run.periodKey}-${String(daysInMonth(run.periodKey)).padStart(2, "0")}`;
+    await AccountingService.assertFiscalPeriodOpen(tx, tenantId, run.postingDate);
     const staffWithRecovery = slips.filter((s) => s.advanceRecoveryMinor > 0).map((s) => s.staffId);
     const advances = staffWithRecovery.length
       ? await tx
@@ -524,6 +533,7 @@ export const PayrollService = {
             and(
               eq(staffAdvances.tenantId, tenantId),
               inArray(staffAdvances.staffId, staffWithRecovery),
+              lte(staffAdvances.issuedOn, periodEnd),
               sql`${staffAdvances.recoveredMinor} < ${staffAdvances.amountMinor}`
             )
           )

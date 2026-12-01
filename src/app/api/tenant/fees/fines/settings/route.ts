@@ -11,7 +11,7 @@ const Body = z.object({
 });
 
 export async function PUT(req: NextRequest) {
-  return tenantRoute("fees:structure:manage", "write", async ({ tx, actor }) => {
+  return tenantRoute("settings:manage", "write", async ({ tx, actor }) => {
     const b = Body.parse(await readJson(req));
     return FeeExtrasService.updatePreferences(
       tx,

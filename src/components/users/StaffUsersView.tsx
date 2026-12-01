@@ -308,7 +308,7 @@ export default function StaffUsersView({
       <BulkImportModal<BulkFacultyRow>
         open={showBulkModal}
         title="Bulk Import Teachers, Faculty & Staff"
-        subtitle="Upload CSV or paste from Excel/Google Sheets (hashed securely with scrypt)"
+        subtitle="Upload CSV or paste from Excel/Google Sheets (include a unique password of at least 8 characters per staff member)"
         templateFilename="stacklyra-faculty-template.csv"
         templateHeaders={[
           "full_name",
@@ -325,7 +325,7 @@ export default function StaffUsersView({
             "sara@school.edu.pk",
             "0300-1112233",
             "TEACHER",
-            "Welcome@123",
+            "ChangeMe!2026a",
           ],
           [
             "Bilal Hassan",
@@ -333,7 +333,7 @@ export default function StaffUsersView({
             "bilal@school.edu.pk",
             "0321-4445566",
             "ACCOUNTANT",
-            "Welcome@123",
+            "ChangeMe!2026b",
           ],
         ]}
         mapRow={(raw) => {
@@ -344,11 +344,13 @@ export default function StaffUsersView({
           const rawRole = (
             pickField(raw, ["role", "designation"]) || "TEACHER"
           ).toUpperCase();
-          const pwd =
-            pickField(raw, ["password", "temp_password"]) || "Welcome@123";
+          const pwd = pickField(raw, ["password", "temp_password"]);
 
           if (!fName || !uName || !mail) {
             return { error: "Missing full_name, username, or email" };
+          }
+          if (!pwd || pwd.length < 8) {
+            return { error: "Missing password (minimum 8 characters required)" };
           }
           const validRole =
             rawRole === "PRINCIPAL" ||

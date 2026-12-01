@@ -7,7 +7,9 @@ import { users } from "@/db/schema/tenant";
 import { signTenantJwt, TENANT_COOKIE_NAME, verifyTenantJwt } from "@/core/auth/jwt";
 import { burnPasswordCheck, verifyPassword } from "@/core/auth/password";
 import { revokeSessionSid, tryResolveTenantSession } from "@/core/auth/session";
+import { appendTenantAuditLog } from "@/core/db/audit";
 import { AuthError, DomainError, toApiErrorResponse } from "@/core/db/http-errors";
+import { readJson } from "@/core/http/tenant-route";
 import { withTenantDb } from "@/core/db/tenant-db";
 import { DEV_TENANT_COOKIE, resolveRequestTenant } from "@/core/saas/tenant-host";
 import {
@@ -38,15 +40,17 @@ const INVALID_CREDENTIALS = "Invalid school, username or password.";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    const body = await readJson(req);
     const parsed = LoginSchema.parse(body);
     const username = parsed.username.trim().toLowerCase();
+    const requestedSlug = parsed.tenantSlug?.trim().toLowerCase() || "";
+    const ip = clientIp(req);
 
     // Independent lookups run concurrently: each is a full round trip to the DB.
     const resolveTarget = async () => {
       const hostTenant = await resolveRequestTenant();
       if (hostTenant) return hostTenant;
-      if (!parsed.tenantSlug?.trim()) {
+      if (!requestedSlug) {
         throw new DomainError(
           "TENANT_REQUIRED",
           400,
@@ -56,13 +60,13 @@ export async function POST(req: NextRequest) {
       const [found] = await getDb()
         .select()
         .from(tenants)
-        .where(eq(tenants.slug, parsed.tenantSlug.trim().toLowerCase()))
+        .where(eq(tenants.slug, requestedSlug))
         .limit(1);
       return found ?? null;
     };
     const [, targetTenant] = await Promise.all([
       enforceRateLimit(
-        `login:tenant:ip:${clientIp(req)}`,
+        `login:tenant:ip:${ip}`,
         LOGIN_LIMITS.perIp.limit,
         LOGIN_LIMITS.perIp.windowSec,
         "sign-in attempts from your network"
@@ -70,14 +74,24 @@ export async function POST(req: NextRequest) {
       resolveTarget(),
     ]);
 
+    // Key the account lockout bucket on normalized (slug, username) so missing slugs
+    // experience the exact same lockout threshold (429) as valid slugs (prevents slug enumeration).
+    const slugForBucket = targetTenant?.slug ?? (requestedSlug || "host");
+    const accountKey = `login:tenant:acct:${slugForBucket}:${username}`;
+
     if (!targetTenant) {
-      // Same work and same message as a wrong password: no slug/user enumeration.
+      await assertNotLockedOut(
+        accountKey,
+        LOGIN_LIMITS.perAccountFailures.limit,
+        LOGIN_LIMITS.perAccountFailures.windowSec
+      );
+      // Same work, same failure tracking, and same message as a wrong password: no slug/user enumeration.
       await burnPasswordCheck(parsed.password);
+      await recordFailure(accountKey, LOGIN_LIMITS.perAccountFailures.windowSec);
       throw new AuthError("UNAUTHENTICATED", 401, INVALID_CREDENTIALS);
     }
 
     const tenantForLogin = targetTenant;
-    const accountKey = `login:tenant:acct:${tenantForLogin.id}:${username}`;
 
     // Lockout check and user lookup in parallel. The user row is fetched inside
     // the RLS transaction; the slow password check runs after it so a DB
@@ -116,6 +130,30 @@ export async function POST(req: NextRequest) {
         "The parent portal is not available yet. Please contact the school office."
       );
     }
+
+    // Record lastLoginAt and audit trail (uses mode: "read" so suspended tenants can still sign in to view/renew).
+    await withTenantDb(
+      targetTenant.id,
+      async (tx) => {
+        await tx
+          .update(users)
+          .set({ lastLoginAt: new Date() })
+          .where(and(eq(users.tenantId, targetTenant.id), eq(users.id, user.id)));
+        await appendTenantAuditLog(tx, {
+          tenantId: targetTenant.id,
+          actorUserId: user.id,
+          actorName: user.fullName,
+          actorRole: user.role,
+          module: "AUTH",
+          action: "TENANT_LOGIN",
+          entityType: "User",
+          entityId: user.id,
+          summary: `${user.fullName} (${user.username}) signed in.`,
+          metadata: { ip },
+        });
+      },
+      { mode: "read", actorUserId: user.id }
+    );
 
     const { token } = signTenantJwt({
       sub: user.id,

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import { Search, X } from "lucide-react";
 
 /**
@@ -278,10 +278,18 @@ export function EmptyState({
 export function Snackbar({
   message,
   onClose,
+  autoHideMs = 5000,
 }: {
   message: string;
   onClose: () => void;
+  autoHideMs?: number;
 }) {
+  useEffect(() => {
+    if (!message || autoHideMs <= 0) return;
+    const t = setTimeout(onClose, autoHideMs);
+    return () => clearTimeout(t);
+  }, [message, autoHideMs, onClose]);
+
   if (!message) return null;
   return (
     <div

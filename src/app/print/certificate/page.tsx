@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { PrintShell } from "@/components/exams/PrintShell";
+import { PrintShell, isPrintUuid } from "@/components/exams/PrintShell";
 import { admApi } from "@/components/admissions/admissions-api";
 
 interface IssuedCertificate {
@@ -31,7 +31,12 @@ function CertificateInner() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    admApi<IssuedCertificate>(`/api/tenant/certificates/issued/${params.get("id")}`)
+    const id = params.get("id");
+    if (!isPrintUuid(id)) {
+      setError("Invalid or missing certificate ID.");
+      return;
+    }
+    admApi<IssuedCertificate>(`/api/tenant/certificates/issued/${encodeURIComponent(id)}`)
       .then(setD)
       .catch((e) => setError((e as Error).message));
   }, [params]);

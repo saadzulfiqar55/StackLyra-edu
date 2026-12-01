@@ -6,6 +6,7 @@ import type { TenantRole } from "@/db/schema/tenant";
 import { sanitizeUserRow } from "@/core/auth/state-scoper";
 import { toApiErrorResponse } from "@/core/db/http-errors";
 import { isTenantReadOnlyLocked, withTenantDb } from "@/core/db/tenant-db";
+import { schoolTodayIso } from "@/core/time";
 import type { DbTransaction } from "@/db";
 import { resolveTenantEntitlements } from "@/core/saas/entitlements";
 import { billingInvoices, plans, subscriptions } from "@/db/schema/platform";
@@ -17,7 +18,12 @@ import { AccountingService } from "@/modules/accounting/accounting.service";
 import { teacherSectionScope } from "@/modules/timetable/teacher-scope";
 
 const EMPTY_FEES = { feeHeads: [], structures: [], discounts: [], challans: [], payments: [] };
-const EMPTY_LEDGER = { accounts: [], entries: [], fiscalPeriods: [] };
+const EMPTY_LEDGER = {
+  accounts: [],
+  entries: [],
+  fiscalPeriods: [],
+  pagination: { page: 1, limit: 100, total: 0, totalPages: 1 },
+};
 const EMPTY_DIRECTORY = { classes: [], sections: [], students: [] };
 
 /**
@@ -37,7 +43,7 @@ async function loadWorkspace(tenantId: string, userId: string, role: TenantRole)
   const canManageBilling = hasTenantPermission(role, "billing:manage");
   const canManageSettings = hasTenantPermission(role, "settings:manage");
   const canViewPayroll = hasTenantPermission(role, "payroll:view");
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = schoolTodayIso();
 
   const [core, finance] = await Promise.all([
     // TX 1: Tenant, entitlements, billing metadata, campuses, staff, directory & today's attendance

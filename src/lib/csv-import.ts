@@ -93,11 +93,16 @@ export function pickField(
   return "";
 }
 
-function escapeCsvCell(value: string): string {
-  if (/[",\n\r]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
+/**
+ * Escapes a CSV cell and neutralizes spreadsheet formula injection (CWE-1236)
+ * by prefixing cells that begin with =, +, -, @, tab, or carriage return with a single quote.
+ */
+export function escapeCsvCell(value: string): string {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return value;
+  return safe;
 }
 
 export function downloadCsvTemplate(

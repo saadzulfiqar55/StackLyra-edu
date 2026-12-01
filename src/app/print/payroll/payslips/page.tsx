@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { PrintShell, SchoolHeader } from "@/components/exams/PrintShell";
+import { PrintShell, SchoolHeader, isPrintUuid } from "@/components/exams/PrintShell";
 import { MODE_LABEL, pkr, staffApi, type PayrollRunDetail } from "@/components/staff/staff-api";
 
 function PayslipsInner() {
@@ -11,7 +11,12 @@ function PayslipsInner() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    staffApi<PayrollRunDetail>(`/api/tenant/payroll/runs/${params.get("runId")}`)
+    const runId = params.get("runId");
+    if (!isPrintUuid(runId)) {
+      setError("Invalid or missing payroll run ID.");
+      return;
+    }
+    staffApi<PayrollRunDetail>(`/api/tenant/payroll/runs/${encodeURIComponent(runId)}`)
       .then(setData)
       .catch((e) => setError((e as Error).message));
   }, [params]);
