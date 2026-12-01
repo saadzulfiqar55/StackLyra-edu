@@ -3,6 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { plans } from "@/db/schema/platform";
 import { toApiErrorResponse } from "@/core/db/http-errors";
+import { isPublicSignupEnabled } from "@/core/saas/signup-gate";
 
 const DEFAULT_PUBLIC_PLANS = [
   {
@@ -75,8 +76,13 @@ const DEFAULT_PUBLIC_PLANS = [
 
 export async function GET() {
   try {
+    const publicSignupEnabled = isPublicSignupEnabled();
     if (!process.env.DATABASE_URL?.trim()) {
-      return NextResponse.json({ plans: DEFAULT_PUBLIC_PLANS, source: "defaults" });
+      return NextResponse.json({
+        plans: DEFAULT_PUBLIC_PLANS,
+        source: "defaults",
+        publicSignupEnabled,
+      });
     }
     const db = getDb();
     const rows = await db
@@ -88,6 +94,7 @@ export async function GET() {
     return NextResponse.json({
       plans: rows.length > 0 ? rows : DEFAULT_PUBLIC_PLANS,
       source: rows.length > 0 ? "database" : "defaults",
+      publicSignupEnabled,
     });
   } catch (err) {
     return toApiErrorResponse(err);

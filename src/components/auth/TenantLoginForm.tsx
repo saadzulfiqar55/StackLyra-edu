@@ -86,14 +86,14 @@ export default function TenantLoginForm({
   return (
     <div className="min-h-screen m3-expressive-canvas flex items-center justify-center p-4 sm:p-8">
       <div className="max-w-5xl w-full bg-md-surface-container-lowest border-0 shadow-(--md-elevation-3) rounded-[32px] overflow-hidden grid grid-cols-1 lg:grid-cols-12 md-anim-rise">
-        {/* Left 7 Cols: Brand Identity, Scope Mode & RBAC Hierarchy Preview */}
-        <div className="lg:col-span-7 p-5 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-md-divider">
+        {/* Left 7 Cols (below Sign-In on mobile so phone users can log in immediately) */}
+        <div className="order-last lg:order-first lg:col-span-7 p-5 sm:p-10 flex flex-col justify-between lg:border-r border-md-divider">
           <div>
             {/* Brand Row */}
             <div className="flex items-start justify-between gap-4 mb-6">
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-4 min-w-0">
                 <StackLyraLogo size={52} className="shrink-0 drop-shadow-xs" />
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <h1 className="font-display text-[26px] leading-[30px] font-extrabold text-md-on-surface tracking-tight">
                       StackLyra Edu
@@ -106,15 +106,15 @@ export default function TenantLoginForm({
                   </p>
                 </div>
               </div>
-              <ThemeToggle />
+              <ThemeToggle className="shrink-0" />
             </div>
 
               <div className="space-y-4">
                 <Card variant="tonal" className="space-y-3">
                   <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center flex-wrap gap-2">
                       <StatusChip label="ISOLATED SCHOOL WORKSPACE" variant="primary" />
-                      <span className="text-xs font-medium text-md-on-surface-variant">
+                      <span className="text-xs font-medium text-md-on-surface-variant whitespace-nowrap">
                         Role-Based Security
                       </span>
                     </div>
@@ -122,7 +122,7 @@ export default function TenantLoginForm({
                       href={MARKETING_SITE_URL}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-md-primary hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-md-primary hover:underline whitespace-nowrap"
                     >
                       <span>Get a Plan on stacklyra.com</span>
                       <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
@@ -139,7 +139,7 @@ export default function TenantLoginForm({
                   <h2 className="text-xs font-medium uppercase tracking-wider text-md-on-surface-variant mb-2.5">
                     Preview School Hierarchy Roles
                   </h2>
-                  <div className="flex items-center gap-1.5 overflow-x-auto max-w-full py-1.5 px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  <div className="flex flex-wrap items-center gap-1.5 py-1.5 px-0.5">
                     {PREVIEW_ROLES.map((r) => (
                       <FilterChip
                         key={r}
@@ -199,8 +199,8 @@ export default function TenantLoginForm({
           </Card>
         </div>
 
-        {/* Right 5 Cols: Sign-In Form */}
-        <div className="lg:col-span-5 bg-md-surface-container-low p-5 sm:p-10 flex flex-col justify-center">
+        {/* Right 5 Cols (first on mobile): Sign-In Form */}
+        <div className="order-first lg:order-last lg:col-span-5 bg-md-surface-container-low p-5 sm:p-10 flex flex-col justify-center border-b lg:border-b-0 border-md-divider">
           <form
             onSubmit={handleLogin}
             className="space-y-5 max-w-sm mx-auto w-full"

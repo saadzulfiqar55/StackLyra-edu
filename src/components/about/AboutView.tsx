@@ -51,7 +51,7 @@ const STACK_TAGS = [
   "Material 3 Expressive",
   "PostgreSQL + RLS",
   "Drizzle ORM",
-  "HS256 JWT + scrypt",
+  "Role-Based Access Control",
 ];
 
 export default function AboutView() {

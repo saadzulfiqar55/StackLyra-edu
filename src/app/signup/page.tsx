@@ -1,15 +1,17 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Loader2, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CheckCircle2, Loader2, ShieldCheck, Sparkles } from "lucide-react";
 import { Button, Card, OutlinedTextField, StatusChip } from "@/components/ui/m3";
 import { StackLyraLogo } from "@/components/ui/StackLyraLogo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
 const ROOT_DOMAIN =
   process.env.NEXT_PUBLIC_ROOT_DOMAIN || "edu.stacklyra.com";
+const MARKETING_SITE_URL =
+  process.env.NEXT_PUBLIC_MARKETING_SITE_URL || "https://stacklyra.com";
 
 function SignupWizardInner() {
   const router = useRouter();
@@ -37,6 +39,23 @@ function SignupWizardInner() {
   const [campusName, setCampusName] = useState("Main Campus");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [signupEnabled, setSignupEnabled] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/saas/plans")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!active || !json) return;
+        setSignupEnabled(json.publicSignupEnabled !== false);
+      })
+      .catch(() => {
+        if (active) setSignupEnabled(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   function handleSchoolNameChange(val: string) {
     setSchoolName(val);
@@ -139,12 +158,54 @@ function SignupWizardInner() {
               Create Your School Workspace
             </h1>
             <p className="text-sm text-md-on-surface-variant mt-1">
-              14-day free trial · Clean slate (zero demo data) · PostgreSQL RLS isolated
+              14-day free trial · Clean slate (zero demo data) · Isolated school workspace
             </p>
           </div>
-          <StatusChip label={`${planCode} Plan`} variant="primary" />
+          <StatusChip
+            label={signupEnabled === false ? "Invite-Only Onboarding" : `${planCode} Plan`}
+            variant="primary"
+          />
         </div>
 
+        {signupEnabled === false ? (
+          <Card className="space-y-5">
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-[16px] bg-md-primary-container text-md-on-primary-container flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div className="space-y-1.5 min-w-0">
+                <h2 className="font-display text-xl font-bold text-md-on-surface">
+                  Guided School Onboarding
+                </h2>
+                <p className="text-sm text-md-on-surface-variant leading-relaxed">
+                  Self-serve workspace creation is currently closed while we onboard schools
+                  directly. Contact StackLyra and our team will provision your dedicated{" "}
+                  <span className="font-mono text-xs text-md-on-surface">
+                    your-school.{ROOT_DOMAIN}
+                  </span>{" "}
+                  workspace with your chosen plan in minutes.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center flex-wrap gap-3 pt-1">
+              <a
+                href={MARKETING_SITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-11 px-5 inline-flex items-center gap-2 rounded-full text-sm font-semibold bg-md-primary text-md-on-primary hover:bg-md-primary-strong transition shadow-xs"
+              >
+                <span>Request a School Workspace</span>
+                <ArrowUpRight className="w-4 h-4 shrink-0" />
+              </a>
+              <Link
+                href="/login"
+                className="h-11 px-5 inline-flex items-center rounded-full text-sm font-semibold bg-md-secondary-container text-md-on-secondary-container hover:opacity-90 transition"
+              >
+                Already have a workspace? Sign In
+              </Link>
+            </div>
+          </Card>
+        ) : (
         <Card>
           <form onSubmit={handleSubmit} className="space-y-5">
             {error && (
@@ -153,7 +214,7 @@ function SignupWizardInner() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
               <OutlinedTextField
                 label="School / Institution Name"
                 required
@@ -161,55 +222,57 @@ function SignupWizardInner() {
                 onChange={handleSchoolNameChange}
                 placeholder="e.g. Al-Noor Grammar School"
               />
-              <OutlinedTextField
-                label="Workspace URL Slug"
-                required
-                mono
-                value={slug}
-                onChange={(v) => {
-                  setSlug(toSlug(v));
-                  setSlugStatus("");
-                }}
-                placeholder="alnoor-grammar"
-                helperText={
-                  slugStatus
-                    ? `${slugStatus} · ${slug || "school"}.${ROOT_DOMAIN}`
-                    : `${slug || "school"}.${ROOT_DOMAIN}`
-                }
-              />
+              <div className="space-y-2">
+                <OutlinedTextField
+                  label="Workspace URL Slug"
+                  required
+                  mono
+                  value={slug}
+                  onChange={(v) => {
+                    setSlug(toSlug(v));
+                    setSlugStatus("");
+                  }}
+                  placeholder="alnoor-grammar"
+                  helperText={
+                    slugStatus
+                      ? `${slugStatus} · ${slug || "school"}.${ROOT_DOMAIN}`
+                      : `${slug || "school"}.${ROOT_DOMAIN}`
+                  }
+                />
+                <div className="flex justify-end">
+                  <Button
+                    variant="tonal"
+                    size="sm"
+                    onClick={checkSlugAvailability}
+                  >
+                    Verify Slug
+                  </Button>
+                </div>
+              </div>
             </div>
 
-            <div className="flex items-center justify-between flex-wrap gap-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 flex-1 min-w-0">
-                {(["STARTER", "GROWTH", "ENTERPRISE"] as const).map((code) => (
-                  <button
-                    key={code}
-                    type="button"
-                    onClick={() => setPlanCode(code)}
-                    className={`p-3 rounded-xl text-left transition ${
-                      planCode === code
-                        ? "bg-md-primary-container text-md-on-primary-container ring-2 ring-md-primary"
-                        : "bg-md-surface-container-low text-md-on-surface-variant hover:bg-md-surface-container-high"
-                    }`}
-                  >
-                    <div className="text-xs font-semibold">{code}</div>
-                    <div className="text-[11px] opacity-85">
-                      {code === "STARTER"
-                        ? "PKR 7,500/mo · ≤300"
-                        : code === "GROWTH"
-                        ? "PKR 18,000/mo · ≤1,200"
-                        : "PKR 40,000/mo · Unlimited"}
-                    </div>
-                  </button>
-                ))}
-              </div>
-              <Button
-                variant="tonal"
-                size="sm"
-                onClick={checkSlugAvailability}
-              >
-                Verify Slug
-              </Button>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {(["STARTER", "GROWTH", "ENTERPRISE"] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setPlanCode(code)}
+                  className={`p-3 rounded-xl text-left transition ${
+                    planCode === code
+                      ? "bg-md-primary-container text-md-on-primary-container ring-2 ring-md-primary"
+                      : "bg-md-surface-container-low text-md-on-surface-variant hover:bg-md-surface-container-high"
+                  }`}
+                >
+                  <div className="text-xs font-semibold">{code}</div>
+                  <div className="text-[11px] opacity-85">
+                    {code === "STARTER"
+                      ? "PKR 7,500/mo · ≤300"
+                      : code === "GROWTH"
+                      ? "PKR 18,000/mo · ≤1,200"
+                      : "PKR 40,000/mo · Unlimited"}
+                  </div>
+                </button>
+              ))}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -298,6 +361,7 @@ function SignupWizardInner() {
             </div>
           </form>
         </Card>
+        )}
       </main>
     </div>
   );
