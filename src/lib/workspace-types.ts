@@ -2,6 +2,7 @@ import type { PlanCode, PlanFeatures, TenantStatus, BillingCycle, BillingInvoice
 import type { TenantRole } from "@/db/schema/tenant";
 import type { AttendanceStatus } from "@/db/schema/attendance";
 import type { EduPermission } from "@/core/auth/permissions";
+import type { TenantBranding } from "@/core/branding";
 
 export type WorkspaceTab =
   | "dashboard"
@@ -10,6 +11,7 @@ export type WorkspaceTab =
   | "attendance"
   | "ledger"
   | "users"
+  | "branding"
   | "billing"
   | "exams"
   | "timetable"
@@ -38,6 +40,7 @@ export interface WorkspaceBootstrapData {
     currency: string;
     isReadOnlyLocked: boolean;
   };
+  branding?: TenantBranding;
   entitlements: {
     planCode: PlanCode;
     planName: string;

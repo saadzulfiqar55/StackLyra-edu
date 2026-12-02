@@ -16,8 +16,9 @@ import {
   StatusChip,
   ThemeToggle,
 } from "@/components/ui/m3";
-import { StackLyraLogo } from "@/components/ui/StackLyraLogo";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { hasTenantPermission } from "@/core/auth/permissions";
+import { resolveBrandDisplay, type TenantBranding } from "@/core/branding";
 import type { TenantRole } from "@/db/schema/tenant";
 import { EDU_VERSION_TAG } from "@/lib/version";
 
@@ -36,13 +37,21 @@ const PREVIEW_ROLES: TenantRole[] = [
 
 export default function TenantLoginForm({
   boundSlug,
+  hostBranding,
   onSuccess,
 }: {
   boundSlug?: string;
+  hostBranding?: { schoolName: string; branding: TenantBranding } | null;
   onSuccess?: () => void;
 }) {
   const router = useRouter();
   const [previewRole, setPreviewRole] = useState<TenantRole>("TENANT_OWNER");
+
+  const brand = resolveBrandDisplay({
+    branding: hostBranding?.branding,
+    schoolName: hostBranding?.schoolName,
+    defaultProductName: "StackLyra Edu",
+  });
 
   const [tenantSlug, setTenantSlug] = useState(boundSlug || "");
   const [username, setUsername] = useState("");
@@ -92,17 +101,26 @@ export default function TenantLoginForm({
             {/* Brand Row */}
             <div className="flex items-start justify-between gap-4 mb-6">
               <div className="flex items-center gap-4 min-w-0">
-                <StackLyraLogo size={52} className="shrink-0 drop-shadow-xs" />
+                <BrandLogo
+                  logoUrl={brand.logoUrl}
+                  alt={brand.displayName}
+                  size={52}
+                  className="shrink-0 drop-shadow-xs"
+                />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <h1 className="font-display text-[26px] leading-[30px] font-extrabold text-md-on-surface tracking-tight">
-                      StackLyra Edu
+                      {brand.displayName}
                     </h1>
-                    <StatusChip label="Material 3 Expressive" variant="primary" />
+                    {!brand.isCustom && (
+                      <StatusChip label="Material 3 Expressive" variant="primary" />
+                    )}
                     <StatusChip label={EDU_VERSION_TAG} variant="neutral" />
                   </div>
                   <p className="text-sm text-md-on-surface-variant mt-0.5">
-                    School Operating System · Role-Based Access · Isolated Workspaces
+                    {brand.isCustom
+                      ? "School Portal · Role-Based Access · Isolated Workspace"
+                      : "School Operating System · Role-Based Access · Isolated Workspaces"}
                   </p>
                 </div>
               </div>

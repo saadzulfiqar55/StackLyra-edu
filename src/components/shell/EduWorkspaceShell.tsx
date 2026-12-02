@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Palette,
   Plus,
   Receipt,
   RefreshCw,
@@ -30,9 +31,10 @@ import {
   SearchBar,
   Snackbar,
 } from "@/components/ui/m3";
-import { StackLyraLogo } from "@/components/ui/StackLyraLogo";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { hasTenantPermission } from "@/core/auth/permissions";
+import { resolveBrandDisplay, type TenantBranding } from "@/core/branding";
 import {
   clearTenantWorkspaceCache,
   readDurableTenantSnapshotAsync,
@@ -59,6 +61,7 @@ import TimetableView from "@/components/timetable/TimetableView";
 import AdmissionsView from "@/components/admissions/AdmissionsView";
 import LedgerView from "@/components/ledger/LedgerView";
 import StaffUsersView from "@/components/users/StaffUsersView";
+import BrandingSettingsView from "@/components/settings/BrandingSettingsView";
 import BillingView from "@/components/billing/BillingView";
 import AboutView from "@/components/about/AboutView";
 
@@ -73,6 +76,7 @@ const TAB_ICON: Record<WorkspaceTab, React.ReactNode> = {
   staff: <Banknote className="w-5 h-5" strokeWidth={1.8} />,
   ledger: <BookOpen className="w-5 h-5" strokeWidth={1.8} />,
   users: <Users className="w-5 h-5" strokeWidth={1.8} />,
+  branding: <Palette className="w-5 h-5" strokeWidth={1.8} />,
   billing: <CreditCard className="w-5 h-5" strokeWidth={1.8} />,
   about: <Info className="w-5 h-5" strokeWidth={1.8} />,
 };
@@ -80,9 +84,11 @@ const TAB_ICON: Record<WorkspaceTab, React.ReactNode> = {
 export default function EduWorkspaceShell({
   initialTab = "dashboard",
   hostTenantSlug,
+  hostBranding,
 }: {
   initialTab?: WorkspaceTab;
   hostTenantSlug?: string;
+  hostBranding?: { schoolName: string; branding: TenantBranding } | null;
 }) {
   const [tab, setTab] = useState<WorkspaceTab>(initialTab);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -368,14 +374,37 @@ export default function EduWorkspaceShell({
     [permittedNavItems]
   );
 
+  const brand = useMemo(
+    () =>
+      resolveBrandDisplay({
+        branding: data?.branding ?? hostBranding?.branding,
+        schoolName: data?.tenant.name ?? hostBranding?.schoolName,
+        defaultProductName: EDU_BRAND_CONFIG.productName,
+        versionTag: EDU_VERSION_TAG,
+      }),
+    [data?.branding, data?.tenant.name, hostBranding]
+  );
+
+  useEffect(() => {
+    document.title = brand.isCustom
+      ? `${brand.displayName} · School Workspace`
+      : "StackLyra Edu — School Operating System";
+  }, [brand.isCustom, brand.displayName]);
+
   if (loading) {
-    return <WorkspaceSplash />;
+    return (
+      <WorkspaceSplash
+        brandName={brand.isCustom ? brand.displayName : undefined}
+        brandLogoUrl={brand.logoUrl}
+      />
+    );
   }
 
   if (needsLogin || !data) {
     return (
       <TenantLoginForm
         boundSlug={hostTenantSlug}
+        hostBranding={hostBranding}
         onSuccess={() => {
           setLoading(true);
           void loadBootstrap();
@@ -426,13 +455,18 @@ export default function EduWorkspaceShell({
         <div className="space-y-4 overflow-y-auto -mx-1.5 px-1.5 pb-2">
           {/* Brand Row */}
           <div className="flex items-center gap-3 px-2 py-2">
-            <StackLyraLogo size={40} className="shrink-0 drop-shadow-2xs" />
+            <BrandLogo
+              logoUrl={brand.logoUrl}
+              alt={brand.displayName}
+              size={40}
+              className="shrink-0 drop-shadow-2xs"
+            />
             <div className="hidden lg:block min-w-0">
               <div className="font-display font-extrabold text-base text-md-on-surface truncate leading-tight tracking-tight">
-                {EDU_BRAND_CONFIG.productName}
+                {brand.displayName}
               </div>
               <div className="text-xs text-md-on-surface-variant truncate">
-                {data.tenant.name} · {EDU_VERSION_TAG}
+                {brand.subtitle}
               </div>
             </div>
           </div>
@@ -598,11 +632,16 @@ export default function EduWorkspaceShell({
             className="w-[264px] h-full bg-md-surface-container-low p-4 flex flex-col justify-between shadow-(--md-elevation-3)"
           >
             <div className="space-y-4 overflow-y-auto -mx-1.5 px-1.5 pb-2">
-              <div className="flex items-center justify-between px-2">
-                <div className="flex items-center gap-3">
-                  <StackLyraLogo size={40} className="shrink-0" />
-                  <span className="font-display font-extrabold text-base tracking-tight">
-                    {EDU_BRAND_CONFIG.productName}
+              <div className="flex items-center justify-between px-2 gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <BrandLogo
+                    logoUrl={brand.logoUrl}
+                    alt={brand.displayName}
+                    size={40}
+                    className="shrink-0"
+                  />
+                  <span className="font-display font-extrabold text-base tracking-tight truncate">
+                    {brand.displayName}
                   </span>
                 </div>
                 <Button
@@ -860,6 +899,13 @@ export default function EduWorkspaceShell({
           )}
           {tab === "users" && (
             <StaffUsersView
+              data={data}
+              onReload={loadBootstrap}
+              onNotify={setSnackbar}
+            />
+          )}
+          {tab === "branding" && (
+            <BrandingSettingsView
               data={data}
               onReload={loadBootstrap}
               onNotify={setSnackbar}

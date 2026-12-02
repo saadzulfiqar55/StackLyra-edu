@@ -3,10 +3,12 @@
 import React, { use, useEffect, useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { Button, Card, M3Select } from "@/components/ui/m3";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { inputClass } from "@/components/exams/exam-api";
 
 interface FormInfo {
   schoolName: string;
+  logoUrl?: string;
   note: string;
   classes: Array<{ id: string; name: string }>;
 }
@@ -103,9 +105,14 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
           </Card>
         ) : (
           <>
-            <header className="text-center space-y-1">
-              <p className="text-xs uppercase tracking-wider text-md-on-surface-variant">Admission form</p>
-              <h1 className="font-display text-2xl font-bold text-md-on-surface">{info.schoolName}</h1>
+            <header className="text-center space-y-2 flex flex-col items-center">
+              {info.logoUrl && (
+                <BrandLogo logoUrl={info.logoUrl} alt={info.schoolName} size={56} className="shadow-xs" />
+              )}
+              <div className="space-y-1">
+                <p className="text-xs uppercase tracking-wider text-md-on-surface-variant">Admission form</p>
+                <h1 className="font-display text-2xl font-bold text-md-on-surface">{info.schoolName}</h1>
+              </div>
             </header>
             {info.note && <p className="text-sm rounded-2xl bg-md-secondary-container text-md-on-secondary-container p-4 whitespace-pre-wrap">{info.note}</p>}
             <Card>

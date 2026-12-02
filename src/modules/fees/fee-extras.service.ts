@@ -170,6 +170,9 @@ export const FeeExtrasService = {
         lateFineMaxMinor: 0,
         onlineAdmissionEnabled: false,
         onlineAdmissionNote: "",
+        useCustomBranding: false,
+        brandName: "",
+        brandLogoUrl: "",
         updatedAt: new Date(),
       }
     );

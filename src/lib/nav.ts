@@ -66,6 +66,12 @@ export const EDU_NAV_ITEMS: EduNavItemConfig[] = [
     section: "PRIMARY",
   },
   {
+    key: "branding",
+    label: "School Branding",
+    permission: "settings:manage",
+    section: "SYSTEM",
+  },
+  {
     key: "billing",
     label: "Plan & Billing",
     permission: "billing:manage",

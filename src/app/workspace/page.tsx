@@ -1,12 +1,17 @@
-import { headers } from "next/headers";
 import EduWorkspaceShell from "@/components/shell/EduWorkspaceShell";
-import { parseHostHeader } from "@/core/saas/tenant-host";
+import { resolveHostTenantBranding } from "@/core/saas/tenant-host";
 
 export default async function WorkspacePage() {
-  const hdrs = await headers();
-  const parsed = parseHostHeader(
-    hdrs.get("x-forwarded-host") || hdrs.get("host")
-  );
+  const hostInfo = await resolveHostTenantBranding();
 
-  return <EduWorkspaceShell hostTenantSlug={parsed.slug || undefined} />;
+  return (
+    <EduWorkspaceShell
+      hostTenantSlug={hostInfo?.slug}
+      hostBranding={
+        hostInfo
+          ? { schoolName: hostInfo.schoolName, branding: hostInfo.branding }
+          : null
+      }
+    />
+  );
 }

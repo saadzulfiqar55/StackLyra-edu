@@ -11,6 +11,7 @@ import type { DbTransaction } from "@/db";
 import { resolveTenantEntitlements } from "@/core/saas/entitlements";
 import { billingInvoices, plans, subscriptions } from "@/db/schema/platform";
 import { campuses, tenantAuditLogs, users } from "@/db/schema/tenant";
+import { schoolPreferences } from "@/db/schema/admissions";
 import { attendanceRecords, attendanceSessions } from "@/db/schema/attendance";
 import { SisService } from "@/modules/sis/sis.service";
 import { FeesService } from "@/modules/fees/fees.service";
@@ -51,6 +52,20 @@ async function loadWorkspace(tenantId: string, userId: string, role: TenantRole)
       tenantId,
       async (tx, tenant) => {
         const entitlements = await resolveTenantEntitlements(tx, tenantId);
+        const [prefRow] = await tx
+          .select({
+            useCustomBranding: schoolPreferences.useCustomBranding,
+            brandName: schoolPreferences.brandName,
+            brandLogoUrl: schoolPreferences.brandLogoUrl,
+          })
+          .from(schoolPreferences)
+          .where(eq(schoolPreferences.tenantId, tenantId))
+          .limit(1);
+        const branding = {
+          useCustomBranding: prefRow?.useCustomBranding ?? false,
+          brandName: prefRow?.brandName ?? "",
+          brandLogoUrl: prefRow?.brandLogoUrl ?? "",
+        };
         const campusRows = await tx.select().from(campuses).where(eq(campuses.tenantId, tenantId));
         const [subRow] = await tx
           .select()
@@ -144,6 +159,7 @@ async function loadWorkspace(tenantId: string, userId: string, role: TenantRole)
 
         return {
           tenant: safeTenant,
+          branding,
           entitlements,
           campusRows,
           subRow: safeSub,
@@ -191,6 +207,7 @@ async function loadWorkspace(tenantId: string, userId: string, role: TenantRole)
 
   return {
     tenant: { ...core.tenant, isReadOnlyLocked: isTenantReadOnlyLocked(core.tenant) },
+    branding: core.branding,
     entitlements: core.entitlements,
     subscription: core.subRow,
     plans: core.allPlans,

@@ -38,7 +38,12 @@ export async function GET(req: NextRequest, ctx: Ctx) {
         // Return identical error code/message as nonexistent school to prevent slug enumeration.
         throw new DomainError("FORM_NOT_FOUND", 404, "Admission form not found.");
       }
-      return { schoolName: school.name, note: prefs.onlineAdmissionNote, classes: await AdmissionsService.classesForForm(tx, school.id) };
+      return {
+        schoolName: prefs.useCustomBranding && prefs.brandName.trim() ? prefs.brandName.trim() : school.name,
+        logoUrl: prefs.useCustomBranding ? prefs.brandLogoUrl : "",
+        note: prefs.onlineAdmissionNote,
+        classes: await AdmissionsService.classesForForm(tx, school.id),
+      };
     });
     return NextResponse.json(data);
   } catch (err) {

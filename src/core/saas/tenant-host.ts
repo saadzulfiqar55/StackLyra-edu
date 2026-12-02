@@ -2,6 +2,9 @@ import { eq } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { getDb } from "@/db";
 import { tenants } from "@/db/schema/platform";
+import { schoolPreferences } from "@/db/schema/admissions";
+import { withTenantDb } from "@/core/db/tenant-db";
+import type { TenantBranding } from "@/core/branding";
 
 export const DEV_TENANT_COOKIE = "stacklyra_dev_tenant_slug";
 
@@ -101,4 +104,44 @@ export async function resolveRequestTenant(): Promise<
   }
 
   return null;
+}
+
+export interface HostTenantBranding {
+  slug: string;
+  schoolName: string;
+  branding: TenantBranding;
+}
+
+/**
+ * Resolves public branding for the current request's bound school host (subdomain or verified custom domain),
+ * so `/`, `/login`, and `/workspace` splash screens display the school's name & logo before login.
+ */
+export async function resolveHostTenantBranding(): Promise<HostTenantBranding | null> {
+  try {
+    const tenant = await resolveRequestTenant();
+    if (!tenant) return null;
+    const branding = await withTenantDb(tenant.id, async (tx) => {
+      const [row] = await tx
+        .select({
+          useCustomBranding: schoolPreferences.useCustomBranding,
+          brandName: schoolPreferences.brandName,
+          brandLogoUrl: schoolPreferences.brandLogoUrl,
+        })
+        .from(schoolPreferences)
+        .where(eq(schoolPreferences.tenantId, tenant.id))
+        .limit(1);
+      return {
+        useCustomBranding: row?.useCustomBranding ?? false,
+        brandName: row?.brandName ?? "",
+        brandLogoUrl: row?.brandLogoUrl ?? "",
+      };
+    });
+    return {
+      slug: tenant.slug,
+      schoolName: tenant.name,
+      branding,
+    };
+  } catch {
+    return null;
+  }
 }
