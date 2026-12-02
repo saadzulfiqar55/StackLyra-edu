@@ -129,7 +129,9 @@ export function middleware(request: NextRequest) {
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   response.headers.set(
     "Permissions-Policy",
-    "camera=(), microphone=(), geolocation=()"
+    pathname.startsWith("/apply/")
+      ? "camera=(self), microphone=(), geolocation=()"
+      : "camera=(), microphone=(), geolocation=()"
   );
   response.headers.set(
     "Content-Security-Policy",

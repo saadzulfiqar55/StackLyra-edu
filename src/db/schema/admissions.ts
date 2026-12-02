@@ -1,7 +1,7 @@
 import { pgTable, uuid, text, integer, bigint, boolean, date, timestamp } from "drizzle-orm/pg-core";
 import { tenants } from "./platform";
 import { users } from "./tenant";
-import { classes, students } from "./sis";
+import { classes, sections, students, studyGroups } from "./sis";
 import { feeChallans, feeHeads, feePayments, journalEntries } from "./finance";
 
 // Tables from migration 0007_admissions_fee_depth.sql. CHECK constraints, unique
@@ -34,12 +34,20 @@ export const admissionInquiries = pgTable("admission_inquiries", {
   studentName: text("student_name").notNull(),
   gender: text("gender").$type<"MALE" | "FEMALE" | "OTHER">(),
   dateOfBirth: date("date_of_birth"),
+  bFormNo: text("b_form_no").notNull().default(""),
   classId: uuid("class_id").references(() => classes.id, { onDelete: "set null" }),
+  sectionId: uuid("section_id").references(() => sections.id, { onDelete: "set null" }),
+  studyGroupId: uuid("study_group_id").references(() => studyGroups.id, { onDelete: "set null" }),
+  photoUrl: text("photo_url").notNull().default(""),
   previousSchool: text("previous_school").notNull().default(""),
   guardianName: text("guardian_name").notNull(),
   guardianPhone: text("guardian_phone").notNull(),
+  alternatePhone: text("alternate_phone").notNull().default(""),
+  guardianOccupation: text("guardian_occupation").notNull().default(""),
   guardianEmail: text("guardian_email").notNull().default(""),
   address: text("address").notNull().default(""),
+  province: text("province").notNull().default(""),
+  city: text("city").notNull().default(""),
   source: text("source").$type<InquirySource>().notNull().default("WALK_IN"),
   status: text("status").$type<InquiryStatus>().notNull().default("NEW"),
   nextFollowUp: date("next_follow_up"),

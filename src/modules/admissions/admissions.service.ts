@@ -10,8 +10,10 @@ import {
   type InquirySource,
   type InquiryStatus,
 } from "@/db/schema/admissions";
-import { classes, enrollments, guardians, sections, studentGuardians, students } from "@/db/schema/sis";
-import { users } from "@/db/schema/tenant";
+import { classes, enrollments, guardians, sections, studentGuardians, students, studyGroups } from "@/db/schema/sis";
+import { classSubjects, subjects } from "@/db/schema/academics";
+import { classFeeStructures, feeHeads } from "@/db/schema/finance";
+import { campuses, users } from "@/db/schema/tenant";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
@@ -24,12 +26,20 @@ export interface InquiryInput {
   studentName: string;
   gender?: "MALE" | "FEMALE" | "OTHER" | null;
   dateOfBirth?: string | null;
+  bFormNo?: string;
   classId?: string | null;
+  sectionId?: string | null;
+  studyGroupId?: string | null;
+  photoUrl?: string;
   previousSchool?: string;
   guardianName: string;
   guardianPhone: string;
+  alternatePhone?: string;
+  guardianOccupation?: string;
   guardianEmail?: string;
   address?: string;
+  province?: string;
+  city?: string;
   source?: InquirySource;
   nextFollowUp?: string | null;
   notes?: string;
@@ -163,8 +173,36 @@ export const AdmissionsService = {
     return c.id;
   },
 
+  async validateSection(tx: DbTransaction, tenantId: string, classId: string | null, sectionId: string | null | undefined) {
+    if (!sectionId) return null;
+    const [sec] = await tx
+      .select({ id: sections.id, classId: sections.classId })
+      .from(sections)
+      .where(and(eq(sections.tenantId, tenantId), eq(sections.id, sectionId)))
+      .limit(1);
+    if (!sec || (classId && sec.classId !== classId)) {
+      throw new DomainError("SECTION_NOT_FOUND", 400, "Choose a valid section for the selected class.");
+    }
+    return sec.id;
+  },
+
+  async validateStudyGroup(tx: DbTransaction, tenantId: string, classId: string | null, studyGroupId: string | null | undefined) {
+    if (!studyGroupId) return null;
+    const [sg] = await tx
+      .select({ id: studyGroups.id, classId: studyGroups.classId })
+      .from(studyGroups)
+      .where(and(eq(studyGroups.tenantId, tenantId), eq(studyGroups.id, studyGroupId)))
+      .limit(1);
+    if (!sg || (classId && sg.classId !== classId)) {
+      throw new DomainError("STUDY_GROUP_NOT_FOUND", 400, "Choose a valid study group for the selected class.");
+    }
+    return sg.id;
+  },
+
   async createInquiry(tx: DbTransaction, tenantId: string, input: InquiryInput, actor: AuthenticatedTenantActor | null) {
     const classId = await this.validateClass(tx, tenantId, input.classId);
+    const sectionId = await this.validateSection(tx, tenantId, classId, input.sectionId);
+    const studyGroupId = await this.validateStudyGroup(tx, tenantId, classId, input.studyGroupId);
     const duplicates = await this.findDuplicates(tx, tenantId, input.guardianPhone);
     const inquiryNo = await nextDocumentNumber(tx, tenantId, "INQ", "INQ");
     const [row] = await tx
@@ -175,12 +213,20 @@ export const AdmissionsService = {
         studentName: input.studentName.trim(),
         gender: input.gender ?? null,
         dateOfBirth: input.dateOfBirth || null,
+        bFormNo: input.bFormNo?.trim() ?? "",
         classId,
+        sectionId,
+        studyGroupId,
+        photoUrl: input.photoUrl?.trim() ?? "",
         previousSchool: input.previousSchool?.trim() ?? "",
         guardianName: input.guardianName.trim(),
         guardianPhone: input.guardianPhone.trim(),
+        alternatePhone: input.alternatePhone?.trim() ?? "",
+        guardianOccupation: input.guardianOccupation?.trim() ?? "",
         guardianEmail: input.guardianEmail?.trim().toLowerCase() ?? "",
         address: input.address?.trim() ?? "",
+        province: input.province?.trim() ?? "",
+        city: input.city?.trim() ?? "",
         source: input.source ?? "WALK_IN",
         status: "NEW",
         nextFollowUp: input.nextFollowUp || null,
@@ -293,6 +339,7 @@ export const AdmissionsService = {
   ) {
     const { inquiry } = await this.getInquiry(tx, tenantId, id);
     if (inquiry.admittedStudentId) throw new DomainError("ALREADY_ADMITTED", 409, `${inquiry.studentName} has already been admitted.`);
+    const fullAddress = [inquiry.address, inquiry.city, inquiry.province].filter(Boolean).join(", ");
     const admitted = await SisService.admitStudent(
       tx,
       tenantId,
@@ -300,11 +347,12 @@ export const AdmissionsService = {
         ...input,
         gender: input.gender ?? inquiry.gender ?? undefined,
         dateOfBirth: input.dateOfBirth ?? inquiry.dateOfBirth ?? undefined,
+        bFormNo: input.bFormNo ?? (inquiry.bFormNo || undefined),
         guardian: input.guardian ?? {
           fullName: inquiry.guardianName,
           phone: inquiry.guardianPhone,
           email: inquiry.guardianEmail,
-          address: inquiry.address,
+          address: fullAddress,
         },
       },
       actor
@@ -702,6 +750,95 @@ export const AdmissionsService = {
   /** Inquiry counts per class, used to show demand on the online form list. */
   async classesForForm(tx: DbTransaction, tenantId: string) {
     return tx.select({ id: classes.id, name: classes.name }).from(classes).where(eq(classes.tenantId, tenantId)).orderBy(asc(classes.displayOrder), asc(classes.name));
+  },
+
+  /** Full read-only catalog for the public online admission form (classes, sections, groups, subjects, fee structures, primary campus). */
+  async publicFormCatalog(tx: DbTransaction, tenantId: string) {
+    const [primaryCampus] = await tx
+      .select({ name: campuses.name, address: campuses.address, phone: campuses.phone })
+      .from(campuses)
+      .where(eq(campuses.tenantId, tenantId))
+      .orderBy(desc(campuses.isPrimary), asc(campuses.createdAt))
+      .limit(1);
+
+    const classRows = await tx
+      .select({
+        id: classes.id,
+        name: classes.name,
+        monthlyTuitionMinor: classes.monthlyTuitionMinor,
+      })
+      .from(classes)
+      .where(eq(classes.tenantId, tenantId))
+      .orderBy(asc(classes.displayOrder), asc(classes.name));
+
+    const sectionRows = await tx
+      .select({
+        id: sections.id,
+        classId: sections.classId,
+        name: sections.name,
+      })
+      .from(sections)
+      .where(eq(sections.tenantId, tenantId))
+      .orderBy(asc(sections.name));
+
+    const groupRows = await tx
+      .select({
+        id: studyGroups.id,
+        classId: studyGroups.classId,
+        name: studyGroups.name,
+      })
+      .from(studyGroups)
+      .where(eq(studyGroups.tenantId, tenantId))
+      .orderBy(asc(studyGroups.name));
+
+    const subjectRows = await tx
+      .select({
+        classId: classSubjects.classId,
+        studyGroupId: classSubjects.studyGroupId,
+        subjectId: subjects.id,
+        subjectName: subjects.name,
+        subjectCode: subjects.code,
+      })
+      .from(classSubjects)
+      .innerJoin(subjects, eq(classSubjects.subjectId, subjects.id))
+      .where(and(eq(classSubjects.tenantId, tenantId), eq(subjects.isActive, true)))
+      .orderBy(asc(classSubjects.displayOrder), asc(subjects.displayOrder), asc(subjects.name));
+
+    let currentYearId: string | null = null;
+    try {
+      currentYearId = (await SisService.getCurrentAcademicYear(tx, tenantId)).id;
+    } catch {
+      currentYearId = null;
+    }
+
+    const feeRows = await tx
+      .select({
+        classId: classFeeStructures.classId,
+        feeHeadId: feeHeads.id,
+        feeHeadName: feeHeads.name,
+        feeHeadCode: feeHeads.code,
+        frequency: classFeeStructures.frequency,
+        amountMinor: classFeeStructures.amountMinor,
+      })
+      .from(classFeeStructures)
+      .innerJoin(feeHeads, eq(classFeeStructures.feeHeadId, feeHeads.id))
+      .where(
+        and(
+          eq(classFeeStructures.tenantId, tenantId),
+          currentYearId ? eq(classFeeStructures.academicYearId, currentYearId) : undefined
+        )
+      )
+      .orderBy(asc(feeHeads.name));
+
+    return {
+      campusAddress: primaryCampus?.address ?? "",
+      campusPhone: primaryCampus?.phone ?? "",
+      classes: classRows,
+      sections: sectionRows,
+      studyGroups: groupRows,
+      classSubjects: subjectRows,
+      feeStructures: feeRows,
+    };
   },
 
   async studentsByIds(tx: DbTransaction, tenantId: string, ids: string[]) {

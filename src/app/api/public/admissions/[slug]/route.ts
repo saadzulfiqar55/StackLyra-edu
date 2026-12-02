@@ -20,7 +20,7 @@ async function resolveSchool(slug: string) {
   const clean = slug.trim().toLowerCase();
   if (!/^[a-z0-9-]{2,63}$/.test(clean)) throw new DomainError("FORM_NOT_FOUND", 404, "Admission form not found.");
   const [t] = await getDb()
-    .select({ id: tenants.id, name: tenants.name, status: tenants.status })
+    .select({ id: tenants.id, name: tenants.name, status: tenants.status, settings: tenants.settings })
     .from(tenants)
     .where(eq(tenants.slug, clean))
     .limit(1);
@@ -38,11 +38,18 @@ export async function GET(req: NextRequest, ctx: Ctx) {
         // Return identical error code/message as nonexistent school to prevent slug enumeration.
         throw new DomainError("FORM_NOT_FOUND", 404, "Admission form not found.");
       }
+      const catalog = await AdmissionsService.publicFormCatalog(tx, school.id);
       return {
         schoolName: prefs.useCustomBranding && prefs.brandName.trim() ? prefs.brandName.trim() : school.name,
         logoUrl: prefs.useCustomBranding ? prefs.brandLogoUrl : "",
+        schoolAddress: catalog.campusAddress || school.settings?.address || "",
+        schoolPhone: catalog.campusPhone || school.settings?.phone || "",
         note: prefs.onlineAdmissionNote,
-        classes: await AdmissionsService.classesForForm(tx, school.id),
+        classes: catalog.classes,
+        sections: catalog.sections,
+        studyGroups: catalog.studyGroups,
+        classSubjects: catalog.classSubjects,
+        feeStructures: catalog.feeStructures,
       };
     });
     return NextResponse.json(data);
@@ -77,12 +84,20 @@ export async function POST(req: NextRequest, ctx: Ctx) {
             studentName: b.studentName,
             gender: b.gender ?? null,
             dateOfBirth: b.dateOfBirth || null,
+            bFormNo: b.bFormNo || "",
             classId: b.classId || null,
-            previousSchool: b.previousSchool,
+            sectionId: b.sectionId || null,
+            studyGroupId: b.studyGroupId || null,
+            photoUrl: b.photoUrl || "",
+            previousSchool: b.previousSchool || "",
             guardianName: b.guardianName,
             guardianPhone: b.guardianPhone,
+            alternatePhone: b.alternatePhone || "",
+            guardianOccupation: b.guardianOccupation || "",
             guardianEmail: b.guardianEmail || "",
-            address: b.address,
+            address: b.address || "",
+            province: b.province || "",
+            city: b.city || "",
             source: "ONLINE",
             notes: b.message ? `Message from parent: ${b.message}` : "",
           },

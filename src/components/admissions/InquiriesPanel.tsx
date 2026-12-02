@@ -410,11 +410,21 @@ function InquiryDetail({
         ) : (
           <>
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-semibold">{i.studentName}</h3>
-                <p className="text-xs text-md-on-surface-variant">
-                  {i.inquiryNo} · {SOURCE_LABEL[i.source]} · {new Date(i.createdAt).toLocaleDateString("en-GB")}
-                </p>
+              <div className="flex items-center gap-3 min-w-0">
+                {i.photoUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={i.photoUrl}
+                    alt={i.studentName}
+                    className="w-14 h-14 rounded-2xl object-cover border border-md-outline-variant shrink-0"
+                  />
+                )}
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold truncate">{i.studentName}</h3>
+                  <p className="text-xs text-md-on-surface-variant">
+                    {i.inquiryNo} · {SOURCE_LABEL[i.source]} · {new Date(i.createdAt).toLocaleDateString("en-GB")}
+                  </p>
+                </div>
               </div>
               <StatusChip label={STATUS_LABEL[i.status]} variant={STATUS_VARIANT[i.status]} />
             </div>
@@ -429,24 +439,49 @@ function InquiryDetail({
                   <a className="underline" href={`tel:${i.guardianPhone}`}>{i.guardianPhone}</a>
                 </dd>
               </div>
+              {i.alternatePhone && (
+                <div>
+                  <dt className="text-xs text-md-on-surface-variant inline">Emergency phone: </dt>
+                  <dd className="inline font-mono text-xs">{i.alternatePhone}</dd>
+                </div>
+              )}
+              {i.guardianOccupation && (
+                <div>
+                  <dt className="text-xs text-md-on-surface-variant inline">Occupation: </dt>
+                  <dd className="inline">{i.guardianOccupation}</dd>
+                </div>
+              )}
               <div>
                 <dt className="text-xs text-md-on-surface-variant inline">Class: </dt>
-                <dd className="inline">{data.classes.find((c) => c.id === i.classId)?.name ?? "—"}</dd>
+                <dd className="inline">
+                  {data.classes.find((c) => c.id === i.classId)?.name ?? "—"}
+                  {i.sectionId
+                    ? ` · Sec ${data.sections.find((s) => s.id === i.sectionId)?.name ?? ""}`
+                    : ""}
+                </dd>
               </div>
               <div>
                 <dt className="text-xs text-md-on-surface-variant inline">Date of birth: </dt>
                 <dd className="inline">{i.dateOfBirth ?? "—"}</dd>
               </div>
+              {i.bFormNo && (
+                <div>
+                  <dt className="text-xs text-md-on-surface-variant inline">B-Form / CNIC: </dt>
+                  <dd className="inline font-mono text-xs">{i.bFormNo}</dd>
+                </div>
+              )}
               {i.previousSchool && (
                 <div>
                   <dt className="text-xs text-md-on-surface-variant inline">Previous school: </dt>
                   <dd className="inline">{i.previousSchool}</dd>
                 </div>
               )}
-              {i.address && (
-                <div>
+              {(i.address || i.city || i.province) && (
+                <div className="sm:col-span-2">
                   <dt className="text-xs text-md-on-surface-variant inline">Address: </dt>
-                  <dd className="inline">{i.address}</dd>
+                  <dd className="inline">
+                    {[i.address, i.city, i.province].filter(Boolean).join(", ")}
+                  </dd>
                 </div>
               )}
             </dl>
@@ -559,7 +594,7 @@ function AdmitForm({
     firstName: parts.length > 1 ? parts.slice(0, -1).join(" ") : parts[0] ?? "",
     lastName: parts.length > 1 ? parts[parts.length - 1] : "",
     classId: inquiry.classId ?? "",
-    sectionId: "",
+    sectionId: inquiry.sectionId ?? "",
     gender: inquiry.gender ?? "",
     dateOfBirth: inquiry.dateOfBirth ?? "",
     family: families[0]?.guardianId ?? "",
