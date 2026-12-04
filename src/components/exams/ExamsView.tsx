@@ -6,11 +6,12 @@ import { hasTenantPermission } from "@/core/auth/permissions";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import { examApi, type AcademicsOverview, type ExamTerm } from "./exam-api";
 import ExamsPanel from "./ExamsPanel";
+import DateSheetStudioPanel from "./DateSheetStudioPanel";
 import MarksPanel from "./MarksPanel";
 import ResultsPanel from "./ResultsPanel";
 import SetupPanel from "./SetupPanel";
 
-type SubTab = "RESULTS" | "MARKS" | "EXAMS" | "SETUP";
+type SubTab = "RESULTS" | "MARKS" | "EXAMS" | "STUDIO" | "SETUP";
 
 export default function ExamsView({
   data,
@@ -58,7 +59,13 @@ export default function ExamsView({
   const tabs: Array<{ value: SubTab; label: string }> = [
     { value: "RESULTS", label: "Results" },
     ...(canEnterMarks ? [{ value: "MARKS" as const, label: "Marks entry" }] : []),
-    ...(canManage ? [{ value: "EXAMS" as const, label: "Exams & date sheet" }, { value: "SETUP" as const, label: "Setup" }] : []),
+    ...(canManage
+      ? [
+          { value: "EXAMS" as const, label: "Exams & date sheet" },
+          { value: "STUDIO" as const, label: "Auto Date Sheet Studio" },
+          { value: "SETUP" as const, label: "Setup" },
+        ]
+      : []),
   ];
 
   return (
@@ -90,6 +97,17 @@ export default function ExamsView({
           terms={terms}
           termId={termId}
           onSelectTerm={setTermId}
+          onTermsChanged={loadTerms}
+          onOpenStudio={() => setTab("STUDIO")}
+          onNotify={onNotify}
+        />
+      )}
+      {tab === "STUDIO" && overview && (
+        <DateSheetStudioPanel
+          data={data}
+          overview={overview}
+          terms={terms}
+          initialTermId={termId}
           onTermsChanged={loadTerms}
           onNotify={onNotify}
         />

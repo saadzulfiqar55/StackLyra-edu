@@ -5,12 +5,14 @@ import {
   integer,
   boolean,
   date,
+  jsonb,
   numeric,
   timestamp,
 } from "drizzle-orm/pg-core";
 import { tenants } from "./platform";
 import { users } from "./tenant";
 import { academicYears, classes, students, studyGroups } from "./sis";
+import type { DateSheetConfig, DateSheetMode, ScheduledRow } from "@/modules/exams/datesheet-scheduler";
 
 // Tables from migration 0004_academics_exams.sql. Unique/functional indexes,
 // CHECK constraints and RLS policies live in that SQL file.
@@ -100,5 +102,20 @@ export const examResultRemarks = pgTable("exam_result_remarks", {
   studentId: uuid("student_id").notNull().references(() => students.id, { onDelete: "cascade" }),
   teacherRemarks: text("teacher_remarks").notNull().default(""),
   principalRemarks: text("principal_remarks").notNull().default(""),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const dateSheetPlans = pgTable("date_sheet_plans", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  academicYearId: uuid("academic_year_id").notNull().references(() => academicYears.id, { onDelete: "cascade" }),
+  classId: uuid("class_id").references(() => classes.id, { onDelete: "set null" }),
+  termId: uuid("term_id").references(() => examTerms.id, { onDelete: "set null" }),
+  name: text("name").notNull(),
+  mode: text("mode").$type<DateSheetMode>().notNull().default("EXAM"),
+  config: jsonb("config").$type<DateSheetConfig>().notNull(),
+  rows: jsonb("rows").$type<ScheduledRow[]>().notNull(),
+  createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

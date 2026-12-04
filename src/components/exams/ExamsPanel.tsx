@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Lock, Plus, Printer, Save, Send, Trash2, Unlock } from "lucide-react";
+import { Lock, Plus, Printer, Save, Send, Trash2, Unlock, Wand2 } from "lucide-react";
 import { Button, Card, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import { examApi, inputClass, type AcademicsOverview, type ExamPaper, type ExamTerm } from "./exam-api";
@@ -15,6 +15,7 @@ export default function ExamsPanel({
   termId,
   onSelectTerm,
   onTermsChanged,
+  onOpenStudio,
   onNotify,
 }: {
   data: WorkspaceBootstrapData;
@@ -23,6 +24,7 @@ export default function ExamsPanel({
   termId: string;
   onSelectTerm: (id: string) => void;
   onTermsChanged: () => Promise<void>;
+  onOpenStudio?: () => void;
   onNotify: (msg: string) => void;
 }) {
   const term = terms.find((t) => t.id === termId) ?? null;
@@ -203,6 +205,16 @@ export default function ExamsPanel({
               {term.marksLocked && <StatusChip label="Marks locked" variant="warning" />}
             </div>
             <div className="flex flex-wrap gap-2">
+              {onOpenStudio && (
+                <Button
+                  variant="tonal"
+                  size="sm"
+                  icon={<Wand2 className="w-4 h-4" />}
+                  onClick={onOpenStudio}
+                >
+                  Auto-Schedule Studio
+                </Button>
+              )}
               <Button
                 variant="outlined"
                 size="sm"
