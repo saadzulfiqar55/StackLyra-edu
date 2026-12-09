@@ -10,7 +10,7 @@ import type { DbTransaction } from "@/db";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
 import { withTenantDb } from "@/core/db/tenant-db";
-import { readJson } from "@/core/http/tenant-route";
+import { readJson, tenantRoute } from "@/core/http/tenant-route";
 
 const UpdateUserSchema = z.object({
   fullName: z.string().min(2).max(100).optional(),
@@ -155,9 +155,9 @@ export async function DELETE(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  try {
-    const actor = await requireTenantSession("users:manage");
-    const id = z.string().uuid().parse((await context.params).id);
+  const { id: rawId } = await context.params;
+  return tenantRoute("users:manage", "write", async ({ tx, actor }) => {
+    const id = z.string().uuid().parse(rawId);
 
     if (id === actor.id) {
       throw new DomainError(
@@ -167,54 +167,44 @@ export async function DELETE(
       );
     }
 
-    const result = await withTenantDb(
-      actor.tenantId,
-      async (tx) => {
-        const [existing] = await tx
-          .select()
-          .from(users)
-          .where(and(eq(users.tenantId, actor.tenantId), eq(users.id, id)))
-          .limit(1);
+    const [existing] = await tx
+      .select()
+      .from(users)
+      .where(and(eq(users.tenantId, actor.tenantId), eq(users.id, id)))
+      .limit(1);
 
-        if (!existing) {
-          throw new DomainError("USER_NOT_FOUND", 404, "User profile not found.");
-        }
+    if (!existing) {
+      throw new DomainError("USER_NOT_FOUND", 404, "User profile not found.");
+    }
 
-        assertCanManageUser(actor.role, existing.role);
+    assertCanManageUser(actor.role, existing.role);
 
-        if (existing.role === "TENANT_OWNER" && existing.isActive) {
-          if ((await countOtherActiveOwners(tx, actor.tenantId, existing.id)) === 0) {
-            throw new DomainError(
-              "LAST_OWNER",
-              409,
-              "Cannot delete the last active School Owner."
-            );
-          }
-        }
+    if (existing.role === "TENANT_OWNER" && existing.isActive) {
+      if ((await countOtherActiveOwners(tx, actor.tenantId, existing.id)) === 0) {
+        throw new DomainError(
+          "LAST_OWNER",
+          409,
+          "Cannot delete the last active School Owner."
+        );
+      }
+    }
 
-        await tx
-          .delete(users)
-          .where(and(eq(users.tenantId, actor.tenantId), eq(users.id, id)));
+    await tx
+      .delete(users)
+      .where(and(eq(users.tenantId, actor.tenantId), eq(users.id, id)));
 
-        await appendTenantAuditLog(tx, {
-          tenantId: actor.tenantId,
-          actorUserId: actor.id,
-          actorName: actor.fullName,
-          actorRole: actor.role,
-          module: "USERS",
-          action: "DELETE_USER",
-          entityType: "User",
-          entityId: id,
-          summary: `Deleted ${existing.role} account "${existing.username}".`,
-        });
+    await appendTenantAuditLog(tx, {
+      tenantId: actor.tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "USERS",
+      action: "DELETE_USER",
+      entityType: "User",
+      entityId: id,
+      summary: `Deleted ${existing.role} account "${existing.username}".`,
+    });
 
-        return { ok: true };
-      },
-      { mode: "write", actorUserId: actor.id }
-    );
-
-    return NextResponse.json(result);
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+    return { ok: true };
+  });
 }

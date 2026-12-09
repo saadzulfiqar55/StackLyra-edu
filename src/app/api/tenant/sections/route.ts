@@ -1,8 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { z } from "zod";
-import { requireTenantSession } from "@/core/auth/session";
-import { toApiErrorResponse } from "@/core/db/http-errors";
-import { withTenantDb } from "@/core/db/tenant-db";
+import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { SisService } from "@/modules/sis/sis.service";
 
 const CreateSectionSchema = z.object({
@@ -12,19 +10,14 @@ const CreateSectionSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  try {
-    const actor = await requireTenantSession("sis:academics:manage");
-    const body = await req.json();
-    const parsed = CreateSectionSchema.parse(body);
-
-    const section = await withTenantDb(
-      actor.tenantId,
-      (tx) => SisService.createSection(tx, actor.tenantId, parsed, actor),
-      { mode: "write", actorUserId: actor.id }
-    );
-
-    return NextResponse.json({ section }, { status: 201 });
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+  return tenantRoute(
+    "sis:academics:manage",
+    "write",
+    async ({ tx, actor }) => {
+      const parsed = CreateSectionSchema.parse(await readJson(req));
+      const section = await SisService.createSection(tx, actor.tenantId, parsed, actor);
+      return { section };
+    },
+    201
+  );
 }

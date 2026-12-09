@@ -9,7 +9,7 @@ import {
 } from "@/db/schema/academics";
 import { schoolPreferences } from "@/db/schema/admissions";
 import { classes, studyGroups } from "@/db/schema/sis";
-import { campuses } from "@/db/schema/tenant";
+import { campuses, users } from "@/db/schema/tenant";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
@@ -311,6 +311,15 @@ export const DateSheetPlansService = {
       ).map((g) => g.id)
     );
 
+    const validTeacherIds = new Set(
+      (
+        await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.tenantId, tenantId))
+      ).map((u) => u.id)
+    );
+
     // One exam_paper per unique (subjectId, studyGroupId) in the term+class;
     // if a Test Series has multiple rows for the same subject, merge their syllabus notes cleanly
     // and use the earliest date for the term paper.
@@ -354,6 +363,7 @@ export const DateSheetPlansService = {
       }
 
       const studyGroupId = r.studyGroupId && validGroupIds.has(r.studyGroupId) ? r.studyGroupId : null;
+      const teacherUserId = r.teacherUserId && validTeacherIds.has(r.teacherUserId) ? r.teacherUserId : null;
       const key = `${subject.id}:${studyGroupId ?? "all"}`;
       const existing = mergedByKey.get(key);
       if (!existing) {
@@ -365,7 +375,7 @@ export const DateSheetPlansService = {
           endTime: r.endTime || null,
           totalMarks: Math.max(1, Number(r.marks) || 100),
           passMarks: Math.max(0, Math.min(Number(r.marks) || 100, Number(r.passMarks) || 33)),
-          teacherUserId: r.teacherUserId ?? null,
+          teacherUserId,
           syllabi: r.syllabus.trim() ? [r.syllabus.trim()] : [],
         });
       } else {

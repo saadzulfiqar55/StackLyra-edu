@@ -1,8 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { z } from "zod";
-import { requireTenantSession } from "@/core/auth/session";
-import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
-import { withTenantDb } from "@/core/db/tenant-db";
+import { resolveIdempotencyKey } from "@/core/db/idempotency";
+import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { toMinorUnits } from "@/core/money";
 import { FeesService } from "@/modules/fees/fees.service";
 
@@ -17,40 +16,25 @@ const CollectPaymentSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  try {
-    const actor = await requireTenantSession("fees:payment:collect");
-    const body = await req.json();
-    const parsed = CollectPaymentSchema.parse(body);
-    const idempotencyKey =
-      parsed.idempotencyKey?.trim() || req.headers.get("idempotency-key")?.trim();
-    if (!idempotencyKey || idempotencyKey.length > 120) {
-      throw new DomainError(
-        "IDEMPOTENCY_KEY_REQUIRED",
-        400,
-        "An Idempotency-Key (max 120 chars) is required for fee collection."
+  return tenantRoute(
+    "fees:payment:collect",
+    "write",
+    async ({ tx, actor }) => {
+      const parsed = CollectPaymentSchema.parse(await readJson(req));
+      const idempotencyKey = resolveIdempotencyKey(req, parsed.idempotencyKey);
+      return FeesService.collectFeePayment(
+        tx,
+        actor.tenantId,
+        {
+          challanId: parsed.challanId,
+          amountMinor: toMinorUnits(parsed.amountPkr),
+          paymentMode: parsed.paymentMode,
+          referenceNo: parsed.referenceNo,
+          idempotencyKey,
+        },
+        actor
       );
-    }
-
-    const result = await withTenantDb(
-      actor.tenantId,
-      (tx) =>
-        FeesService.collectFeePayment(
-          tx,
-          actor.tenantId,
-          {
-            challanId: parsed.challanId,
-            amountMinor: toMinorUnits(parsed.amountPkr),
-            paymentMode: parsed.paymentMode,
-            referenceNo: parsed.referenceNo,
-            idempotencyKey,
-          },
-          actor
-        ),
-      { mode: "write", actorUserId: actor.id }
-    );
-
-    return NextResponse.json(result, { status: 201 });
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+    },
+    201
+  );
 }

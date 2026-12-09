@@ -1,8 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { z } from "zod";
-import { requireTenantSession } from "@/core/auth/session";
-import { toApiErrorResponse } from "@/core/db/http-errors";
-import { withTenantDb } from "@/core/db/tenant-db";
+import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { toMinorUnits } from "@/core/money";
 import { FeesService } from "@/modules/fees/fees.service";
 
@@ -14,30 +12,24 @@ const StructureSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  try {
-    const actor = await requireTenantSession("fees:structure:manage");
-    const body = await req.json();
-    const parsed = StructureSchema.parse(body);
-
-    const structure = await withTenantDb(
-      actor.tenantId,
-      (tx) =>
-        FeesService.upsertClassFeeStructure(
-          tx,
-          actor.tenantId,
-          {
-            classId: parsed.classId,
-            feeHeadId: parsed.feeHeadId,
-            amountMinor: toMinorUnits(parsed.amountPkr),
-            frequency: parsed.frequency,
-          },
-          actor
-        ),
-      { mode: "write", actorUserId: actor.id }
-    );
-
-    return NextResponse.json({ structure }, { status: 201 });
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+  return tenantRoute(
+    "fees:structure:manage",
+    "write",
+    async ({ tx, actor }) => {
+      const parsed = StructureSchema.parse(await readJson(req));
+      const structure = await FeesService.upsertClassFeeStructure(
+        tx,
+        actor.tenantId,
+        {
+          classId: parsed.classId,
+          feeHeadId: parsed.feeHeadId,
+          amountMinor: toMinorUnits(parsed.amountPkr),
+          frequency: parsed.frequency,
+        },
+        actor
+      );
+      return { structure };
+    },
+    201
+  );
 }

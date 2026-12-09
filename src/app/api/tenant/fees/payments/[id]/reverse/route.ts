@@ -1,8 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { z } from "zod";
-import { requireTenantSession } from "@/core/auth/session";
-import { toApiErrorResponse } from "@/core/db/http-errors";
-import { withTenantDb } from "@/core/db/tenant-db";
+import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { FeesService } from "@/modules/fees/fees.service";
 
 const ReversePaymentSchema = z.object({
@@ -13,20 +11,15 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  try {
-    const actor = await requireTenantSession("fees:payment:reverse");
-    const { id } = await context.params;
-    const parsed = ReversePaymentSchema.parse(await req.json());
-    z.string().uuid().parse(id);
-
-    const result = await withTenantDb(
-      actor.tenantId,
-      (tx) => FeesService.reverseFeePayment(tx, actor.tenantId, id, parsed.reason, actor),
-      { mode: "write", actorUserId: actor.id }
-    );
-
-    return NextResponse.json(result, { status: 201 });
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+  const { id } = await context.params;
+  return tenantRoute(
+    "fees:payment:reverse",
+    "write",
+    async ({ tx, actor }) => {
+      const paymentId = z.string().uuid().parse(id);
+      const parsed = ReversePaymentSchema.parse(await readJson(req));
+      return FeesService.reverseFeePayment(tx, actor.tenantId, paymentId, parsed.reason, actor);
+    },
+    201
+  );
 }

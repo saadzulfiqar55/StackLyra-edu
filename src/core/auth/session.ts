@@ -1,11 +1,15 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
-import { getDb } from "@/db";
-import { platformUsers, revokedSessions, type PlatformRole } from "@/db/schema/platform";
+import { getDb, type DbTransaction } from "@/db";
+import { platformUsers, revokedSessions, tenants, type PlatformRole } from "@/db/schema/platform";
 import { users, type TenantRole } from "@/db/schema/tenant";
 import { AuthError } from "@/core/db/http-errors";
-import { TenantBoundaryError, withTenantDb } from "@/core/db/tenant-db";
-import { resolveRequestTenant } from "@/core/saas/tenant-host";
+import {
+  isTenantReadOnlyLocked,
+  TenantBoundaryError,
+  type TenantRow,
+} from "@/core/db/tenant-db";
+import { readRequestHostHint } from "@/core/saas/tenant-host";
 import {
   PLATFORM_COOKIE_NAME,
   TENANT_COOKIE_NAME,
@@ -37,25 +41,10 @@ export interface AuthenticatedPlatformActor {
   role: PlatformRole;
 }
 
-/**
- * The signed (HMAC-verified) claims from the tenant session cookie, WITHOUT the
- * database checks (user still active, current role, host binding). Only use it
- * to start work early; never return data until requireTenantSession() confirms.
- */
-export async function readTenantSessionClaims(): Promise<{
-  userId: string;
-  tenantId: string;
-  role: TenantRole;
-} | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(TENANT_COOKIE_NAME)?.value;
-  if (!token) return null;
-  const decoded = verifyTenantJwt(token);
-  if (!decoded) return null;
-  return { userId: decoded.sub, tenantId: decoded.tenantId, role: decoded.role };
-}
-
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const UNAUTHENTICATED_TENANT_MSG =
+  "Authentication required. Please sign in to this school workspace.";
 
 export async function revokeSessionSid(sid: string, expUnixSec: number): Promise<void> {
   if (!UUID_RE.test(sid)) return;
@@ -66,36 +55,84 @@ export async function revokeSessionSid(sid: string, expUnixSec: number): Promise
     .onConflictDoNothing();
 }
 
-async function isSessionRevoked(sid: string): Promise<boolean> {
-  if (!UUID_RE.test(sid)) return true;
-  const [row] = await getDb()
-    .select({ sid: revokedSessions.sid })
-    .from(revokedSessions)
-    .where(eq(revokedSessions.sid, sid))
-    .limit(1);
-  return Boolean(row);
-}
-
-export async function tryResolveTenantSession(): Promise<AuthenticatedTenantActor | null> {
+/**
+ * Authenticates the tenant session, verifies revocation/host-binding/token_version/RBAC,
+ * pins PostgreSQL RLS (`app.current_tenant`, `app.current_actor`, `role = stacklyra_app`),
+ * and runs `fn` inside ONE single database transaction.
+ */
+export async function withAuthenticatedTenantDb<T>(
+  options: {
+    requiredPermission?: EduPermission;
+    mode?: "read" | "write";
+  },
+  fn: (ctx: {
+    tx: DbTransaction;
+    actor: AuthenticatedTenantActor;
+    tenant: TenantRow;
+  }) => Promise<T>
+): Promise<T> {
   const cookieStore = await cookies();
   const token = cookieStore.get(TENANT_COOKIE_NAME)?.value;
-  if (!token) return null;
-
-  const decoded = verifyTenantJwt(token);
-  if (!decoded) return null;
-
-  // Host-bound check & server-side logout revocation check
-  const [hostTenant, revoked] = await Promise.all([
-    resolveRequestTenant(),
-    isSessionRevoked(decoded.sid),
-  ]);
-  if (revoked) return null;
-  if (hostTenant && hostTenant.id !== decoded.tenantId) {
-    return null;
+  if (!token) {
+    throw new AuthError("UNAUTHENTICATED", 401, UNAUTHENTICATED_TENANT_MSG);
   }
 
-  try {
-    return await withTenantDb(decoded.tenantId, async (tx, tenant) => {
+  const decoded = verifyTenantJwt(token);
+  if (
+    !decoded ||
+    !UUID_RE.test(decoded.sid) ||
+    !UUID_RE.test(decoded.tenantId) ||
+    !UUID_RE.test(decoded.sub) ||
+    decoded.role === "PARENT"
+  ) {
+    throw new AuthError("UNAUTHENTICATED", 401, UNAUTHENTICATED_TENANT_MSG);
+  }
+
+  const { slug: hostSlug, customDomain: hostCustomDomain } = await readRequestHostHint();
+  const mode = options.mode ?? "read";
+  const db = getDb();
+
+  const hostMismatchExpr = hostSlug
+    ? sql<boolean>`EXISTS (
+        SELECT 1 FROM tenants ht
+         WHERE ht.slug = ${hostSlug}
+           AND ht.id <> ${decoded.tenantId}::uuid
+      )`
+    : hostCustomDomain
+    ? sql<boolean>`EXISTS (
+        SELECT 1 FROM tenants ht
+         WHERE lower(ht.custom_domain) = ${hostCustomDomain}
+           AND ht.custom_domain_verified_at IS NOT NULL
+           AND ht.id <> ${decoded.tenantId}::uuid
+      )`
+    : sql<boolean>`false`;
+
+  return db.transaction(async (tx) => {
+    // Query 1 (owner role): fetch tenant, check session revocation & host binding,
+    // and pin transaction-local RLS context + drop to NOBYPASSRLS `stacklyra_app`
+    // in a single round-trip.
+    const [ctxRow] = await tx
+      .select({
+        tenant: tenants,
+        revoked: sql<boolean>`EXISTS (
+          SELECT 1 FROM revoked_sessions rs WHERE rs.sid = ${decoded.sid}::uuid
+        )`,
+        hostMismatch: hostMismatchExpr,
+        _tenantCtx: sql<string>`set_config('app.current_tenant', ${decoded.tenantId}, true)`,
+        _actorCtx: sql<string>`set_config('app.current_actor', ${decoded.sub}, true)`,
+        _role: sql<string>`set_config('role', 'stacklyra_app', true)`,
+      })
+      .from(tenants)
+      .where(eq(tenants.id, decoded.tenantId))
+      .limit(1);
+
+    const tenant = ctxRow?.tenant;
+    if (!tenant || ctxRow.revoked || ctxRow.hostMismatch) {
+      throw new AuthError("UNAUTHENTICATED", 401, UNAUTHENTICATED_TENANT_MSG);
+    }
+
+    // Query 2 (as NOBYPASSRLS `stacklyra_app` with `app.current_tenant` pinned):
+    // verify live user state, token_version, role, and permission.
     const [user] = await tx
       .select({
         id: users.id,
@@ -112,11 +149,35 @@ export async function tryResolveTenantSession(): Promise<AuthenticatedTenantActo
       .where(and(eq(users.id, decoded.sub), eq(users.tenantId, tenant.id)))
       .limit(1);
 
-    if (!user || !user.isActive) return null;
-    if ((decoded.tv ?? 1) !== user.tokenVersion) return null;
-    // Parent portal is not available yet; parent accounts get no workspace session.
-    if (user.role === "PARENT") return null;
-    return {
+    if (
+      !user ||
+      !user.isActive ||
+      (decoded.tv ?? 1) !== user.tokenVersion ||
+      user.role === "PARENT"
+    ) {
+      throw new AuthError("UNAUTHENTICATED", 401, UNAUTHENTICATED_TENANT_MSG);
+    }
+
+    if (
+      options.requiredPermission &&
+      !hasTenantPermission(user.role, options.requiredPermission)
+    ) {
+      throw new AuthError(
+        "FORBIDDEN",
+        403,
+        describeMissingPermission(user.role, options.requiredPermission)
+      );
+    }
+
+    if (mode === "write" && isTenantReadOnlyLocked(tenant)) {
+      throw new TenantBoundaryError(
+        "TENANT_SUSPENDED_READ_ONLY",
+        403,
+        "Workspace is in read-only mode due to subscription status. Your school data is preserved; renew billing to resume edits."
+      );
+    }
+
+    const actor: AuthenticatedTenantActor = {
       id: user.id,
       tenantId: user.tenantId,
       campusId: user.campusId,
@@ -126,9 +187,18 @@ export async function tryResolveTenantSession(): Promise<AuthenticatedTenantActo
       role: user.role,
       tenantSlug: tenant.slug,
     };
-    });
+
+    return fn({ tx, actor, tenant });
+  });
+}
+
+export async function tryResolveTenantSession(): Promise<AuthenticatedTenantActor | null> {
+  try {
+    return await withAuthenticatedTenantDb({ mode: "read" }, async ({ actor }) => actor);
   } catch (err) {
-    // A token for a school that no longer exists is just an invalid session.
+    if (err instanceof AuthError && err.code === "UNAUTHENTICATED") {
+      return null;
+    }
     if (err instanceof TenantBoundaryError && err.code !== "TENANT_SUSPENDED_READ_ONLY") {
       return null;
     }
@@ -139,24 +209,10 @@ export async function tryResolveTenantSession(): Promise<AuthenticatedTenantActo
 export async function requireTenantSession(
   requiredPermission?: EduPermission
 ): Promise<AuthenticatedTenantActor> {
-  const actor = await tryResolveTenantSession();
-  if (!actor) {
-    throw new AuthError(
-      "UNAUTHENTICATED",
-      401,
-      "Authentication required. Please sign in to this school workspace."
-    );
-  }
-
-  if (requiredPermission && !hasTenantPermission(actor.role, requiredPermission)) {
-    throw new AuthError(
-      "FORBIDDEN",
-      403,
-      describeMissingPermission(actor.role, requiredPermission)
-    );
-  }
-
-  return actor;
+  return withAuthenticatedTenantDb(
+    { requiredPermission, mode: "read" },
+    async ({ actor }) => actor
+  );
 }
 
 export async function tryResolvePlatformSession(): Promise<AuthenticatedPlatformActor | null> {
@@ -176,10 +232,9 @@ export async function tryResolvePlatformSession(): Promise<AuthenticatedPlatform
   if (!token) return null;
 
   const decoded = verifyPlatformJwt(token);
-  if (!decoded) return null;
+  if (!decoded || !UUID_RE.test(decoded.sid) || !UUID_RE.test(decoded.sub)) return null;
 
-  if (await isSessionRevoked(decoded.sid)) return null;
-
+  // Single round-trip: verify platform user and session revocation together.
   const db = getDb();
   const [admin] = await db
     .select({
@@ -190,12 +245,15 @@ export async function tryResolvePlatformSession(): Promise<AuthenticatedPlatform
       role: platformUsers.role,
       isActive: platformUsers.isActive,
       tokenVersion: platformUsers.tokenVersion,
+      revoked: sql<boolean>`EXISTS (
+        SELECT 1 FROM revoked_sessions rs WHERE rs.sid = ${decoded.sid}::uuid
+      )`,
     })
     .from(platformUsers)
     .where(eq(platformUsers.id, decoded.sub))
     .limit(1);
 
-  if (!admin || !admin.isActive) return null;
+  if (!admin || !admin.isActive || admin.revoked) return null;
   if ((decoded.tv ?? 1) !== admin.tokenVersion) return null;
   return {
     id: admin.id,

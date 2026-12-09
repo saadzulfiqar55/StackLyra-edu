@@ -1,9 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { z } from "zod";
-import { requireTenantSession } from "@/core/auth/session";
-import { toApiErrorResponse } from "@/core/db/http-errors";
-import { withTenantDb } from "@/core/db/tenant-db";
-import { readJson } from "@/core/http/tenant-route";
+import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { SisService } from "@/modules/sis/sis.service";
 
 const UpdateStudentSchema = z.object({
@@ -29,38 +26,21 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  try {
-    const actor = await requireTenantSession("sis:students:write");
-    const id = z.string().uuid().parse((await context.params).id);
-    const body = await readJson(req);
-    const parsed = UpdateStudentSchema.parse(body);
-
-    const student = await withTenantDb(
-      actor.tenantId,
-      (tx) => SisService.updateStudent(tx, actor.tenantId, id, parsed, actor),
-      { mode: "write", actorUserId: actor.id }
-    );
-    return NextResponse.json({ student });
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+  const { id } = await context.params;
+  return tenantRoute("sis:students:write", "write", async ({ tx, actor }) => {
+    const studentId = z.string().uuid().parse(id);
+    const parsed = UpdateStudentSchema.parse(await readJson(req));
+    const student = await SisService.updateStudent(tx, actor.tenantId, studentId, parsed, actor);
+    return { student };
+  });
 }
 
 export async function DELETE(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  try {
-    const actor = await requireTenantSession("sis:students:write");
-    const id = z.string().uuid().parse((await context.params).id);
-
-    const result = await withTenantDb(
-      actor.tenantId,
-      (tx) => SisService.deleteStudent(tx, actor.tenantId, id, actor),
-      { mode: "write", actorUserId: actor.id }
-    );
-    return NextResponse.json(result);
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+  const { id } = await context.params;
+  return tenantRoute("sis:students:write", "write", ({ tx, actor }) =>
+    SisService.deleteStudent(tx, actor.tenantId, z.string().uuid().parse(id), actor)
+  );
 }

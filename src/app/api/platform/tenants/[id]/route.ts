@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePlatformSession } from "@/core/auth/session";
 import { toApiErrorResponse } from "@/core/db/http-errors";
+import { readJson } from "@/core/http/tenant-route";
 import { PlatformService } from "@/modules/platform/platform.service";
 
 const UpdateTenantSchema = z.object({
@@ -17,8 +18,8 @@ export async function PATCH(
 ) {
   try {
     const admin = await requirePlatformSession("PLATFORM_SUPER_ADMIN");
-    const { id } = await context.params;
-    const body = await req.json();
+    const id = z.string().uuid().parse((await context.params).id);
+    const body = await readJson(req);
     const parsed = UpdateTenantSchema.parse(body);
 
     const tenant = await PlatformService.updateTenantDetails(id, parsed, admin);
@@ -34,7 +35,7 @@ export async function DELETE(
 ) {
   try {
     const admin = await requirePlatformSession("PLATFORM_SUPER_ADMIN");
-    const { id } = await context.params;
+    const id = z.string().uuid().parse((await context.params).id);
 
     const result = await PlatformService.deleteTenant(id, admin);
     return NextResponse.json(result);

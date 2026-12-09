@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { signTenantJwt, TENANT_COOKIE_NAME } from "@/core/auth/jwt";
 import { toApiErrorResponse } from "@/core/db/http-errors";
+import { readJson } from "@/core/http/tenant-route";
 import { provisionSchoolTenant } from "@/core/saas/provision.service";
 import { DEV_TENANT_COOKIE } from "@/core/saas/tenant-host";
 import { assertPublicSignupEnabled } from "@/core/saas/signup-gate";
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
   try {
     assertPublicSignupEnabled();
     await enforceRateLimit(`provision:ip:${clientIp(req)}`, 3, 60 * 60, "signups from your network");
-    const body = await req.json();
+    const body = await readJson(req);
     const parsed = ProvisionSchema.parse(body);
 
     const result = await provisionSchoolTenant(parsed);

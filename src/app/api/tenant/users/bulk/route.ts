@@ -8,6 +8,7 @@ import { requireTenantSession } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { toApiErrorResponse } from "@/core/db/http-errors";
 import { withTenantDb } from "@/core/db/tenant-db";
+import { readJson } from "@/core/http/tenant-route";
 import { SisService } from "@/modules/sis/sis.service";
 
 const BulkUsersSchema = z.object({
@@ -33,7 +34,7 @@ const BulkUsersSchema = z.object({
 export async function POST(req: NextRequest) {
   try {
     const actor = await requireTenantSession("users:manage");
-    const body = await req.json();
+    const body = await readJson(req);
     const parsed = BulkUsersSchema.parse(body);
     for (const r of parsed.rows) assertCanAssignRole(actor.role, r.role);
 

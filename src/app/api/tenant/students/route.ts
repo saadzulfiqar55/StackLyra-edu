@@ -1,9 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { z } from "zod";
 import { hasTenantPermission } from "@/core/auth/permissions";
-import { requireTenantSession } from "@/core/auth/session";
-import { toApiErrorResponse } from "@/core/db/http-errors";
-import { withTenantDb } from "@/core/db/tenant-db";
+import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { teacherSectionScope } from "@/modules/timetable/teacher-scope";
 import { SisService } from "@/modules/sis/sis.service";
 
@@ -31,37 +29,22 @@ const AdmitStudentSchema = z.object({
 });
 
 export async function GET() {
-  try {
-    const actor = await requireTenantSession("sis:students:view");
-    const directory = await withTenantDb(
-      actor.tenantId,
-      async (tx) =>
-        SisService.listDirectory(tx, actor.tenantId, {
-          includeSensitive: hasTenantPermission(actor.role, "sis:students:write"),
-          sectionScope: await teacherSectionScope(tx, actor.tenantId, actor),
-        }),
-      { mode: "read", actorUserId: actor.id }
-    );
-    return NextResponse.json(directory);
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+  return tenantRoute("sis:students:view", "read", async ({ tx, actor }) =>
+    SisService.listDirectory(tx, actor.tenantId, {
+      includeSensitive: hasTenantPermission(actor.role, "sis:students:write"),
+      sectionScope: await teacherSectionScope(tx, actor.tenantId, actor),
+    })
+  );
 }
 
 export async function POST(req: NextRequest) {
-  try {
-    const actor = await requireTenantSession("sis:students:write");
-    const body = await req.json();
-    const parsed = AdmitStudentSchema.parse(body);
-
-    const created = await withTenantDb(
-      actor.tenantId,
-      (tx) => SisService.admitStudent(tx, actor.tenantId, parsed, actor),
-      { mode: "write", actorUserId: actor.id }
-    );
-
-    return NextResponse.json(created, { status: 201 });
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+  return tenantRoute(
+    "sis:students:write",
+    "write",
+    async ({ tx, actor }) => {
+      const parsed = AdmitStudentSchema.parse(await readJson(req));
+      return SisService.admitStudent(tx, actor.tenantId, parsed, actor);
+    },
+    201
+  );
 }

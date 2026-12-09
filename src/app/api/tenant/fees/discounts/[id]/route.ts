@@ -1,9 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { z } from "zod";
-import { requireTenantSession } from "@/core/auth/session";
-import { toApiErrorResponse } from "@/core/db/http-errors";
-import { withTenantDb } from "@/core/db/tenant-db";
-import { readJson } from "@/core/http/tenant-route";
+import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { FeesService } from "@/modules/fees/fees.service";
 
 const UpdateDiscountSchema = z.object({
@@ -16,56 +13,36 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  try {
-    const actor = await requireTenantSession("fees:discount:manage");
-    const id = z.string().uuid().parse((await context.params).id);
-    const body = await readJson(req);
-    const parsed = UpdateDiscountSchema.parse(body);
-
-    const discount = await withTenantDb(
+  const { id } = await context.params;
+  return tenantRoute("fees:discount:manage", "write", async ({ tx, actor }) => {
+    const discountId = z.string().uuid().parse(id);
+    const parsed = UpdateDiscountSchema.parse(await readJson(req));
+    const discount = await FeesService.updateStudentDiscount(
+      tx,
       actor.tenantId,
-      (tx) =>
-        FeesService.updateStudentDiscount(
-          tx,
-          actor.tenantId,
-          id,
-          {
-            discountType:
-              parsed.discountType === undefined
-                ? undefined
-                : parsed.discountType === "PERCENT"
-                ? "PERCENT"
-                : "FIXED_MINOR",
-            rawValue: parsed.value,
-            reason: parsed.reason,
-          },
-          actor
-        ),
-      { mode: "write", actorUserId: actor.id }
+      discountId,
+      {
+        discountType:
+          parsed.discountType === undefined
+            ? undefined
+            : parsed.discountType === "PERCENT"
+            ? "PERCENT"
+            : "FIXED_MINOR",
+        rawValue: parsed.value,
+        reason: parsed.reason,
+      },
+      actor
     );
-
-    return NextResponse.json({ discount });
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+    return { discount };
+  });
 }
 
 export async function DELETE(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  try {
-    const actor = await requireTenantSession("fees:discount:manage");
-    const id = z.string().uuid().parse((await context.params).id);
-
-    const result = await withTenantDb(
-      actor.tenantId,
-      (tx) => FeesService.deleteStudentDiscount(tx, actor.tenantId, id, actor),
-      { mode: "write", actorUserId: actor.id }
-    );
-
-    return NextResponse.json(result);
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+  const { id } = await context.params;
+  return tenantRoute("fees:discount:manage", "write", ({ tx, actor }) =>
+    FeesService.deleteStudentDiscount(tx, actor.tenantId, z.string().uuid().parse(id), actor)
+  );
 }

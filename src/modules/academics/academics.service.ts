@@ -6,7 +6,7 @@ import { users } from "@/db/schema/tenant";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
-import { DEFAULT_GRADE_BANDS, type GradeBand } from "@/modules/exams/results";
+import { DEFAULT_GRADE_BANDS, type GradeBand } from "./grade-bands";
 import { SisService } from "@/modules/sis/sis.service";
 
 /** Subjects most Pakistani schools teach; offered as a one-click starting list. */

@@ -1,8 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { z } from "zod";
-import { requireTenantSession } from "@/core/auth/session";
-import { toApiErrorResponse } from "@/core/db/http-errors";
-import { withTenantDb } from "@/core/db/tenant-db";
+import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { SisService } from "@/modules/sis/sis.service";
 
 const TransferSchema = z.object({
@@ -15,27 +13,17 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  try {
-    const actor = await requireTenantSession("sis:students:transfer");
-    const { id } = await context.params;
-    const body = await req.json();
-    const parsed = TransferSchema.parse(body);
-
-    const updated = await withTenantDb(
+  const { id } = await context.params;
+  return tenantRoute("sis:students:transfer", "write", async ({ tx, actor }) => {
+    const studentId = z.string().uuid().parse(id);
+    const parsed = TransferSchema.parse(await readJson(req));
+    const updated = await SisService.transferOrWithdrawStudent(
+      tx,
       actor.tenantId,
-      (tx) =>
-        SisService.transferOrWithdrawStudent(
-          tx,
-          actor.tenantId,
-          id,
-          parsed,
-          actor
-        ),
-      { mode: "write", actorUserId: actor.id }
+      studentId,
+      parsed,
+      actor
     );
-
-    return NextResponse.json({ student: updated });
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+    return { student: updated };
+  });
 }

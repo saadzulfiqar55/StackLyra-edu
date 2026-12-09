@@ -265,10 +265,10 @@ async function main() {
         console.log(`[db:migrate] Bootstrapped Platform Super Admin: \`${adminUsername}\`.`);
       } else {
         await client.query(
-          "UPDATE platform_users SET password_hash = $1 WHERE username = $2",
+          "UPDATE platform_users SET password_hash = $1, token_version = token_version + 1 WHERE username = $2",
           [passwordHash, adminUsername]
         );
-        console.log("[db:migrate] Rotated Platform Super Admin password (PLATFORM_ADMIN_RESET_PASSWORD=true).");
+        console.log("[db:migrate] Rotated Platform Super Admin password and invalidated prior sessions (PLATFORM_ADMIN_RESET_PASSWORD=true).");
       }
     } else {
       console.log(`[db:migrate] Platform Super Admin (\`${adminUsername}\`) exists; password left unchanged.`);

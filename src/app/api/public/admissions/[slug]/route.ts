@@ -58,12 +58,33 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   }
 }
 
+const MAX_PUBLIC_BODY_BYTES = 256 * 1024; // 256 KB max (covers ~180 KB photo + form fields)
+
 export async function POST(req: NextRequest, ctx: Ctx) {
   try {
+    const contentLength = Number(req.headers.get("content-length") || 0);
+    if (Number.isFinite(contentLength) && contentLength > MAX_PUBLIC_BODY_BYTES) {
+      throw new DomainError("PAYLOAD_TOO_LARGE", 413, "Submission is too large. Please upload a smaller student photo.");
+    }
+
     const ip = clientIp(req);
     await enforceRateLimit(`apply:ip:${ip}`, 5, 3600, "applications from this connection");
     const school = await resolveSchool((await ctx.params).slug);
-    const raw = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+
+    const rawText = await req.text();
+    if (Buffer.byteLength(rawText, "utf8") > MAX_PUBLIC_BODY_BYTES) {
+      throw new DomainError("PAYLOAD_TOO_LARGE", 413, "Submission is too large. Please upload a smaller student photo.");
+    }
+    let raw: Record<string, unknown>;
+    try {
+      const parsed = rawText.trim() ? JSON.parse(rawText) : {};
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("not object");
+      }
+      raw = parsed as Record<string, unknown>;
+    } catch {
+      throw new DomainError("INVALID_JSON", 400, "Request body must be valid JSON.");
+    }
     // Honeypot: check before burning the school's daily quota.
     if (typeof raw.website === "string" && raw.website.trim() !== "") {
       return NextResponse.json({ ok: true, inquiryNo: "" }, { status: 201 });

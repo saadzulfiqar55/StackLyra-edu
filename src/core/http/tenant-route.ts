@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 import type { DbTransaction } from "@/db";
+import type { PlanFeatures } from "@/db/schema/platform";
 import type { EduPermission } from "@/core/auth/permissions";
-import { requireTenantSession, type AuthenticatedTenantActor } from "@/core/auth/session";
+import {
+  withAuthenticatedTenantDb,
+  type AuthenticatedTenantActor,
+} from "@/core/auth/session";
 import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
-import { withTenantDb, type TenantRow } from "@/core/db/tenant-db";
+import type { TenantRow } from "@/core/db/tenant-db";
 import { assertFeatureEnabled } from "@/core/saas/entitlements";
 
 export interface TenantRouteContext {
@@ -12,29 +16,48 @@ export interface TenantRouteContext {
   tenant: TenantRow;
 }
 
+export interface TenantRouteOptions {
+  status?: number;
+  feature?: {
+    key: keyof PlanFeatures;
+    requiredPlan?: "Growth" | "Enterprise";
+  };
+}
+
 /**
- * Standard tenant API handler: checks the session and permission, runs `fn` inside
- * the school's RLS transaction, enforces plan feature gates (e.g. Growth for payroll),
- * and maps errors to JSON responses.
+ * Standard tenant API handler: authenticates the session, checks permission,
+ * verifies revocation & host binding, enforces plan feature gates (e.g. Growth
+ * for payroll/ledger), and executes `fn` inside ONE single RLS transaction.
  * `mode: "write"` also enforces the read-only lock for suspended schools.
  */
 export async function tenantRoute<T>(
   permission: EduPermission,
   mode: "read" | "write",
   fn: (ctx: TenantRouteContext) => Promise<T>,
-  successStatus = 200
+  statusOrOptions: number | TenantRouteOptions = 200
 ): Promise<NextResponse> {
+  const opts: TenantRouteOptions =
+    typeof statusOrOptions === "number" ? { status: statusOrOptions } : statusOrOptions;
+  const successStatus = opts.status ?? 200;
+
   try {
-    const actor = await requireTenantSession(permission);
-    const data = await withTenantDb(
-      actor.tenantId,
-      async (tx, tenant) => {
-        if (permission === "payroll:view" || permission === "payroll:manage") {
+    const data = await withAuthenticatedTenantDb(
+      { requiredPermission: permission, mode },
+      async ({ tx, actor, tenant }) => {
+        if (opts.feature) {
+          await assertFeatureEnabled(
+            tx,
+            actor.tenantId,
+            opts.feature.key,
+            opts.feature.requiredPlan ?? "Growth"
+          );
+        } else if (permission === "payroll:view" || permission === "payroll:manage") {
           await assertFeatureEnabled(tx, actor.tenantId, "payroll", "Growth");
+        } else if (permission.startsWith("accounting:")) {
+          await assertFeatureEnabled(tx, actor.tenantId, "ledger", "Growth");
         }
         return fn({ tx, actor, tenant });
-      },
-      { mode, actorUserId: actor.id }
+      }
     );
     return NextResponse.json(data, { status: successStatus });
   } catch (err) {

@@ -1,9 +1,11 @@
 /**
- * Tenant-Namespaced Browser Crash-Safe Durability & Write-Ahead Outbox (`v0.5.0`)
+ * Tenant-Namespaced Browser Crash-Safe Durability & Write-Ahead Outbox (`v0.9.0`)
  *
- * Isolates every school's IndexedDB (`stacklyra_${tenantId}_db`) and `localStorage`
- * keys (`stacklyra_${tenantId}_*`) so multi-tenant browser sessions never mix
- * cached rosters, attendance drafts, or queued fee collections.
+ * Isolates every school's IndexedDB (`stacklyra_${tenantId}_db`) so multi-tenant
+ * browser sessions never mix cached rosters, attendance drafts, or queued fee
+ * collections. IndexedDB is the primary store (avoiding the 5 MB `localStorage`
+ * cap and keeping outbox payloads out of plaintext `localStorage` on shared PCs);
+ * `localStorage` is used only as a graceful fallback when IndexedDB is unavailable.
  */
 
 export interface QueuedTenantMutation {
@@ -67,24 +69,24 @@ async function idbPutKv(
   tenantId: string,
   key: string,
   value: unknown
-): Promise<void> {
+): Promise<boolean> {
   const db = await openTenantIdb(tenantId);
-  if (!db) return;
-  await new Promise<void>((resolve) => {
+  if (!db) return false;
+  return new Promise<boolean>((resolve) => {
     try {
       const tx = db.transaction(STORE_KV, "readwrite");
       tx.objectStore(STORE_KV).put(value, key);
       tx.oncomplete = () => {
         db.close();
-        resolve();
+        resolve(true);
       };
       tx.onerror = () => {
         db.close();
-        resolve();
+        resolve(false);
       };
     } catch {
       db.close();
-      resolve();
+      resolve(false);
     }
   });
 }
@@ -114,10 +116,10 @@ async function idbGetKv<T>(tenantId: string, key: string): Promise<T | null> {
 async function idbSyncOutbox(
   tenantId: string,
   items: QueuedTenantMutation[]
-): Promise<void> {
+): Promise<boolean> {
   const db = await openTenantIdb(tenantId);
-  if (!db) return;
-  await new Promise<void>((resolve) => {
+  if (!db) return false;
+  return new Promise<boolean>((resolve) => {
     try {
       const tx = db.transaction(STORE_OUTBOX, "readwrite");
       const store = tx.objectStore(STORE_OUTBOX);
@@ -127,25 +129,25 @@ async function idbSyncOutbox(
       }
       tx.oncomplete = () => {
         db.close();
-        resolve();
+        resolve(true);
       };
       tx.onerror = () => {
         db.close();
-        resolve();
+        resolve(false);
       };
     } catch {
       db.close();
-      resolve();
+      resolve(false);
     }
   });
 }
 
 async function idbListOutbox(
   tenantId: string
-): Promise<QueuedTenantMutation[]> {
+): Promise<QueuedTenantMutation[] | null> {
   const db = await openTenantIdb(tenantId);
-  if (!db) return [];
-  return new Promise<QueuedTenantMutation[]>((resolve) => {
+  if (!db) return null;
+  return new Promise<QueuedTenantMutation[] | null>((resolve) => {
     try {
       const tx = db.transaction(STORE_OUTBOX, "readonly");
       const req = tx.objectStore(STORE_OUTBOX).getAll();
@@ -157,16 +159,16 @@ async function idbListOutbox(
       };
       req.onerror = () => {
         db.close();
-        resolve([]);
+        resolve(null);
       };
     } catch {
       db.close();
-      resolve([]);
+      resolve(null);
     }
   });
 }
 
-export function readSyncTenantJson<T>(key: string): T | null {
+function readSyncTenantJson<T>(key: string): T | null {
   try {
     const raw = window.localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as T) : null;
@@ -175,17 +177,31 @@ export function readSyncTenantJson<T>(key: string): T | null {
   }
 }
 
+function removeLocalStorageKey(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
 export function writeDurableTenantSnapshot(
   tenantId: string,
   key: string,
   value: unknown
 ): void {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Fallback to IndexedDB only
-  }
-  void idbPutKv(tenantId, key, value);
+  void idbPutKv(tenantId, key, value).then((storedInIdb) => {
+    if (storedInIdb) {
+      // Remove any legacy localStorage copy to stay well below the 5 MB quota.
+      removeLocalStorageKey(key);
+    } else {
+      try {
+        window.localStorage.setItem(key, JSON.stringify(value));
+      } catch {
+        // Storage unavailable or full
+      }
+    }
+  });
 }
 
 export async function readDurableTenantSnapshotAsync<T>(
@@ -202,12 +218,18 @@ export function writeTenantOutbox(
   items: QueuedTenantMutation[]
 ): void {
   const { outboxKey } = tenantStorageKeys(tenantId);
-  try {
-    window.localStorage.setItem(outboxKey, JSON.stringify(items));
-  } catch {
-    // Fallback to IndexedDB
-  }
-  void idbSyncOutbox(tenantId, items);
+  void idbSyncOutbox(tenantId, items).then((storedInIdb) => {
+    if (storedInIdb) {
+      // Never leave a duplicate plaintext outbox copy in localStorage on shared PCs.
+      removeLocalStorageKey(outboxKey);
+    } else {
+      try {
+        window.localStorage.setItem(outboxKey, JSON.stringify(items));
+      } catch {
+        // Storage unavailable or full
+      }
+    }
+  });
 }
 
 export async function readTenantOutboxAsync(
@@ -215,30 +237,38 @@ export async function readTenantOutboxAsync(
 ): Promise<QueuedTenantMutation[]> {
   const { outboxKey } = tenantStorageKeys(tenantId);
   const idbItems = await idbListOutbox(tenantId);
-  if (idbItems.length > 0) return idbItems;
   const lsItems = readSyncTenantJson<QueuedTenantMutation[]>(outboxKey);
+
+  if (idbItems !== null) {
+    // One-time transparent migration from legacy localStorage outbox to IndexedDB.
+    if (idbItems.length === 0 && Array.isArray(lsItems) && lsItems.length > 0) {
+      const migrated = await idbSyncOutbox(tenantId, lsItems);
+      if (migrated) removeLocalStorageKey(outboxKey);
+      return lsItems;
+    }
+    if (lsItems !== null) removeLocalStorageKey(outboxKey);
+    return idbItems;
+  }
+
   return Array.isArray(lsItems) ? lsItems : [];
 }
 
 /**
  * Removes cached school data (workspace snapshot with student/guardian/fee
  * records, attendance and fee drafts) from this browser. Called on sign-out so
- * the next person on a shared office PC cannot read it. The outbox is kept:
- * items are owned by the user who queued them and are only replayed by them.
+ * the next person on a shared office PC cannot read it. User-owned IndexedDB
+ * outbox items are preserved for replay by that user (any legacy localStorage
+ * outbox copy is scrubbed).
  */
 export async function clearTenantWorkspaceCache(
   tenantId: string,
   userId?: string
 ): Promise<void> {
   if (typeof window === "undefined") return;
-  const { cacheKey, legacyCacheKey, attendanceDraftKey, feePosDraftKey } =
+  const { cacheKey, legacyCacheKey, outboxKey, attendanceDraftKey, feePosDraftKey } =
     tenantStorageKeys(tenantId, userId);
-  for (const key of [cacheKey, legacyCacheKey, attendanceDraftKey, feePosDraftKey]) {
-    try {
-      window.localStorage.removeItem(key);
-    } catch {
-      // ignore
-    }
+  for (const key of [cacheKey, legacyCacheKey, outboxKey, attendanceDraftKey, feePosDraftKey]) {
+    removeLocalStorageKey(key);
   }
   // Remove any per-user cached snapshots belonging to this tenant on shared devices.
   try {

@@ -11,7 +11,7 @@ import {
 import { requireTenantSession } from "@/core/auth/session";
 import { getBillingProvider } from "@/core/billing";
 import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
-import { withTenantDb } from "@/core/db/tenant-db";
+import { readJson, tenantRoute } from "@/core/http/tenant-route";
 
 const CreateProformaSchema = z.object({
   action: z.literal("CREATE_PROFORMA"),
@@ -36,31 +36,24 @@ const SubmitIbftSchema = z.object({
 });
 
 export async function GET() {
-  try {
-    const actor = await requireTenantSession("billing:manage");
-    const data = await withTenantDb(
-      actor.tenantId,
-      async (tx) => {
-        const [sub] = await tx
-          .select()
-          .from(subscriptions)
-          .where(eq(subscriptions.tenantId, actor.tenantId))
-          .limit(1);
+  return tenantRoute("billing:manage", "read", async ({ tx, actor }) => {
+    const [sub] = await tx
+      .select()
+      .from(subscriptions)
+      .where(eq(subscriptions.tenantId, actor.tenantId))
+      .limit(1);
 
-        const allPlans = await tx.select().from(plans).where(eq(plans.isActive, true));
-        const invoices = await tx
-          .select()
-          .from(billingInvoices)
-          .where(eq(billingInvoices.tenantId, actor.tenantId))
-          .orderBy(desc(billingInvoices.createdAt));
+    const allPlans = await tx.select().from(plans).where(eq(plans.isActive, true));
+    const invoices = await tx
+      .select()
+      .from(billingInvoices)
+      .where(eq(billingInvoices.tenantId, actor.tenantId))
+      .orderBy(desc(billingInvoices.createdAt));
 
-        return { subscription: sub || null, plans: allPlans, invoices };
-      },
-      { mode: "read", actorUserId: actor.id }
-    );
-
-    return NextResponse.json({
-      ...data,
+    return {
+      subscription: sub || null,
+      plans: allPlans,
+      invoices,
       ibftAccount: {
         bankName: process.env.IBFT_BANK_NAME?.trim() || "Meezan Bank",
         accountTitle:
@@ -68,16 +61,14 @@ export async function GET() {
         iban:
           process.env.IBFT_IBAN?.trim() || "PK00MEZN0000000000000000",
       },
-    });
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+    };
+  });
 }
 
 export async function POST(req: NextRequest) {
   try {
     const actor = await requireTenantSession("billing:manage");
-    const body = await req.json();
+    const body = (await readJson(req)) as Record<string, unknown>;
     const db = getDb();
 
     if (body?.action === "SUBMIT_IBFT") {

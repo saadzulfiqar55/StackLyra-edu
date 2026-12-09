@@ -1,10 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { z } from "zod";
 import { hasTenantPermission } from "@/core/auth/permissions";
-import { requireTenantSession } from "@/core/auth/session";
-import { toApiErrorResponse } from "@/core/db/http-errors";
-import { withTenantDb } from "@/core/db/tenant-db";
-import { readJson } from "@/core/http/tenant-route";
+import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { SisService } from "@/modules/sis/sis.service";
 
 const BulkStudentsSchema = z.object({
@@ -29,30 +26,23 @@ const BulkStudentsSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  try {
-    const actor = await requireTenantSession("sis:students:write");
-    const body = await readJson(req);
-    const parsed = BulkStudentsSchema.parse(body);
-    // Only roles with sis:academics:manage may auto-create missing classes/sections during import.
-    const allowCreateClasses =
-      parsed.autoCreateMissingClasses &&
-      hasTenantPermission(actor.role, "sis:academics:manage");
-
-    const result = await withTenantDb(
-      actor.tenantId,
-      (tx) =>
-        SisService.bulkImportStudents(
-          tx,
-          actor.tenantId,
-          parsed.rows,
-          allowCreateClasses,
-          actor
-        ),
-      { mode: "write", actorUserId: actor.id }
-    );
-
-    return NextResponse.json(result, { status: 201 });
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+  return tenantRoute(
+    "sis:students:write",
+    "write",
+    async ({ tx, actor }) => {
+      const parsed = BulkStudentsSchema.parse(await readJson(req));
+      // Only roles with sis:academics:manage may auto-create missing classes/sections during import.
+      const allowCreateClasses =
+        parsed.autoCreateMissingClasses &&
+        hasTenantPermission(actor.role, "sis:academics:manage");
+      return SisService.bulkImportStudents(
+        tx,
+        actor.tenantId,
+        parsed.rows,
+        allowCreateClasses,
+        actor
+      );
+    },
+    201
+  );
 }

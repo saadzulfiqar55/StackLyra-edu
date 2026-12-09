@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePlatformSession } from "@/core/auth/session";
-import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
+import { toApiErrorResponse } from "@/core/db/http-errors";
+import { readJson } from "@/core/http/tenant-route";
 import { ALLOWED_OVERRIDE_KEYS } from "@/core/saas/entitlements";
 import { PlatformService } from "@/modules/platform/platform.service";
 
@@ -50,12 +51,7 @@ export async function POST(
   try {
     const admin = await requirePlatformSession("PLATFORM_SUPER_ADMIN");
     const id = z.string().uuid().parse((await context.params).id);
-    let body: unknown;
-    try {
-      body = await req.json();
-    } catch {
-      throw new DomainError("INVALID_JSON", 400, "Request body must be valid JSON.");
-    }
+    const body = await readJson(req);
     const parsed = ActionSchema.parse(body);
 
     const result = await PlatformService.performTenantAction(id, parsed, admin);

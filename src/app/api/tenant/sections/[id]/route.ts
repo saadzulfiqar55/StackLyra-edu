@@ -1,8 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { z } from "zod";
-import { requireTenantSession } from "@/core/auth/session";
-import { toApiErrorResponse } from "@/core/db/http-errors";
-import { withTenantDb } from "@/core/db/tenant-db";
+import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { SisService } from "@/modules/sis/sis.service";
 
 const UpdateSectionSchema = z.object({
@@ -14,38 +12,21 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  try {
-    const actor = await requireTenantSession("sis:academics:manage");
-    const { id } = await context.params;
-    const body = await req.json();
-    const parsed = UpdateSectionSchema.parse(body);
-
-    const section = await withTenantDb(
-      actor.tenantId,
-      (tx) => SisService.updateSection(tx, actor.tenantId, id, parsed, actor),
-      { mode: "write", actorUserId: actor.id }
-    );
-    return NextResponse.json({ section });
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+  const { id } = await context.params;
+  return tenantRoute("sis:academics:manage", "write", async ({ tx, actor }) => {
+    const sectionId = z.string().uuid().parse(id);
+    const parsed = UpdateSectionSchema.parse(await readJson(req));
+    const section = await SisService.updateSection(tx, actor.tenantId, sectionId, parsed, actor);
+    return { section };
+  });
 }
 
 export async function DELETE(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  try {
-    const actor = await requireTenantSession("sis:academics:manage");
-    const { id } = await context.params;
-
-    const result = await withTenantDb(
-      actor.tenantId,
-      (tx) => SisService.deleteSection(tx, actor.tenantId, id, actor),
-      { mode: "write", actorUserId: actor.id }
-    );
-    return NextResponse.json(result);
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+  const { id } = await context.params;
+  return tenantRoute("sis:academics:manage", "write", ({ tx, actor }) =>
+    SisService.deleteSection(tx, actor.tenantId, z.string().uuid().parse(id), actor)
+  );
 }

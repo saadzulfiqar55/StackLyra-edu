@@ -55,13 +55,13 @@ export function parseHostHeader(rawHost: string | null): HostContext {
 }
 
 /**
- * Resolves the active tenant for the current HTTP request from:
- * 1) Subdomain / Custom Domain Host header (production & *.localhost)
- * 2) In non-production only: `x-tenant-slug` header or `stacklyra_dev_tenant_slug` cookie
+ * Extracts the host-bound tenant hint (subdomain slug or custom domain) from
+ * request headers/cookies WITHOUT querying the database.
  */
-export async function resolveRequestTenant(): Promise<
-  typeof tenants.$inferSelect | null
-> {
+export async function readRequestHostHint(): Promise<{
+  slug: string | null;
+  customDomain: string | null;
+}> {
   const hdrs = await headers();
   const rawHost = hdrs.get("x-forwarded-host") || hdrs.get("host");
   const parsed = parseHostHeader(rawHost);
@@ -79,6 +79,19 @@ export async function resolveRequestTenant(): Promise<
       if (cookieSlug) slug = cookieSlug;
     }
   }
+
+  return { slug, customDomain };
+}
+
+/**
+ * Resolves the active tenant for the current HTTP request from:
+ * 1) Subdomain / Custom Domain Host header (production & *.localhost)
+ * 2) In non-production only: `x-tenant-slug` header or `stacklyra_dev_tenant_slug` cookie
+ */
+export async function resolveRequestTenant(): Promise<
+  typeof tenants.$inferSelect | null
+> {
+  const { slug, customDomain } = await readRequestHostHint();
 
   if (!slug && !customDomain) return null;
 

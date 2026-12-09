@@ -46,9 +46,9 @@ function notFound(pathname: string): NextResponse {
 }
 
 /**
- * StackLyra Edu Zero-Trust Boundary & Host Routing Middleware
+ * StackLyra Edu Zero-Trust Boundary & Host Routing Proxy (Next.js 16)
  */
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const rawHost =
     request.headers.get("x-forwarded-host") ||
     request.headers.get("host") ||
@@ -73,6 +73,14 @@ export function middleware(request: NextRequest) {
     !pathname.startsWith("/api/webhooks/") &&
     !pathname.startsWith("/api/public/")
   ) {
+    const fetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+    if (fetchSite === "cross-site") {
+      return NextResponse.json(
+        { error: "Cross-site state-changing request rejected.", code: "CSRF_ORIGIN_MISMATCH" },
+        { status: 403 }
+      );
+    }
+
     const originHeader = request.headers.get("origin");
     if (originHeader) {
       let originHost = "";

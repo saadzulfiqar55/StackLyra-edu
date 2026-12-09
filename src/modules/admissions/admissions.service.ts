@@ -175,12 +175,15 @@ export const AdmissionsService = {
 
   async validateSection(tx: DbTransaction, tenantId: string, classId: string | null, sectionId: string | null | undefined) {
     if (!sectionId) return null;
+    if (!classId) {
+      throw new DomainError("CLASS_REQUIRED", 400, "Choose a class before selecting a section.");
+    }
     const [sec] = await tx
       .select({ id: sections.id, classId: sections.classId })
       .from(sections)
       .where(and(eq(sections.tenantId, tenantId), eq(sections.id, sectionId)))
       .limit(1);
-    if (!sec || (classId && sec.classId !== classId)) {
+    if (!sec || sec.classId !== classId) {
       throw new DomainError("SECTION_NOT_FOUND", 400, "Choose a valid section for the selected class.");
     }
     return sec.id;
@@ -188,12 +191,15 @@ export const AdmissionsService = {
 
   async validateStudyGroup(tx: DbTransaction, tenantId: string, classId: string | null, studyGroupId: string | null | undefined) {
     if (!studyGroupId) return null;
+    if (!classId) {
+      throw new DomainError("CLASS_REQUIRED", 400, "Choose a class before selecting a study group.");
+    }
     const [sg] = await tx
       .select({ id: studyGroups.id, classId: studyGroups.classId })
       .from(studyGroups)
       .where(and(eq(studyGroups.tenantId, tenantId), eq(studyGroups.id, studyGroupId)))
       .limit(1);
-    if (!sg || (classId && sg.classId !== classId)) {
+    if (!sg || sg.classId !== classId) {
       throw new DomainError("STUDY_GROUP_NOT_FOUND", 400, "Choose a valid study group for the selected class.");
     }
     return sg.id;
@@ -260,18 +266,41 @@ export const AdmissionsService = {
       throw new DomainError("USE_ADMIT", 400, "Use Admit to enrol the student; it marks the inquiry as admitted.");
     }
     const classId = input.classId !== undefined ? await this.validateClass(tx, tenantId, input.classId) : undefined;
+    const effectiveClassId = classId !== undefined ? classId : inquiry.classId;
+    const classChanged = classId !== undefined && classId !== inquiry.classId;
+    const sectionId =
+      input.sectionId !== undefined
+        ? await this.validateSection(tx, tenantId, effectiveClassId, input.sectionId)
+        : classChanged
+        ? null
+        : undefined;
+    const studyGroupId =
+      input.studyGroupId !== undefined
+        ? await this.validateStudyGroup(tx, tenantId, effectiveClassId, input.studyGroupId)
+        : classChanged
+        ? null
+        : undefined;
+
     const [row] = await tx
       .update(admissionInquiries)
       .set({
         ...(input.studentName !== undefined ? { studentName: input.studentName.trim() } : {}),
         ...(input.gender !== undefined ? { gender: input.gender } : {}),
         ...(input.dateOfBirth !== undefined ? { dateOfBirth: input.dateOfBirth || null } : {}),
+        ...(input.bFormNo !== undefined ? { bFormNo: input.bFormNo.trim() } : {}),
         ...(classId !== undefined ? { classId } : {}),
+        ...(sectionId !== undefined ? { sectionId } : {}),
+        ...(studyGroupId !== undefined ? { studyGroupId } : {}),
+        ...(input.photoUrl !== undefined ? { photoUrl: input.photoUrl.trim() } : {}),
         ...(input.previousSchool !== undefined ? { previousSchool: input.previousSchool.trim() } : {}),
         ...(input.guardianName !== undefined ? { guardianName: input.guardianName.trim() } : {}),
         ...(input.guardianPhone !== undefined ? { guardianPhone: input.guardianPhone.trim() } : {}),
+        ...(input.alternatePhone !== undefined ? { alternatePhone: input.alternatePhone.trim() } : {}),
+        ...(input.guardianOccupation !== undefined ? { guardianOccupation: input.guardianOccupation.trim() } : {}),
         ...(input.guardianEmail !== undefined ? { guardianEmail: input.guardianEmail.trim().toLowerCase() } : {}),
         ...(input.address !== undefined ? { address: input.address.trim() } : {}),
+        ...(input.province !== undefined ? { province: input.province.trim() } : {}),
+        ...(input.city !== undefined ? { city: input.city.trim() } : {}),
         ...(input.source !== undefined ? { source: input.source } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         ...(input.nextFollowUp !== undefined ? { nextFollowUp: input.nextFollowUp || null } : {}),

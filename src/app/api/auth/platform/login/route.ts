@@ -15,6 +15,7 @@ import {
 } from "@/core/security/rate-limit";
 import { revokeSessionSid, tryResolvePlatformSession } from "@/core/auth/session";
 import { AuthError, toApiErrorResponse } from "@/core/db/http-errors";
+import { readJson } from "@/core/http/tenant-route";
 
 const PlatformLoginSchema = z.object({
   username: z.string().min(1).max(60),
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
       "sign-in attempts from your network"
     );
 
-    const body = await req.json();
+    const body = await readJson(req);
     const parsed = PlatformLoginSchema.parse(body);
     const username = parsed.username.trim().toLowerCase();
     const accountKey = `login:platform:acct:${username}`;

@@ -9,6 +9,7 @@ import { sanitizeUserRow } from "@/core/auth/state-scoper";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
 import { withTenantDb } from "@/core/db/tenant-db";
+import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { SisService } from "@/modules/sis/sis.service";
 
 const CreateUserSchema = z.object({
@@ -25,30 +26,20 @@ const CreateUserSchema = z.object({
 });
 
 export async function GET() {
-  try {
-    const actor = await requireTenantSession("users:manage");
-    const list = await withTenantDb(
-      actor.tenantId,
-      async (tx) => {
-        const rows = await tx
-          .select()
-          .from(users)
-          .where(eq(users.tenantId, actor.tenantId))
-          .orderBy(desc(users.createdAt));
-        return rows.map(sanitizeUserRow);
-      },
-      { mode: "read", actorUserId: actor.id }
-    );
-    return NextResponse.json({ users: list });
-  } catch (err) {
-    return toApiErrorResponse(err);
-  }
+  return tenantRoute("users:manage", "read", async ({ tx, actor }) => {
+    const rows = await tx
+      .select()
+      .from(users)
+      .where(eq(users.tenantId, actor.tenantId))
+      .orderBy(desc(users.createdAt));
+    return { users: rows.map(sanitizeUserRow) };
+  });
 }
 
 export async function POST(req: NextRequest) {
   try {
     const actor = await requireTenantSession("users:manage");
-    const body = await req.json();
+    const body = await readJson(req);
     const parsed = CreateUserSchema.parse(body);
     assertCanAssignRole(actor.role, parsed.role);
 

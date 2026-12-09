@@ -1,13 +1,11 @@
 import { NextResponse } from "next/server";
 import { and, desc, eq, ne } from "drizzle-orm";
-import { requireTenantSession } from "@/core/auth/session";
+import { withAuthenticatedTenantDb } from "@/core/auth/session";
 import { hasTenantPermission } from "@/core/auth/permissions";
-import type { TenantRole } from "@/db/schema/tenant";
 import { sanitizeUserRow } from "@/core/auth/state-scoper";
 import { toApiErrorResponse } from "@/core/db/http-errors";
-import { isTenantReadOnlyLocked, withTenantDb } from "@/core/db/tenant-db";
+import { isTenantReadOnlyLocked } from "@/core/db/tenant-db";
 import { schoolTodayIso } from "@/core/time";
-import type { DbTransaction } from "@/db";
 import { resolveTenantEntitlements } from "@/core/saas/entitlements";
 import { billingInvoices, plans, subscriptions } from "@/db/schema/platform";
 import { campuses, tenantAuditLogs, users } from "@/db/schema/tenant";
@@ -28,30 +26,30 @@ const EMPTY_LEDGER = {
 const EMPTY_DIRECTORY = { classes: [], sections: [], students: [] };
 
 /**
- * Loads the workspace for an ALREADY-VERIFIED signed-in user.
- * Uses at most 2 parallel read transactions so a single load never saturates
- * Vercel's small per-instance Postgres connection pool.
+ * Loads the workspace in ONE single authenticated RLS transaction:
+ * eliminates separate session-check & parallel transactions and avoids
+ * querying `resolveTenantEntitlements()` twice, keeping pool pressure to 1 slot.
  */
-async function loadWorkspace(tenantId: string, userId: string, role: TenantRole) {
-  const read = <T,>(fn: (tx: DbTransaction) => Promise<T>) =>
-    withTenantDb(tenantId, (tx) => fn(tx), { mode: "read", actorUserId: userId });
+export async function GET() {
+  try {
+    const payload = await withAuthenticatedTenantDb(
+      { mode: "read" },
+      async ({ tx, actor, tenant }) => {
+        const tenantId = actor.tenantId;
+        const role = actor.role;
 
-  const canViewStudents = hasTenantPermission(role, "sis:students:view");
-  const canViewFees = hasTenantPermission(role, "fees:challan:view");
-  const canViewLedgerRole = hasTenantPermission(role, "accounting:ledger:view");
-  const canManageUsers = hasTenantPermission(role, "users:manage");
-  const canViewAttendance = hasTenantPermission(role, "attendance:view");
-  const canManageBilling = hasTenantPermission(role, "billing:manage");
-  const canManageSettings = hasTenantPermission(role, "settings:manage");
-  const canViewPayroll = hasTenantPermission(role, "payroll:view");
-  const todayIso = schoolTodayIso();
+        const canViewStudents = hasTenantPermission(role, "sis:students:view");
+        const canViewFees = hasTenantPermission(role, "fees:challan:view");
+        const canViewLedgerRole = hasTenantPermission(role, "accounting:ledger:view");
+        const canManageUsers = hasTenantPermission(role, "users:manage");
+        const canViewAttendance = hasTenantPermission(role, "attendance:view");
+        const canManageBilling = hasTenantPermission(role, "billing:manage");
+        const canManageSettings = hasTenantPermission(role, "settings:manage");
+        const canViewPayroll = hasTenantPermission(role, "payroll:view");
+        const todayIso = schoolTodayIso();
 
-  const [core, finance] = await Promise.all([
-    // TX 1: Tenant, entitlements, billing metadata, campuses, staff, directory & today's attendance
-    withTenantDb(
-      tenantId,
-      async (tx, tenant) => {
         const entitlements = await resolveTenantEntitlements(tx, tenantId);
+
         const [prefRow] = await tx
           .select({
             useCustomBranding: schoolPreferences.useCustomBranding,
@@ -66,12 +64,18 @@ async function loadWorkspace(tenantId: string, userId: string, role: TenantRole)
           brandName: prefRow?.brandName ?? "",
           brandLogoUrl: prefRow?.brandLogoUrl ?? "",
         };
-        const campusRows = await tx.select().from(campuses).where(eq(campuses.tenantId, tenantId));
+
+        const campusRows = await tx
+          .select()
+          .from(campuses)
+          .where(eq(campuses.tenantId, tenantId));
+
         const [subRow] = await tx
           .select()
           .from(subscriptions)
           .where(eq(subscriptions.tenantId, tenantId))
           .limit(1);
+
         const allPlans = canManageBilling
           ? await tx.select().from(plans).where(eq(plans.isActive, true))
           : [];
@@ -97,7 +101,7 @@ async function loadWorkspace(tenantId: string, userId: string, role: TenantRole)
         let records: Array<typeof attendanceRecords.$inferSelect> = [];
 
         if (canViewStudents || canViewAttendance) {
-          const sectionScope = await teacherSectionScope(tx, tenantId, { id: userId, role });
+          const sectionScope = await teacherSectionScope(tx, tenantId, { id: actor.id, role });
           if (canViewStudents) {
             directory = await SisService.listDirectory(tx, tenantId, {
               includeSensitive: hasTenantPermission(role, "sis:students:write"),
@@ -135,6 +139,29 @@ async function loadWorkspace(tenantId: string, userId: string, role: TenantRole)
           }
         }
 
+        const fees = canViewFees
+          ? await FeesService.listFeesSnapshot(tx, tenantId)
+          : EMPTY_FEES;
+
+        let ledger: Awaited<ReturnType<typeof AccountingService.listLedgerWithBalances>> =
+          EMPTY_LEDGER;
+        let auditLogs: Array<typeof tenantAuditLogs.$inferSelect> = [];
+        if (canViewLedgerRole && entitlements.features.ledger) {
+          ledger = await AccountingService.listLedgerWithBalances(tx, tenantId, {
+            includePayrollDetails: canViewPayroll,
+          });
+          auditLogs = await tx
+            .select()
+            .from(tenantAuditLogs)
+            .where(
+              canViewPayroll
+                ? eq(tenantAuditLogs.tenantId, tenantId)
+                : and(eq(tenantAuditLogs.tenantId, tenantId), ne(tenantAuditLogs.module, "PAYROLL"))
+            )
+            .orderBy(desc(tenantAuditLogs.createdAt))
+            .limit(50);
+        }
+
         const safeTenant =
           canManageSettings || canManageBilling
             ? tenant
@@ -158,81 +185,31 @@ async function loadWorkspace(tenantId: string, userId: string, role: TenantRole)
           : null;
 
         return {
-          tenant: safeTenant,
+          actor,
+          tenant: { ...safeTenant, isReadOnlyLocked: isTenantReadOnlyLocked(safeTenant) },
           branding,
           entitlements,
-          campusRows,
-          subRow: safeSub,
-          allPlans,
-          invoices,
-          userRows,
-          directory,
-          sessions,
-          records,
+          subscription: safeSub,
+          plans: allPlans,
+          billingInvoices: invoices,
+          campuses: campusRows,
+          classes: directory.classes,
+          sections: directory.sections,
+          students: directory.students,
+          fees,
+          ledger,
+          users: userRows,
+          attendanceToday: {
+            date: todayIso,
+            sessions,
+            records,
+          },
+          auditLogs,
         };
-      },
-      { mode: "read", actorUserId: userId }
-    ),
+      }
+    );
 
-    // TX 2: Fees + Ledger + Audit Trail (only if role has fee or ledger access)
-    canViewFees || canViewLedgerRole
-      ? read(async (tx) => {
-          const fees = canViewFees
-            ? await FeesService.listFeesSnapshot(tx, tenantId)
-            : EMPTY_FEES;
-          let ledger: Awaited<ReturnType<typeof AccountingService.listLedgerWithBalances>> = EMPTY_LEDGER;
-          let auditLogs: Array<typeof tenantAuditLogs.$inferSelect> = [];
-          if (canViewLedgerRole) {
-            const ent = await resolveTenantEntitlements(tx, tenantId);
-            if (ent.features.ledger) {
-              ledger = await AccountingService.listLedgerWithBalances(tx, tenantId, {
-                includePayrollDetails: canViewPayroll,
-              });
-              auditLogs = await tx
-                .select()
-                .from(tenantAuditLogs)
-                .where(
-                  canViewPayroll
-                    ? eq(tenantAuditLogs.tenantId, tenantId)
-                    : and(eq(tenantAuditLogs.tenantId, tenantId), ne(tenantAuditLogs.module, "PAYROLL"))
-                )
-                .orderBy(desc(tenantAuditLogs.createdAt))
-                .limit(50);
-            }
-          }
-          return { fees, ledger, auditLogs };
-        })
-      : Promise.resolve({ fees: EMPTY_FEES, ledger: EMPTY_LEDGER, auditLogs: [] }),
-  ]);
-
-  return {
-    tenant: { ...core.tenant, isReadOnlyLocked: isTenantReadOnlyLocked(core.tenant) },
-    branding: core.branding,
-    entitlements: core.entitlements,
-    subscription: core.subRow,
-    plans: core.allPlans,
-    billingInvoices: core.invoices,
-    campuses: core.campusRows,
-    classes: core.directory.classes,
-    sections: core.directory.sections,
-    students: core.directory.students,
-    fees: finance.fees,
-    ledger: finance.ledger,
-    users: core.userRows,
-    attendanceToday: {
-      date: todayIso,
-      sessions: core.sessions,
-      records: core.records,
-    },
-    auditLogs: finance.auditLogs,
-  };
-}
-
-export async function GET() {
-  try {
-    const actor = await requireTenantSession();
-    const workspace = await loadWorkspace(actor.tenantId, actor.id, actor.role);
-    return NextResponse.json({ actor, ...workspace });
+    return NextResponse.json(payload);
   } catch (err) {
     return toApiErrorResponse(err);
   }
