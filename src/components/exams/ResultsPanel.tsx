@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, FileDown, MessageSquareText, Percent, Printer, Users, XCircle } from "lucide-react";
 import { Button, Card, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
-import { downloadExamResultsPdf, schoolInfoFromBootstrap } from "@/lib/pdf";
+import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import { examApi, inputClass, ordinal, type ClassResults, type ExamTerm, type StudentResult } from "./exam-api";
 
@@ -167,9 +167,12 @@ export default function ResultsPanel({
                   size="sm"
                   icon={<FileDown className="w-4 h-4" />}
                   disabled={res.results.length === 0}
-                  onClick={() => {
-                    downloadExamResultsPdf(schoolInfoFromBootstrap(data), res);
-                    onNotify(`Downloaded Exam Results Gazette PDF (${res.className}).`);
+                  onClick={async () => {
+                    const ok = await withPdfModule(
+                      (pdf) => pdf.downloadExamResultsPdf(schoolInfoFromBootstrap(data), res),
+                      onNotify
+                    );
+                    if (ok) onNotify(`Downloaded Exam Results Gazette PDF (${res.className}).`);
                   }}
                 >
                   Download Results PDF

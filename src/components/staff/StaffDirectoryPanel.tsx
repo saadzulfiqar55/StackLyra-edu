@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { FileDown, Pencil, Plus, Trash2, UserPlus, Wallet } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
-import { downloadStaffDirectoryPdf, type PdfSchoolInfo } from "@/lib/pdf";
+import { withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
 import {
   fromRupeeInput,
   inputClass,
@@ -224,20 +224,24 @@ export default function StaffDirectoryPanel({
               size="sm"
               disabled={rows.length === 0}
               icon={<FileDown className="w-4 h-4" />}
-              onClick={() => {
-                downloadStaffDirectoryPdf(
-                  school,
-                  rows.map((s) => ({
-                    employeeCode: s.employeeCode,
-                    fullName: s.fullName,
-                    designation: s.designation,
-                    department: s.department,
-                    phone: s.phone,
-                    joiningDate: s.joinDate,
-                    status: s.status,
-                  }))
+              onClick={async () => {
+                const ok = await withPdfModule(
+                  (pdf) =>
+                    pdf.downloadStaffDirectoryPdf(
+                      school,
+                      rows.map((s) => ({
+                        employeeCode: s.employeeCode,
+                        fullName: s.fullName,
+                        designation: s.designation,
+                        department: s.department,
+                        phone: s.phone,
+                        joiningDate: s.joinDate,
+                        status: s.status,
+                      }))
+                    ),
+                  onNotify
                 );
-                onNotify(`Downloaded Staff Directory PDF (${rows.length} staff).`);
+                if (ok) onNotify(`Downloaded Staff Directory PDF (${rows.length} staff).`);
               }}
             >
               Staff PDF

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { and, desc, eq, ilike, inArray, or } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { feeChallanLines, feeChallans } from "@/db/schema/finance";
 import { schoolPreferences } from "@/db/schema/admissions";
@@ -10,7 +10,8 @@ import { isValidBillingMonth } from "@/core/time";
 /**
  * Returns complete, enriched fee challan data (single or batch up to 1,000)
  * for generating 3-copy Bank/School/Parent PDF challans with itemized fee lines
- * and school custom branding.
+ * and school custom branding. Filters by classId and student/challan search in SQL
+ * before applying LIMIT 1000.
  */
 export async function GET(req: NextRequest) {
   return tenantRoute("fees:challan:view", "read", async ({ tx, actor, tenant }) => {
@@ -49,7 +50,7 @@ export async function GET(req: NextRequest) {
       email: tenant.settings?.email || "",
     };
 
-    const filters = [eq(feeChallans.tenantId, tenantId)];
+    const filters = [eq(feeChallans.tenantId, tenantId), eq(students.tenantId, tenantId)];
     if (id) {
       filters.push(eq(feeChallans.id, id));
     } else {
@@ -61,27 +62,61 @@ export async function GET(req: NextRequest) {
       if (billingMonth && isValidBillingMonth(billingMonth)) {
         filters.push(eq(feeChallans.billingMonth, billingMonth));
       }
+      if (classId) {
+        filters.push(
+          sql`EXISTS (
+            SELECT 1 FROM enrollments e
+             WHERE e.tenant_id = ${tenantId}::uuid
+               AND e.class_id = ${classId}::uuid
+               AND (
+                 e.id = ${feeChallans.enrollmentId}
+                 OR (${feeChallans.enrollmentId} IS NULL AND e.student_id = ${feeChallans.studentId} AND e.status = 'ENROLLED')
+               )
+          )`
+        );
+      }
       if (search) {
-        const pattern = `%${search.replace(/[%_]/g, "")}%`;
-        filters.push(or(ilike(feeChallans.challanNo, pattern), ilike(feeChallans.billingMonth, pattern))!);
+        const clean = search.replace(/[%_]/g, "");
+        if (clean) {
+          const pattern = `%${clean}%`;
+          filters.push(
+            or(
+              ilike(feeChallans.challanNo, pattern),
+              ilike(feeChallans.billingMonth, pattern),
+              ilike(students.admissionNo, pattern),
+              ilike(students.firstName, pattern),
+              ilike(students.lastName, pattern),
+              sql`concat_ws(' ', ${students.firstName}, ${students.lastName}) ILIKE ${pattern}`
+            )!
+          );
+        }
       }
     }
 
-    const challanRows = await tx
-      .select()
+    const joinedRows = await tx
+      .select({
+        challan: feeChallans,
+        student: {
+          id: students.id,
+          firstName: students.firstName,
+          lastName: students.lastName,
+          admissionNo: students.admissionNo,
+        },
+      })
       .from(feeChallans)
+      .innerJoin(students, eq(feeChallans.studentId, students.id))
       .where(and(...filters))
       .orderBy(desc(feeChallans.createdAt))
       .limit(1000);
 
-    if (challanRows.length === 0) {
+    if (joinedRows.length === 0) {
       return { school, challans: [] };
     }
 
-    const challanIds = challanRows.map((c) => c.id);
-    const studentIds = Array.from(new Set(challanRows.map((c) => c.studentId)));
+    const challanIds = joinedRows.map((r) => r.challan.id);
+    const studentIds = Array.from(new Set(joinedRows.map((r) => r.challan.studentId)));
 
-    const [lineRows, studentRows, enrollmentRows, guardianLinks, classRows, sectionRows] =
+    const [lineRows, enrollmentRows, guardianLinks, classRows, sectionRows] =
       await Promise.all([
         tx
           .select()
@@ -94,12 +129,9 @@ export async function GET(req: NextRequest) {
           ),
         tx
           .select()
-          .from(students)
-          .where(and(eq(students.tenantId, tenantId), inArray(students.id, studentIds))),
-        tx
-          .select()
           .from(enrollments)
-          .where(and(eq(enrollments.tenantId, tenantId), inArray(enrollments.studentId, studentIds))),
+          .where(and(eq(enrollments.tenantId, tenantId), inArray(enrollments.studentId, studentIds)))
+          .orderBy(desc(enrollments.createdAt)),
         tx
           .select({
             studentId: studentGuardians.studentId,
@@ -127,7 +159,6 @@ export async function GET(req: NextRequest) {
       linesByChallan.set(l.challanId, arr);
     }
 
-    const studentMap = new Map(studentRows.map((s) => [s.id, s]));
     const classMap = new Map(classRows.map((c) => [c.id, c]));
     const sectionMap = new Map(sectionRows.map((s) => [s.id, s]));
 
@@ -153,49 +184,46 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const enriched = challanRows
-      .map((c) => {
-        const stu = studentMap.get(c.studentId);
-        const enr =
-          (c.enrollmentId ? enrollmentById.get(c.enrollmentId) : undefined) ??
-          enrollmentByStudent.get(c.studentId);
-        const cls = enr ? classMap.get(enr.classId) : undefined;
-        const sec = enr ? sectionMap.get(enr.sectionId) : undefined;
-        const g = guardianByStudent.get(c.studentId);
+    const enriched = joinedRows.map(({ challan: c, student: stu }) => {
+      const enr =
+        (c.enrollmentId ? enrollmentById.get(c.enrollmentId) : undefined) ??
+        enrollmentByStudent.get(c.studentId);
+      const cls = enr ? classMap.get(enr.classId) : undefined;
+      const sec = enr ? sectionMap.get(enr.sectionId) : undefined;
+      const g = guardianByStudent.get(c.studentId);
 
-        return {
-          id: c.id,
-          challanNo: c.challanNo,
-          billingMonth: c.billingMonth,
-          issueDate: c.issueDate,
-          dueDate: c.dueDate,
-          status: c.status,
-          grossAmountMinor: c.grossAmountMinor,
-          discountMinor: c.discountMinor,
-          lateFeeMinor: c.lateFeeMinor,
-          lateFeeWaivedMinor: c.lateFeeWaivedMinor,
-          netPayableMinor: c.netPayableMinor,
-          paidMinor: c.paidMinor,
-          balanceMinor: c.balanceMinor,
-          student: {
-            id: c.studentId,
-            name: stu ? `${stu.firstName} ${stu.lastName}`.trim() : "Student",
-            admissionNo: stu?.admissionNo ?? "",
-            rollNumber: enr?.rollNumber ?? "",
-            classId: enr?.classId ?? "",
-            className: cls?.name ?? "",
-            sectionName: sec?.name ?? "",
-          },
-          guardian: g ?? { fullName: "", phone: "", familyCode: "" },
-          lines: (linesByChallan.get(c.id) ?? []).map((l) => ({
-            description: l.description,
-            grossMinor: l.grossMinor,
-            discountMinor: l.discountMinor,
-            netMinor: l.netMinor,
-          })),
-        };
-      })
-      .filter((item) => (!classId ? true : item.student.classId === classId));
+      return {
+        id: c.id,
+        challanNo: c.challanNo,
+        billingMonth: c.billingMonth,
+        issueDate: c.issueDate,
+        dueDate: c.dueDate,
+        status: c.status,
+        grossAmountMinor: c.grossAmountMinor,
+        discountMinor: c.discountMinor,
+        lateFeeMinor: c.lateFeeMinor,
+        lateFeeWaivedMinor: c.lateFeeWaivedMinor,
+        netPayableMinor: c.netPayableMinor,
+        paidMinor: c.paidMinor,
+        balanceMinor: c.balanceMinor,
+        student: {
+          id: c.studentId,
+          name: `${stu.firstName} ${stu.lastName}`.trim() || "Student",
+          admissionNo: stu.admissionNo,
+          rollNumber: enr?.rollNumber ?? "",
+          classId: enr?.classId ?? "",
+          className: cls?.name ?? "",
+          sectionName: sec?.name ?? "",
+        },
+        guardian: g ?? { fullName: "", phone: "", familyCode: "" },
+        lines: (linesByChallan.get(c.id) ?? []).map((l) => ({
+          description: l.description,
+          grossMinor: l.grossMinor,
+          discountMinor: l.discountMinor,
+          netMinor: l.netMinor,
+        })),
+      };
+    });
 
     return { school, challans: enriched };
   });

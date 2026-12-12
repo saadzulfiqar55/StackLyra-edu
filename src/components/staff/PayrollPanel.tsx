@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Banknote, CheckCircle2, FileDown, Printer, RefreshCw, RotateCcw, Save, Trash2, Wallet } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
-import { downloadSalarySheetPdf, type PdfSchoolInfo } from "@/lib/pdf";
+import { withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
 import {
   fromRupeeInput,
   inputClass,
@@ -261,9 +261,12 @@ export default function PayrollPanel({
                   variant="tonal"
                   size="sm"
                   icon={<FileDown className="w-4 h-4" />}
-                  onClick={() => {
-                    downloadSalarySheetPdf(school, detail);
-                    onNotify(`Downloaded Salary Sheet PDF (${detail.run.label}).`);
+                  onClick={async () => {
+                    const ok = await withPdfModule(
+                      (pdf) => pdf.downloadSalarySheetPdf(school, detail),
+                      onNotify
+                    );
+                    if (ok) onNotify(`Downloaded Salary Sheet PDF (${detail.run.label}).`);
                   }}
                 >
                   Salary Sheet PDF

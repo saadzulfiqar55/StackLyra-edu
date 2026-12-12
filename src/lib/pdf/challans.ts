@@ -17,40 +17,9 @@ import {
   tryEmbedLogo,
   type PdfSchoolInfo,
 } from "./core";
+import type { ChallanPdfItem } from "./school-info";
 
-export interface ChallanPdfItem {
-  id: string;
-  challanNo: string;
-  billingMonth: string;
-  issueDate: string;
-  dueDate: string;
-  status: string;
-  grossAmountMinor: number;
-  discountMinor: number;
-  lateFeeMinor: number;
-  lateFeeWaivedMinor: number;
-  netPayableMinor: number;
-  paidMinor: number;
-  balanceMinor: number;
-  student: {
-    name: string;
-    admissionNo: string;
-    rollNumber?: string;
-    className?: string;
-    sectionName?: string;
-  };
-  guardian?: {
-    fullName?: string;
-    phone?: string;
-    familyCode?: string;
-  };
-  lines: Array<{
-    description: string;
-    grossMinor: number;
-    discountMinor: number;
-    netMinor: number;
-  }>;
-}
+export type { ChallanPdfItem };
 
 const COPY_TITLES = ["BANK COPY", "SCHOOL / OFFICE COPY", "PARENT / STUDENT COPY"] as const;
 

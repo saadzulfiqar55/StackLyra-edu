@@ -33,7 +33,7 @@ import {
 } from "@/components/ui/m3";
 import { pickField } from "@/lib/csv-import";
 import { formatPkr, fromMinorUnits } from "@/core/money";
-import { downloadStudentDirectoryPdf, schoolInfoFromBootstrap } from "@/lib/pdf";
+import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData, WorkspaceTab } from "@/lib/workspace-types";
 import StudentExtrasDialog from "./StudentExtrasDialog";
 
@@ -458,17 +458,21 @@ export default function StudentsView({
               size="sm"
               icon={<FileDown className="w-4 h-4" />}
               disabled={filteredStudents.length === 0}
-              onClick={() => {
+              onClick={async () => {
                 const clsName =
                   classFilter === "ALL"
                     ? "All Classes"
                     : data.classes.find((c) => c.id === classFilter)?.name ?? "Selected Class";
-                downloadStudentDirectoryPdf(
-                  schoolInfoFromBootstrap(data),
-                  filteredStudents,
-                  `${clsName} · Status: ${statusFilter}`
+                const ok = await withPdfModule(
+                  (pdf) =>
+                    pdf.downloadStudentDirectoryPdf(
+                      schoolInfoFromBootstrap(data),
+                      filteredStudents,
+                      `${clsName} · Status: ${statusFilter}`
+                    ),
+                  onNotify
                 );
-                onNotify(`Downloaded Student Roster PDF (${filteredStudents.length} students).`);
+                if (ok) onNotify(`Downloaded Student Roster PDF (${filteredStudents.length} students).`);
               }}
             >
               Roster PDF

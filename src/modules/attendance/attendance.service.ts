@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import {
   attendanceRecords,
@@ -6,7 +6,7 @@ import {
   type AttendanceStatus,
 } from "@/db/schema/attendance";
 import { schoolPreferences } from "@/db/schema/admissions";
-import { classes, enrollments, sections, students } from "@/db/schema/sis";
+import { academicYears, classes, enrollments, sections, students } from "@/db/schema/sis";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import type { TenantRow } from "@/core/db/tenant-db";
 import { appendTenantAuditLog } from "@/core/db/audit";
@@ -398,7 +398,26 @@ export const AttendanceService = {
       };
     }
 
+    // Resolve current academic year so multi-year schools always report active-year sections
+    const [currentYear] = await tx
+      .select({ id: academicYears.id })
+      .from(academicYears)
+      .where(eq(academicYears.tenantId, tenantId))
+      .orderBy(desc(academicYears.isCurrent), desc(academicYears.startDate))
+      .limit(1);
+
     // Load active enrolled students in the target sections
+    const enrollmentFilters = [
+      eq(enrollments.tenantId, tenantId),
+      eq(students.tenantId, tenantId),
+      eq(students.status, "ACTIVE"),
+      eq(enrollments.status, "ENROLLED"),
+      inArray(enrollments.sectionId, targetSectionIds),
+    ];
+    if (currentYear) {
+      enrollmentFilters.push(eq(enrollments.academicYearId, currentYear.id));
+    }
+
     const enrolledRows = await tx
       .select({
         studentId: students.id,
@@ -411,15 +430,8 @@ export const AttendanceService = {
       })
       .from(enrollments)
       .innerJoin(students, eq(enrollments.studentId, students.id))
-      .where(
-        and(
-          eq(enrollments.tenantId, tenantId),
-          eq(students.tenantId, tenantId),
-          eq(students.status, "ACTIVE"),
-          eq(enrollments.status, "ENROLLED"),
-          inArray(enrollments.sectionId, targetSectionIds)
-        )
-      );
+      .where(and(...enrollmentFilters))
+      .orderBy(desc(enrollments.createdAt));
 
     // Deduplicate in case a student has multiple enrollment rows across academic years
     const studentByKey = new Map<string, (typeof enrolledRows)[number]>();

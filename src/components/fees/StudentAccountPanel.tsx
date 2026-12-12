@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import { CalendarPlus, FileDown, HandCoins, Trash2, Undo2 } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
-import { downloadStudentAccountPdf, schoolInfoFromBootstrap } from "@/lib/pdf";
+import { schoolTodayIso } from "@/core/time";
+import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import StudentPicker from "./StudentPicker";
 import {
@@ -19,7 +20,7 @@ import {
   type StudentAccount,
 } from "./fee-extras-api";
 
-const thisMonth = () => new Date().toISOString().slice(0, 7);
+const thisMonth = () => schoolTodayIso().slice(0, 7);
 
 /** Per-student money: scheduled charges (instalments, deposits), advance payments and refunds. */
 export default function StudentAccountPanel({
@@ -140,16 +141,20 @@ export default function StudentAccountPanel({
               variant="tonal"
               size="sm"
               icon={<FileDown className="w-4 h-4" />}
-              onClick={() => {
+              onClick={async () => {
                 const stu = data.students.find((s) => s.id === studentId);
                 const label = stu ? `${stu.firstName} ${stu.lastName} (${stu.admissionNo})` : "Student";
-                downloadStudentAccountPdf(schoolInfoFromBootstrap(data), label, {
-                  advanceBalanceMinor: acct.wallet.advanceMinor,
-                  depositHeldMinor: acct.wallet.depositHeldMinor,
-                  items: acct.items,
-                  wallet: acct.wallet.entries,
-                });
-                onNotify("Downloaded student fee account PDF.");
+                const ok = await withPdfModule(
+                  (pdf) =>
+                    pdf.downloadStudentAccountPdf(schoolInfoFromBootstrap(data), label, {
+                      advanceBalanceMinor: acct.wallet.advanceMinor,
+                      depositHeldMinor: acct.wallet.depositHeldMinor,
+                      items: acct.items,
+                      wallet: acct.wallet.entries,
+                    }),
+                  onNotify
+                );
+                if (ok) onNotify("Downloaded student fee account PDF.");
               }}
             >
               Statement PDF

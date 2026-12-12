@@ -4,7 +4,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { FileDown } from "lucide-react";
 import { Button, Card, CompactSelect, EmptyState } from "@/components/ui/m3";
 import { examApi, inputClass } from "@/components/exams/exam-api";
-import { downloadSubjectAttendancePdf, schoolInfoFromBootstrap } from "@/lib/pdf";
+import { schoolTodayIso } from "@/core/time";
+import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 
 interface Cell {
@@ -31,7 +32,7 @@ function monthRange(month: string) {
 
 export default function SubjectReportPanel({ data, onNotify }: { data: WorkspaceBootstrapData; onNotify: (msg: string) => void }) {
   const [sectionId, setSectionId] = useState(data.sections[0]?.id ?? "");
-  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState(() => schoolTodayIso().slice(0, 7));
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -77,9 +78,12 @@ export default function SubjectReportPanel({ data, onNotify }: { data: Workspace
             variant="tonal"
             size="sm"
             icon={<FileDown className="w-4 h-4" />}
-            onClick={() => {
-              downloadSubjectAttendancePdf(schoolInfoFromBootstrap(data), report, month);
-              onNotify(`Downloaded subject-wise attendance PDF (${month}).`);
+            onClick={async () => {
+              const ok = await withPdfModule(
+                (pdf) => pdf.downloadSubjectAttendancePdf(schoolInfoFromBootstrap(data), report, month),
+                onNotify
+              );
+              if (ok) onNotify(`Downloaded subject-wise attendance PDF (${month}).`);
             }}
           >
             Download PDF

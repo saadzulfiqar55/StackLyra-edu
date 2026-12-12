@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCheck, ChevronLeft, Save } from "lucide-react";
 import { Button, Card, CompactSelect, EmptyState, OutlinedTextField, SegmentedButton, StatusChip } from "@/components/ui/m3";
 import { examApi } from "@/components/exams/exam-api";
+import { schoolTodayIso } from "@/core/time";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 
 type Status = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED";
@@ -34,7 +35,7 @@ interface LectureSheet {
   records: Array<{ studentId: string; status: Status }>;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => schoolTodayIso();
 
 export default function LectureAttendancePanel({
   data,

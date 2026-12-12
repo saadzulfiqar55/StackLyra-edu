@@ -1,14 +1,8 @@
 import { jsPDF } from "jspdf";
 import autoTable, { type UserOptions } from "jspdf-autotable";
-import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
+import { schoolInfoFromBootstrap, type PdfSchoolInfo } from "./school-info";
 
-export interface PdfSchoolInfo {
-  name: string;
-  logoUrl?: string;
-  address?: string;
-  phone?: string;
-  email?: string;
-}
+export { schoolInfoFromBootstrap, type PdfSchoolInfo };
 
 export interface PdfKpiItem {
   label: string;
@@ -31,24 +25,6 @@ export const PDF_COLORS = {
   amber: [168, 108, 0] as [number, number, number],
   amberBg: [255, 244, 214] as [number, number, number],
 };
-
-export function schoolInfoFromBootstrap(data: WorkspaceBootstrapData): PdfSchoolInfo {
-  const branding = data.branding;
-  const useCustom = Boolean(branding?.useCustomBranding);
-  return {
-    name:
-      useCustom && branding?.brandName?.trim()
-        ? branding.brandName.trim()
-        : data.tenant.name,
-    logoUrl:
-      useCustom && branding?.brandLogoUrl?.trim()
-        ? branding.brandLogoUrl.trim()
-        : "",
-    address: data.tenant.settings?.address || "",
-    phone: data.tenant.settings?.phone || "",
-    email: data.tenant.settings?.email || "",
-  };
-}
 
 export function safePdfFilename(raw: string): string {
   const cleaned = raw
@@ -189,6 +165,7 @@ export function tryEmbedLogo(
 
 export function createBrandedPdf(options: {
   orientation?: "portrait" | "landscape";
+  margin?: number;
   school: PdfSchoolInfo;
   title: string;
   subtitle?: string;
@@ -197,7 +174,7 @@ export function createBrandedPdf(options: {
   const orientation = options.orientation ?? "portrait";
   const doc = new jsPDF({ orientation, unit: "mm", format: "a4", compress: true });
   const pageWidth = doc.internal.pageSize.getWidth();
-  const margin = orientation === "landscape" ? 10 : 12;
+  const margin = options.margin ?? (orientation === "landscape" ? 10 : 12);
 
   // Top Flame Orange accent stripe
   doc.setFillColor(...PDF_COLORS.orange);

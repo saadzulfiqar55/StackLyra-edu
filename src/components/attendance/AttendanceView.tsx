@@ -20,7 +20,7 @@ import {
 } from "@/lib/crash-safe-store";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import type { AttendanceReportPayload } from "@/modules/attendance/attendance.service";
-import { downloadAttendanceReportPdf } from "@/lib/pdf";
+import { schoolTodayIso } from "@/core/time";
 import AttendanceReportsPanel from "./AttendanceReportsPanel";
 import LectureAttendancePanel from "./LectureAttendancePanel";
 import SubjectReportPanel from "./SubjectReportPanel";
@@ -43,7 +43,7 @@ function DailyAttendance({
   }) => void;
 }) {
   const [sectionId, setSectionId] = useState(data.sections[0]?.id || "");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => schoolTodayIso());
   const [marks, setMarks] = useState<Record<string, AttendanceStatus>>({});
   const [saving, setSaving] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -62,6 +62,7 @@ function DailyAttendance({
         onNotify(json.error || "Failed to generate daily attendance PDF.");
         return;
       }
+      const { downloadAttendanceReportPdf } = await import("@/lib/pdf");
       downloadAttendanceReportPdf(json as AttendanceReportPayload);
       onNotify(`Downloaded daily attendance PDF (${date}).`);
     } catch {

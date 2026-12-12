@@ -4,7 +4,7 @@ import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { PrintShell, SchoolHeader, isPrintUuid } from "@/components/exams/PrintShell";
 import { feeApi, monthLabel, type FamilyDetail } from "@/components/fees/fee-extras-api";
-import { downloadFamilyVoucherPdf } from "@/lib/pdf";
+import { withPdfModule } from "@/lib/pdf/school-info";
 
 const n = (minor: number) => (Math.round(minor) / 100).toLocaleString("en-PK", { maximumFractionDigits: 2 });
 
@@ -96,7 +96,16 @@ function FamilyVoucherInner() {
       loading={!d && !error}
       error={error}
       schoolName={d?.school.name}
-      onDownloadPdf={d && d.challans.length > 0 ? () => downloadFamilyVoucherPdf(d.school, d) : undefined}
+      onDownloadPdf={
+        d && d.challans.length > 0
+          ? () => {
+              void withPdfModule(
+                (pdf) => pdf.downloadFamilyVoucherPdf(d.school, d),
+                (msg) => window.alert(msg)
+              );
+            }
+          : undefined
+      }
     >
       {d && (
         <>

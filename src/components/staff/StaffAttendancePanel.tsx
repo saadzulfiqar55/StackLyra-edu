@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { CheckCheck, FileDown, Save } from "lucide-react";
 import { Button, Card, EmptyState } from "@/components/ui/m3";
-import { downloadStaffAttendancePdf, type PdfSchoolInfo } from "@/lib/pdf";
+import { withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
 import { inputClass, staffApi, todayIso, type AttendanceStatus } from "./staff-api";
 
 interface DayRow {
@@ -106,10 +106,13 @@ export default function StaffAttendancePanel({
             size="sm"
             disabled={!rows?.length}
             icon={<FileDown className="w-4 h-4" />}
-            onClick={() => {
+            onClick={async () => {
               if (!rows?.length) return;
-              downloadStaffAttendancePdf(school, date, rows);
-              onNotify(`Downloaded staff attendance PDF (${date}).`);
+              const ok = await withPdfModule(
+                (pdf) => pdf.downloadStaffAttendancePdf(school, date, rows),
+                onNotify
+              );
+              if (ok) onNotify(`Downloaded staff attendance PDF (${date}).`);
             }}
           >
             Attendance PDF

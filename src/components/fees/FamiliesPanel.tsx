@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronLeft, FileDown, Merge, Printer, Search, Wallet } from "lucide-react";
 import { Button, Card, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
-import { downloadFamilyVoucherPdf, schoolInfoFromBootstrap, type PdfSchoolInfo } from "@/lib/pdf";
+import { schoolInfoFromBootstrap, withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import {
   COUNTER_MODES,
@@ -285,9 +285,9 @@ function FamilyDetailCard({
               size="sm"
               icon={<FileDown className="w-4 h-4" />}
               disabled={d.challans.length === 0}
-              onClick={() => {
-                downloadFamilyVoucherPdf(school, d);
-                onNotify(`Downloaded family voucher PDF (${d.guardian.familyCode}).`);
+              onClick={async () => {
+                const ok = await withPdfModule((pdf) => pdf.downloadFamilyVoucherPdf(school, d), onNotify);
+                if (ok) onNotify(`Downloaded family voucher PDF (${d.guardian.familyCode}).`);
               }}
             >
               Download PDF

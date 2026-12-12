@@ -28,15 +28,13 @@ import {
 } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { formatPkr, fromMinorUnits } from "@/core/money";
+import { schoolTodayIso } from "@/core/time";
 import {
-  downloadChallanRegisterPdf,
-  downloadFeeChallansPdf,
-  downloadFeeDefaultersPdf,
-  downloadFeeReceiptPdf,
   schoolInfoFromBootstrap,
+  withPdfModule,
   type ChallanPdfItem,
   type PdfSchoolInfo,
-} from "@/lib/pdf";
+} from "@/lib/pdf/school-info";
 import FamiliesPanel from "./FamiliesPanel";
 import StudentAccountPanel from "./StudentAccountPanel";
 import LateFinesPanel from "./LateFinesPanel";
@@ -95,7 +93,7 @@ export default function FeesView({
   >(null);
 
   // Generate Challan form
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const currentMonth = schoolTodayIso().slice(0, 7);
   const defaultDue = `${currentMonth}-10`;
   const [billingMonth, setBillingMonth] = useState(currentMonth);
   const [dueDate, setDueDate] = useState(defaultDue);
@@ -229,20 +227,28 @@ export default function FeesView({
   ) {
     setExportingPdf(true);
     try {
-      const res = await fetch(`/api/tenant/fees/challans/export?id=${encodeURIComponent(c.id)}`);
-      if (res.ok) {
-        const json = (await res.json()) as { school: PdfSchoolInfo; challans: ChallanPdfItem[] };
-        if (json.challans.length > 0) {
-          downloadFeeChallansPdf(json.school, json.challans, `Challan-${c.challanNo}.pdf`);
-          onNotify(`Downloaded 3-copy PDF for ${c.challanNo}.`);
-          return;
+      let school = schoolPdfInfo;
+      let list: ChallanPdfItem[] = [toFallbackChallanPdfItem(c)];
+      let fromCache = false;
+      try {
+        const res = await fetch(`/api/tenant/fees/challans/export?id=${encodeURIComponent(c.id)}`);
+        if (res.ok) {
+          const json = (await res.json()) as { school: PdfSchoolInfo; challans: ChallanPdfItem[] };
+          if (json.challans.length > 0) {
+            school = json.school;
+            list = json.challans;
+          }
         }
+      } catch {
+        fromCache = true;
       }
-      downloadFeeChallansPdf(schoolPdfInfo, [toFallbackChallanPdfItem(c)], `Challan-${c.challanNo}.pdf`);
-      onNotify(`Downloaded 3-copy PDF for ${c.challanNo}.`);
-    } catch {
-      downloadFeeChallansPdf(schoolPdfInfo, [toFallbackChallanPdfItem(c)], `Challan-${c.challanNo}.pdf`);
-      onNotify(`Downloaded 3-copy PDF for ${c.challanNo} (offline cache).`);
+      const ok = await withPdfModule(
+        (pdf) => pdf.downloadFeeChallansPdf(school, list, `Challan-${c.challanNo}.pdf`),
+        onNotify
+      );
+      if (ok) {
+        onNotify(`Downloaded 3-copy PDF for ${c.challanNo}${fromCache ? " (offline cache)" : ""}.`);
+      }
     } finally {
       setExportingPdf(false);
     }
@@ -261,91 +267,109 @@ export default function FeesView({
       qs.set("status", opts?.status ?? statusFilter);
       if (!opts && search.trim()) qs.set("search", search.trim());
 
-      const res = await fetch(`/api/tenant/fees/challans/export?${qs.toString()}`);
-      const json = (await res.json()) as {
-        school?: PdfSchoolInfo;
-        challans?: ChallanPdfItem[];
-        error?: string;
-      };
-      if (!res.ok) {
-        onNotify(json.error || "Failed to export challans PDF.");
-        return;
-      }
-      const list = json.challans ?? [];
-      if (list.length === 0) {
-        onNotify("No matching challans found to export.");
-        return;
-      }
-      const label = opts?.billingMonth || list[0]?.billingMonth || "Batch";
-      downloadFeeChallansPdf(
-        json.school ?? schoolPdfInfo,
-        list,
-        `Fee-Challans-${label}-${list.length}.pdf`
-      );
-      onNotify(`Downloaded ${list.length} 3-copy fee challan(s) as PDF.`);
-    } catch {
-      if (visibleChallans.length > 0) {
-        downloadFeeChallansPdf(
-          schoolPdfInfo,
-          visibleChallans.map(toFallbackChallanPdfItem),
-          `Fee-Challans-Batch-${visibleChallans.length}.pdf`
+      try {
+        const res = await fetch(`/api/tenant/fees/challans/export?${qs.toString()}`);
+        const json = (await res.json()) as {
+          school?: PdfSchoolInfo;
+          challans?: ChallanPdfItem[];
+          error?: string;
+        };
+        if (!res.ok) {
+          onNotify(json.error || "Failed to export challans PDF.");
+          return;
+        }
+        const list = json.challans ?? [];
+        if (list.length === 0) {
+          onNotify("No matching challans found to export.");
+          return;
+        }
+        const label = opts?.billingMonth || list[0]?.billingMonth || "Batch";
+        const ok = await withPdfModule(
+          (pdf) =>
+            pdf.downloadFeeChallansPdf(
+              json.school ?? schoolPdfInfo,
+              list,
+              `Fee-Challans-${label}-${list.length}.pdf`
+            ),
+          onNotify
         );
-        onNotify(`Downloaded ${visibleChallans.length} challan(s) from offline cache.`);
-      } else {
-        onNotify("Could not export challans PDF.");
+        if (ok) onNotify(`Downloaded ${list.length} 3-copy fee challan(s) as PDF.`);
+      } catch {
+        if (visibleChallans.length > 0) {
+          const ok = await withPdfModule(
+            (pdf) =>
+              pdf.downloadFeeChallansPdf(
+                schoolPdfInfo,
+                visibleChallans.map(toFallbackChallanPdfItem),
+                `Fee-Challans-Batch-${visibleChallans.length}.pdf`
+              ),
+            onNotify
+          );
+          if (ok) onNotify(`Downloaded ${visibleChallans.length} challan(s) from offline cache.`);
+        } else {
+          onNotify("Could not export challans PDF.");
+        }
       }
     } finally {
       setExportingPdf(false);
     }
   }
 
-  function handleDownloadChallanRegisterPdf() {
+  async function handleDownloadChallanRegisterPdf() {
     if (visibleChallans.length === 0) return;
-    downloadChallanRegisterPdf(
-      schoolPdfInfo,
-      visibleChallans.map((c) => {
-        const stu = studentById.get(c.studentId);
-        return {
-          challanNo: c.challanNo,
-          studentName: stu ? `${stu.firstName} ${stu.lastName}`.trim() : "Student",
-          admissionNo: stu?.admissionNo ?? "",
-          className: stu?.className ?? "",
-          billingMonth: c.billingMonth,
-          dueDate: c.dueDate,
-          netPayableMinor: c.netPayableMinor,
-          paidMinor: c.paidMinor,
-          balanceMinor: c.balanceMinor,
-          status: c.status,
-        };
-      }),
-      `Filter: ${statusFilter}${search.trim() ? ` · Search: "${search.trim()}"` : ""}`
+    const ok = await withPdfModule(
+      (pdf) =>
+        pdf.downloadChallanRegisterPdf(
+          schoolPdfInfo,
+          visibleChallans.map((c) => {
+            const stu = studentById.get(c.studentId);
+            return {
+              challanNo: c.challanNo,
+              studentName: stu ? `${stu.firstName} ${stu.lastName}`.trim() : "Student",
+              admissionNo: stu?.admissionNo ?? "",
+              className: stu?.className ?? "",
+              billingMonth: c.billingMonth,
+              dueDate: c.dueDate,
+              netPayableMinor: c.netPayableMinor,
+              paidMinor: c.paidMinor,
+              balanceMinor: c.balanceMinor,
+              status: c.status,
+            };
+          }),
+          `Filter: ${statusFilter}${search.trim() ? ` · Search: "${search.trim()}"` : ""}`
+        ),
+      onNotify
     );
-    onNotify(`Downloaded Challan Register PDF (${visibleChallans.length} challans).`);
+    if (ok) onNotify(`Downloaded Challan Register PDF (${visibleChallans.length} challans).`);
   }
 
-  function handleDownloadDefaultersPdf() {
+  async function handleDownloadDefaultersPdf() {
     if (defaulters.length === 0) return;
-    downloadFeeDefaultersPdf(
-      schoolPdfInfo,
-      defaulters.map((c) => {
-        const stu = studentById.get(c.studentId);
-        return {
-          challanNo: c.challanNo,
-          studentName: stu ? `${stu.firstName} ${stu.lastName}`.trim() : "Student",
-          admissionNo: stu?.admissionNo ?? "",
-          className: stu?.className ?? "",
-          guardianName: stu?.guardianName ?? "",
-          guardianPhone: stu?.guardianPhone ?? "",
-          billingMonth: c.billingMonth,
-          dueDate: c.dueDate,
-          netPayableMinor: c.netPayableMinor,
-          paidMinor: c.paidMinor,
-          balanceMinor: c.balanceMinor,
-          status: c.status,
-        };
-      })
+    const ok = await withPdfModule(
+      (pdf) =>
+        pdf.downloadFeeDefaultersPdf(
+          schoolPdfInfo,
+          defaulters.map((c) => {
+            const stu = studentById.get(c.studentId);
+            return {
+              challanNo: c.challanNo,
+              studentName: stu ? `${stu.firstName} ${stu.lastName}`.trim() : "Student",
+              admissionNo: stu?.admissionNo ?? "",
+              className: stu?.className ?? "",
+              guardianName: stu?.guardianName ?? "",
+              guardianPhone: stu?.guardianPhone ?? "",
+              billingMonth: c.billingMonth,
+              dueDate: c.dueDate,
+              netPayableMinor: c.netPayableMinor,
+              paidMinor: c.paidMinor,
+              balanceMinor: c.balanceMinor,
+              status: c.status,
+            };
+          })
+        ),
+      onNotify
     );
-    onNotify(`Downloaded Fee Defaulters PDF (${defaulters.length} records).`);
+    if (ok) onNotify(`Downloaded Fee Defaulters PDF (${defaulters.length} records).`);
   }
 
   async function handleGenerateChallans(e: React.FormEvent) {
@@ -1315,17 +1339,21 @@ export default function FeesView({
               <Button
                 variant="tonal"
                 icon={<FileDown className="w-4 h-4" />}
-                onClick={() => {
-                  downloadFeeReceiptPdf(schoolPdfInfo, {
-                    receiptNo: receiptModal.receiptNo,
-                    challanNo: receiptModal.challanNo,
-                    studentName: receiptModal.studentName,
-                    amountMinor: receiptModal.amountMinor,
-                    paymentMode: receiptModal.paymentMode,
-                    collectedAt: receiptModal.collectedAt,
-                    collectedBy: data.actor.fullName,
-                  });
-                  onNotify(`Downloaded receipt PDF (${receiptModal.receiptNo}).`);
+                onClick={async () => {
+                  const ok = await withPdfModule(
+                    (pdf) =>
+                      pdf.downloadFeeReceiptPdf(schoolPdfInfo, {
+                        receiptNo: receiptModal.receiptNo,
+                        challanNo: receiptModal.challanNo,
+                        studentName: receiptModal.studentName,
+                        amountMinor: receiptModal.amountMinor,
+                        paymentMode: receiptModal.paymentMode,
+                        collectedAt: receiptModal.collectedAt,
+                        collectedBy: data.actor.fullName,
+                      }),
+                    onNotify
+                  );
+                  if (ok) onNotify(`Downloaded receipt PDF (${receiptModal.receiptNo}).`);
                 }}
               >
                 Download PDF

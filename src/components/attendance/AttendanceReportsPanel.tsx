@@ -25,7 +25,8 @@ import type {
   AttendanceReportPayload,
   AttendanceReportPeriod,
 } from "@/modules/attendance/attendance.service";
-import { downloadAttendanceReportPdf } from "@/lib/pdf";
+import { schoolTodayIso } from "@/core/time";
+import { withPdfModule } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 
 const STATUS_BADGE: Record<AttendanceStatus, { short: string; cls: string }> = {
@@ -34,13 +35,6 @@ const STATUS_BADGE: Record<AttendanceStatus, { short: string; cls: string }> = {
   LATE: { short: "L", cls: "bg-md-warning-container text-md-on-warning-container" },
   EXCUSED: { short: "E", cls: "bg-md-secondary-container text-md-on-secondary-container" },
 };
-
-function todayIsoLocal(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
-}
 
 function shortDayCol(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
@@ -57,8 +51,8 @@ export default function AttendanceReportsPanel({
   onNotify: (msg: string) => void;
 }) {
   const [period, setPeriod] = useState<AttendanceReportPeriod>("DAILY");
-  const [date, setDate] = useState(todayIsoLocal());
-  const [month, setMonth] = useState(todayIsoLocal().slice(0, 7));
+  const [date, setDate] = useState(() => schoolTodayIso());
+  const [month, setMonth] = useState(() => schoolTodayIso().slice(0, 7));
   const [sectionId, setSectionId] = useState<string>("ALL");
   const [report, setReport] = useState<AttendanceReportPayload | null>(null);
   const [loading, setLoading] = useState(false);
@@ -102,10 +96,10 @@ export default function AttendanceReportsPanel({
     void loadReport();
   }, [loadReport]);
 
-  function handleDownloadPdf() {
+  async function handleDownloadPdf() {
     if (!report) return;
-    downloadAttendanceReportPdf(report);
-    onNotify(`Downloaded ${period.toLowerCase()} attendance PDF report.`);
+    const ok = await withPdfModule((pdf) => pdf.downloadAttendanceReportPdf(report), onNotify);
+    if (ok) onNotify(`Downloaded ${period.toLowerCase()} attendance PDF report.`);
   }
 
   return (

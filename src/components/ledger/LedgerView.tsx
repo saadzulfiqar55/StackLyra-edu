@@ -11,11 +11,7 @@ import {
   StatusChip,
 } from "@/components/ui/m3";
 import { formatPkr } from "@/core/money";
-import {
-  downloadAuditTrailPdf,
-  downloadLedgerReportPdf,
-  schoolInfoFromBootstrap,
-} from "@/lib/pdf";
+import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData, WorkspaceTab } from "@/lib/workspace-types";
 
 export default function LedgerView({
@@ -118,9 +114,12 @@ export default function LedgerView({
               variant="tonal"
               size="sm"
               icon={<FileDown className="w-4 h-4" />}
-              onClick={() => {
-                downloadLedgerReportPdf(schoolInfoFromBootstrap(data), data.ledger);
-                onNotify("Downloaded Trial Balance & General Ledger PDF.");
+              onClick={async () => {
+                const ok = await withPdfModule(
+                  (pdf) => pdf.downloadLedgerReportPdf(schoolInfoFromBootstrap(data), data.ledger),
+                  onNotify
+                );
+                if (ok) onNotify("Downloaded Trial Balance & General Ledger PDF.");
               }}
             >
               Ledger &amp; Trial Balance PDF
@@ -129,9 +128,12 @@ export default function LedgerView({
               variant="outlined"
               size="sm"
               icon={<FileDown className="w-4 h-4" />}
-              onClick={() => {
-                downloadAuditTrailPdf(schoolInfoFromBootstrap(data), data.auditLogs ?? []);
-                onNotify("Downloaded Audit Trail PDF.");
+              onClick={async () => {
+                const ok = await withPdfModule(
+                  (pdf) => pdf.downloadAuditTrailPdf(schoolInfoFromBootstrap(data), data.auditLogs ?? []),
+                  onNotify
+                );
+                if (ok) onNotify("Downloaded Audit Trail PDF.");
               }}
             >
               Audit Trail PDF

@@ -40,6 +40,7 @@ export function buildAttendanceReportPdfDoc(report: AttendanceReportPayload) {
 
   const { doc, cursorY, margin } = createBrandedPdf({
     orientation,
+    margin: report.period === "MONTHLY" ? 6 : undefined,
     school: report.school,
     title: report.periodLabel,
     subtitle: `Scope: ${report.scopeLabel}  |  Range: ${report.fromDate} to ${report.toDate}  |  Sessions Marked: ${report.summary.sessionsHeld}`,
@@ -188,38 +189,39 @@ export function buildAttendanceReportPdfDoc(report: AttendanceReportPayload) {
       number,
       { cellWidth?: number | "auto"; minCellWidth?: number; halign?: "left" | "center" | "right"; fontStyle?: "normal" | "bold" }
     > = {
-      0: { halign: "center", cellWidth: isMonthly ? 7.5 : 14, minCellWidth: 6 },
-      1: { cellWidth: isMonthly ? (showClassCol ? 28 : 36) : "auto", minCellWidth: 24 },
+      0: { halign: "center", cellWidth: isMonthly ? 8 : 14, minCellWidth: 5 },
+      1: { cellWidth: "auto", minCellWidth: 22 },
     };
     if (showClassCol) {
-      colStyles[2] = { cellWidth: isMonthly ? 15 : 24, minCellWidth: 13 };
+      colStyles[2] = { cellWidth: isMonthly ? 16 : 24, minCellWidth: 12 };
     }
-    const dayColW = isMonthly ? 5.2 : 19;
+    // Monthly uses 285mm usable width (297 - 12); 31 * 5.7 = 176.7 + 8 + 38 + 23.2 + 9.5 = 255.4mm
+    const dayColW = isMonthly ? 5.7 : 19;
     for (let i = 0; i < dates.length; i++) {
-      colStyles[fixedCols + i] = { halign: "center", cellWidth: dayColW, minCellWidth: isMonthly ? 4.2 : 14 };
+      colStyles[fixedCols + i] = { halign: "center", cellWidth: dayColW, minCellWidth: 3.5 };
     }
     const statsStart = fixedCols + dates.length;
-    colStyles[statsStart] = { halign: "center", cellWidth: 6, minCellWidth: 5, fontStyle: "bold" };
-    colStyles[statsStart + 1] = { halign: "center", cellWidth: 6, minCellWidth: 5, fontStyle: "bold" };
-    colStyles[statsStart + 2] = { halign: "center", cellWidth: 6, minCellWidth: 5 };
-    colStyles[statsStart + 3] = { halign: "center", cellWidth: 6, minCellWidth: 5 };
-    colStyles[statsStart + 4] = { halign: "right", cellWidth: 10, minCellWidth: 8.5, fontStyle: "bold" };
+    colStyles[statsStart] = { halign: "center", cellWidth: 5.8, minCellWidth: 4, fontStyle: "bold" };
+    colStyles[statsStart + 1] = { halign: "center", cellWidth: 5.8, minCellWidth: 4, fontStyle: "bold" };
+    colStyles[statsStart + 2] = { halign: "center", cellWidth: 5.8, minCellWidth: 4 };
+    colStyles[statsStart + 3] = { halign: "center", cellWidth: 5.8, minCellWidth: 4 };
+    colStyles[statsStart + 4] = { halign: "right", cellWidth: 9.5, minCellWidth: 7.5, fontStyle: "bold" };
 
     y = addBrandedTable(doc, y, margin, {
       head: [headRow],
       body: bodyRows,
       styles: {
-        fontSize: isMonthly ? 6 : 7.5,
-        minCellWidth: isMonthly ? 4.2 : 8,
+        fontSize: isMonthly ? 5.5 : 7.5,
+        minCellWidth: isMonthly ? 3.5 : 8,
         cellPadding: isMonthly
-          ? { top: 1.2, right: 0.4, bottom: 1.2, left: 0.4 }
+          ? { top: 1.1, right: 0.25, bottom: 1.1, left: 0.25 }
           : { top: 1.8, right: 1.5, bottom: 1.8, left: 1.5 },
       },
       headStyles: {
-        fontSize: isMonthly ? 5.8 : 7.2,
+        fontSize: isMonthly ? 5.3 : 7.2,
         halign: "center",
         cellPadding: isMonthly
-          ? { top: 1.2, right: 0.3, bottom: 1.2, left: 0.3 }
+          ? { top: 1.1, right: 0.2, bottom: 1.1, left: 0.2 }
           : { top: 1.8, right: 1.2, bottom: 1.8, left: 1.2 },
       },
       columnStyles: colStyles,

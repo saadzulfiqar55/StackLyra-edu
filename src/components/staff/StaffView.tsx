@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { PageHeader, SegmentedButton } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
-import { schoolInfoFromBootstrap } from "@/lib/pdf";
+import { schoolInfoFromBootstrap } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import { staffApi, type StaffDirectory } from "./staff-api";
 import StaffDirectoryPanel from "./StaffDirectoryPanel";

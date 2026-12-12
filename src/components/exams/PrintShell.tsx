@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef } from "react";
-import { exportPrintableContainerToPdf } from "@/lib/pdf";
+import { withPdfModule } from "@/lib/pdf/school-info";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -48,18 +48,23 @@ export function PrintShell({
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
 
-  function handleDownload() {
+  async function handleDownload() {
     if (onDownloadPdf) {
       onDownloadPdf();
       return;
     }
     if (!contentRef.current) return;
-    exportPrintableContainerToPdf(contentRef.current, {
-      title,
-      filename: pdfFilename || `${title}.pdf`,
-      landscape,
-      schoolName,
-    });
+    const el = contentRef.current;
+    await withPdfModule(
+      (pdf) =>
+        pdf.exportPrintableContainerToPdf(el, {
+          title,
+          filename: pdfFilename || `${title}.pdf`,
+          landscape,
+          schoolName,
+        }),
+      (msg) => window.alert(msg)
+    );
   }
 
   return (
