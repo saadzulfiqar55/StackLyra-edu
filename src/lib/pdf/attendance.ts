@@ -186,41 +186,41 @@ export function buildAttendanceReportPdfDoc(report: AttendanceReportPayload) {
 
     const colStyles: Record<
       number,
-      { cellWidth?: number; minCellWidth?: number; halign?: "left" | "center" | "right"; fontStyle?: "normal" | "bold" }
+      { cellWidth?: number | "auto"; minCellWidth?: number; halign?: "left" | "center" | "right"; fontStyle?: "normal" | "bold" }
     > = {
-      0: { halign: "center", cellWidth: isMonthly ? 8 : 13, minCellWidth: 7 },
-      1: { cellWidth: isMonthly ? (showClassCol ? 32 : 42) : 44, minCellWidth: 24 },
+      0: { halign: "center", cellWidth: isMonthly ? 7.5 : 14, minCellWidth: 6 },
+      1: { cellWidth: isMonthly ? (showClassCol ? 28 : 36) : "auto", minCellWidth: 24 },
     };
     if (showClassCol) {
-      colStyles[2] = { cellWidth: isMonthly ? 16 : 22, minCellWidth: 14 };
+      colStyles[2] = { cellWidth: isMonthly ? 15 : 24, minCellWidth: 13 };
     }
-    const dayColW = isMonthly ? 5.5 : 17;
+    const dayColW = isMonthly ? 5.2 : 19;
     for (let i = 0; i < dates.length; i++) {
-      colStyles[fixedCols + i] = { halign: "center", cellWidth: dayColW, minCellWidth: isMonthly ? 4.8 : 12 };
+      colStyles[fixedCols + i] = { halign: "center", cellWidth: dayColW, minCellWidth: isMonthly ? 4.2 : 14 };
     }
     const statsStart = fixedCols + dates.length;
-    colStyles[statsStart] = { halign: "center", cellWidth: 6.5, minCellWidth: 5.5, fontStyle: "bold" };
-    colStyles[statsStart + 1] = { halign: "center", cellWidth: 6.5, minCellWidth: 5.5, fontStyle: "bold" };
-    colStyles[statsStart + 2] = { halign: "center", cellWidth: 6.5, minCellWidth: 5.5 };
-    colStyles[statsStart + 3] = { halign: "center", cellWidth: 6.5, minCellWidth: 5.5 };
-    colStyles[statsStart + 4] = { halign: "right", cellWidth: 10.5, minCellWidth: 9, fontStyle: "bold" };
+    colStyles[statsStart] = { halign: "center", cellWidth: 6, minCellWidth: 5, fontStyle: "bold" };
+    colStyles[statsStart + 1] = { halign: "center", cellWidth: 6, minCellWidth: 5, fontStyle: "bold" };
+    colStyles[statsStart + 2] = { halign: "center", cellWidth: 6, minCellWidth: 5 };
+    colStyles[statsStart + 3] = { halign: "center", cellWidth: 6, minCellWidth: 5 };
+    colStyles[statsStart + 4] = { halign: "right", cellWidth: 10, minCellWidth: 8.5, fontStyle: "bold" };
 
     y = addBrandedTable(doc, y, margin, {
       head: [headRow],
       body: bodyRows,
       styles: {
-        fontSize: isMonthly ? 6.2 : 7.5,
-        minCellWidth: isMonthly ? 4.5 : 8,
+        fontSize: isMonthly ? 6 : 7.5,
+        minCellWidth: isMonthly ? 4.2 : 8,
         cellPadding: isMonthly
           ? { top: 1.2, right: 0.4, bottom: 1.2, left: 0.4 }
           : { top: 1.8, right: 1.5, bottom: 1.8, left: 1.5 },
       },
       headStyles: {
-        fillColor: PDF_COLORS.navy,
-        textColor: PDF_COLORS.white,
-        fontStyle: "bold",
-        fontSize: isMonthly ? 6 : 7.2,
+        fontSize: isMonthly ? 5.8 : 7.2,
         halign: "center",
+        cellPadding: isMonthly
+          ? { top: 1.2, right: 0.3, bottom: 1.2, left: 0.3 }
+          : { top: 1.8, right: 1.2, bottom: 1.8, left: 1.2 },
       },
       columnStyles: colStyles,
       didParseCell: (data) => {

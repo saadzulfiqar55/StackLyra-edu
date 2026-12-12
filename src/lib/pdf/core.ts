@@ -312,29 +312,36 @@ export function addBrandedTable(
   margin: number,
   options: UserOptions
 ): number {
+  const { styles, headStyles, alternateRowStyles, ...rest } = options;
+  const pageWidth = doc.internal.pageSize.getWidth();
   autoTable(doc, {
     startY,
+    tableWidth: pageWidth - margin * 2,
     margin: { left: margin, right: margin, bottom: 16 },
     theme: "grid",
+    ...rest,
     styles: {
       font: "helvetica",
       fontSize: 8,
-      cellPadding: { top: 2, right: 2.5, bottom: 2, left: 2.5 },
+      cellPadding: { top: 2, right: 2.2, bottom: 2, left: 2.2 },
       textColor: PDF_COLORS.ink,
       lineColor: PDF_COLORS.border,
       lineWidth: 0.2,
       valign: "middle",
+      overflow: "linebreak",
+      ...styles,
     },
     headStyles: {
       fillColor: PDF_COLORS.navy,
       textColor: PDF_COLORS.white,
       fontStyle: "bold",
       fontSize: 8,
+      ...headStyles,
     },
     alternateRowStyles: {
       fillColor: [251, 249, 245],
+      ...alternateRowStyles,
     },
-    ...options,
   });
 
   const finalY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY;
