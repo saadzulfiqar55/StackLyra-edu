@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Card, CompactSelect, EmptyState } from "@/components/ui/m3";
+import { FileDown } from "lucide-react";
+import { Button, Card, CompactSelect, EmptyState } from "@/components/ui/m3";
 import { examApi, inputClass } from "@/components/exams/exam-api";
+import { downloadSubjectAttendancePdf, schoolInfoFromBootstrap } from "@/lib/pdf";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 
 interface Cell {
@@ -70,6 +72,19 @@ export default function SubjectReportPanel({ data, onNotify }: { data: Workspace
         <span className="text-xs text-md-on-surface-variant">
           Late counts as present. Excused lectures are not counted. Below {LOW}% is highlighted.
         </span>
+        {report && report.subjects.length > 0 && (
+          <Button
+            variant="tonal"
+            size="sm"
+            icon={<FileDown className="w-4 h-4" />}
+            onClick={() => {
+              downloadSubjectAttendancePdf(schoolInfoFromBootstrap(data), report, month);
+              onNotify(`Downloaded subject-wise attendance PDF (${month}).`);
+            }}
+          >
+            Download PDF
+          </Button>
+        )}
       </div>
 
       {loading && !report ? (

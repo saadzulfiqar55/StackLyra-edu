@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Banknote, CheckCircle2, Printer, RefreshCw, RotateCcw, Save, Trash2, Wallet } from "lucide-react";
+import { Banknote, CheckCircle2, FileDown, Printer, RefreshCw, RotateCcw, Save, Trash2, Wallet } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
+import { downloadSalarySheetPdf, type PdfSchoolInfo } from "@/lib/pdf";
 import {
   fromRupeeInput,
   inputClass,
@@ -30,7 +31,15 @@ function previousMonthKey() {
 const statusChip = (s: Payslip["status"]) =>
   s === "PAID" ? <StatusChip label="Paid" variant="success" /> : s === "PARTIAL" ? <StatusChip label="Part paid" variant="warning" /> : <StatusChip label="Unpaid" variant="neutral" />;
 
-export default function PayrollPanel({ canManage, onNotify }: { canManage: boolean; onNotify: (msg: string) => void }) {
+export default function PayrollPanel({
+  school,
+  canManage,
+  onNotify,
+}: {
+  school: PdfSchoolInfo;
+  canManage: boolean;
+  onNotify: (msg: string) => void;
+}) {
   const [runs, setRuns] = useState<PayrollRunSummary[] | null>(null);
   const [runId, setRunId] = useState("");
   const [detail, setDetail] = useState<PayrollRunDetail | null>(null);
@@ -248,11 +257,22 @@ export default function PayrollPanel({ canManage, onNotify }: { canManage: boole
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="tonal"
+                  size="sm"
+                  icon={<FileDown className="w-4 h-4" />}
+                  onClick={() => {
+                    downloadSalarySheetPdf(school, detail);
+                    onNotify(`Downloaded Salary Sheet PDF (${detail.run.label}).`);
+                  }}
+                >
+                  Salary Sheet PDF
+                </Button>
                 <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(`/print/payroll/salary-sheet?runId=${detail.run.id}`, "_blank")}>
-                  Salary sheet
+                  Print sheet
                 </Button>
                 <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(`/print/payroll/payslips?runId=${detail.run.id}`, "_blank")}>
-                  Payslips
+                  Payslips (Print / PDF)
                 </Button>
                 {canManage && isDraft && (
                   <>

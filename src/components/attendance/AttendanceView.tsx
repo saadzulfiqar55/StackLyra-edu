@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { CalendarCheck2, CheckCheck, Save } from "lucide-react";
+import { CalendarCheck2, CheckCheck, FileDown, Save } from "lucide-react";
 import {
   Button,
   Card,
@@ -19,6 +19,9 @@ import {
   writeDurableTenantSnapshot,
 } from "@/lib/crash-safe-store";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
+import type { AttendanceReportPayload } from "@/modules/attendance/attendance.service";
+import { downloadAttendanceReportPdf } from "@/lib/pdf";
+import AttendanceReportsPanel from "./AttendanceReportsPanel";
 import LectureAttendancePanel from "./LectureAttendancePanel";
 import SubjectReportPanel from "./SubjectReportPanel";
 
@@ -43,6 +46,30 @@ function DailyAttendance({
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [marks, setMarks] = useState<Record<string, AttendanceStatus>>({});
   const [saving, setSaving] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  async function handleDownloadDailyPdf() {
+    if (!sectionId) return;
+    setExportingPdf(true);
+    try {
+      const res = await fetch(
+        `/api/tenant/attendance/reports?period=DAILY&date=${encodeURIComponent(
+          date
+        )}&sectionId=${encodeURIComponent(sectionId)}`
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        onNotify(json.error || "Failed to generate daily attendance PDF.");
+        return;
+      }
+      downloadAttendanceReportPdf(json as AttendanceReportPayload);
+      onNotify(`Downloaded daily attendance PDF (${date}).`);
+    } catch {
+      onNotify("Could not generate PDF. Check your connection.");
+    } finally {
+      setExportingPdf(false);
+    }
+  }
 
   const sectionStudents = useMemo(
     () =>
@@ -180,6 +207,14 @@ function DailyAttendance({
         actions={
           <div className="flex items-center gap-2.5 flex-wrap">
             <Button
+              variant="outlined"
+              icon={<FileDown className="w-4 h-4" />}
+              onClick={handleDownloadDailyPdf}
+              disabled={exportingPdf || !sectionId}
+            >
+              {exportingPdf ? "Exporting…" : "Daily PDF"}
+            </Button>
+            <Button
               variant="tonal"
               icon={<CheckCheck className="w-4 h-4" />}
               onClick={markAllPresent}
@@ -281,9 +316,9 @@ function DailyAttendance({
   );
 }
 
-type AttendanceMode = "DAILY" | "SUBJECT" | "REPORT";
+type AttendanceMode = "DAILY" | "REPORTS" | "SUBJECT" | "REPORT";
 
-/** Attendance hub: daily class roll call, subject-wise (per period) roll call, and the subject-wise report. */
+/** Attendance hub: daily class roll call, daily/weekly/monthly PDF reports, subject-wise roll call, and subject report. */
 export default function AttendanceView(props: React.ComponentProps<typeof DailyAttendance>) {
   const [mode, setMode] = useState<AttendanceMode>("DAILY");
   return (
@@ -293,11 +328,13 @@ export default function AttendanceView(props: React.ComponentProps<typeof DailyA
         onChange={setMode}
         options={[
           { value: "DAILY", label: "Daily roll call" },
+          { value: "REPORTS", label: "Daily / Weekly / Monthly Reports" },
           { value: "SUBJECT", label: "Subject-wise" },
           { value: "REPORT", label: "Subject report" },
         ]}
       />
       {mode === "DAILY" && <DailyAttendance {...props} />}
+      {mode === "REPORTS" && <AttendanceReportsPanel data={props.data} onNotify={props.onNotify} />}
       {mode === "SUBJECT" && <LectureAttendancePanel data={props.data} onNotify={props.onNotify} />}
       {mode === "REPORT" && <SubjectReportPanel data={props.data} onNotify={props.onNotify} />}
     </div>

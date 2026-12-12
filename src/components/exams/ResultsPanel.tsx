@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, MessageSquareText, Percent, Printer, Users, XCircle } from "lucide-react";
+import { CheckCircle2, FileDown, MessageSquareText, Percent, Printer, Users, XCircle } from "lucide-react";
 import { Button, Card, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
+import { downloadExamResultsPdf, schoolInfoFromBootstrap } from "@/lib/pdf";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import { examApi, inputClass, ordinal, type ClassResults, type ExamTerm, type StudentResult } from "./exam-api";
 
@@ -160,9 +161,23 @@ export default function ResultsPanel({
                   Positions use the whole class ({res.classSize} students). Incomplete results get no position.
                 </p>
               </div>
-              <Button variant="filled" size="sm" icon={<Printer className="w-4 h-4" />} disabled={res.results.length === 0} onClick={() => window.open(printUrl, "_blank")}>
-                Print result cards
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="tonal"
+                  size="sm"
+                  icon={<FileDown className="w-4 h-4" />}
+                  disabled={res.results.length === 0}
+                  onClick={() => {
+                    downloadExamResultsPdf(schoolInfoFromBootstrap(data), res);
+                    onNotify(`Downloaded Exam Results Gazette PDF (${res.className}).`);
+                  }}
+                >
+                  Download Results PDF
+                </Button>
+                <Button variant="filled" size="sm" icon={<Printer className="w-4 h-4" />} disabled={res.results.length === 0} onClick={() => window.open(printUrl, "_blank")}>
+                  Print result cards
+                </Button>
+              </div>
             </div>
             {res.papers.length === 0 ? (
               <p className="text-sm text-md-on-surface-variant">This class has no papers in this term yet.</p>

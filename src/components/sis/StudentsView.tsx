@@ -6,6 +6,7 @@ import {
   ArrowRightLeft,
   BadgeCheck,
   CreditCard,
+  FileDown,
   FileSpreadsheet,
   ListPlus,
   Pencil,
@@ -32,6 +33,7 @@ import {
 } from "@/components/ui/m3";
 import { pickField } from "@/lib/csv-import";
 import { formatPkr, fromMinorUnits } from "@/core/money";
+import { downloadStudentDirectoryPdf, schoolInfoFromBootstrap } from "@/lib/pdf";
 import type { WorkspaceBootstrapData, WorkspaceTab } from "@/lib/workspace-types";
 import StudentExtrasDialog from "./StudentExtrasDialog";
 
@@ -450,24 +452,43 @@ export default function StudentsView({
         title="Classes, Admissions & Student SIS"
         subtitle="Bulk import classes & students from CSV/Excel, or manage individual records"
         actions={
-          canManageAcademics || canWriteStudents ? (
-            <div className="flex items-center gap-2 flex-wrap">
-              {canManageAcademics && (
-                <>
-                  <Button
-                    variant="outlined"
-                    size="sm"
-                    icon={<FileSpreadsheet className="w-4 h-4" />}
-                    onClick={() => setShowBulkClasses(true)}
-                  >
-                    Bulk Import Classes
-                  </Button>
-                  <Button
-                    variant="tonal"
-                    size="sm"
-                    icon={<Plus className="w-4 h-4" />}
-                    onClick={openAddClass}
-                  >
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              variant="outlined"
+              size="sm"
+              icon={<FileDown className="w-4 h-4" />}
+              disabled={filteredStudents.length === 0}
+              onClick={() => {
+                const clsName =
+                  classFilter === "ALL"
+                    ? "All Classes"
+                    : data.classes.find((c) => c.id === classFilter)?.name ?? "Selected Class";
+                downloadStudentDirectoryPdf(
+                  schoolInfoFromBootstrap(data),
+                  filteredStudents,
+                  `${clsName} · Status: ${statusFilter}`
+                );
+                onNotify(`Downloaded Student Roster PDF (${filteredStudents.length} students).`);
+              }}
+            >
+              Roster PDF
+            </Button>
+            {canManageAcademics && (
+              <>
+                <Button
+                  variant="outlined"
+                  size="sm"
+                  icon={<FileSpreadsheet className="w-4 h-4" />}
+                  onClick={() => setShowBulkClasses(true)}
+                >
+                  Bulk Import Classes
+                </Button>
+                <Button
+                  variant="tonal"
+                  size="sm"
+                  icon={<Plus className="w-4 h-4" />}
+                  onClick={openAddClass}
+                >
                     Add Class
                   </Button>
                 </>
@@ -493,7 +514,6 @@ export default function StudentsView({
                 </>
               )}
             </div>
-          ) : undefined
         }
       />
 

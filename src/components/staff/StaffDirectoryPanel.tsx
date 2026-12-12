@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Pencil, Plus, Trash2, UserPlus, Wallet } from "lucide-react";
+import { FileDown, Pencil, Plus, Trash2, UserPlus, Wallet } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
+import { downloadStaffDirectoryPdf, type PdfSchoolInfo } from "@/lib/pdf";
 import {
   fromRupeeInput,
   inputClass,
@@ -60,12 +61,14 @@ function monthlyNet(s: StaffMember, components: StaffDirectory["components"]) {
 
 export default function StaffDirectoryPanel({
   directory,
+  school,
   canManageStaff,
   canManagePayroll,
   onReload,
   onNotify,
 }: {
   directory: StaffDirectory | null;
+  school: PdfSchoolInfo;
   canManageStaff: boolean;
   canManagePayroll: boolean;
   onReload: () => Promise<void>;
@@ -215,18 +218,43 @@ export default function StaffDirectoryPanel({
               ]}
             />
           </div>
-          {canManageStaff && (
-            <div className="flex flex-wrap gap-2">
-              {unlinkedLogins.length > 0 && (
-                <Button variant="outlined" size="sm" disabled={busy} onClick={importLogins} icon={<UserPlus className="w-4 h-4" />}>
-                  Add {unlinkedLogins.length} from logins
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="tonal"
+              size="sm"
+              disabled={rows.length === 0}
+              icon={<FileDown className="w-4 h-4" />}
+              onClick={() => {
+                downloadStaffDirectoryPdf(
+                  school,
+                  rows.map((s) => ({
+                    employeeCode: s.employeeCode,
+                    fullName: s.fullName,
+                    designation: s.designation,
+                    department: s.department,
+                    phone: s.phone,
+                    joiningDate: s.joinDate,
+                    status: s.status,
+                  }))
+                );
+                onNotify(`Downloaded Staff Directory PDF (${rows.length} staff).`);
+              }}
+            >
+              Staff PDF
+            </Button>
+            {canManageStaff && (
+              <>
+                {unlinkedLogins.length > 0 && (
+                  <Button variant="outlined" size="sm" disabled={busy} onClick={importLogins} icon={<UserPlus className="w-4 h-4" />}>
+                    Add {unlinkedLogins.length} from logins
+                  </Button>
+                )}
+                <Button variant="filled" size="sm" onClick={() => openEdit(null)} icon={<Plus className="w-4 h-4" />}>
+                  Add staff
                 </Button>
-              )}
-              <Button variant="filled" size="sm" onClick={() => openEdit(null)} icon={<Plus className="w-4 h-4" />}>
-                Add staff
-              </Button>
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </div>
 
         {!directory ? (

@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Search, UserPlus } from "lucide-react";
+import { FileDown, Plus, Search, UserPlus } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
+import { downloadInquiriesReportPdf, schoolInfoFromBootstrap } from "@/lib/pdf";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import {
   admApi,
@@ -87,6 +88,24 @@ export default function InquiriesPanel({ data, onReload, onNotify }: { data: Wor
               ]}
             />
           </div>
+          <Button
+            variant="tonal"
+            size="sm"
+            icon={<FileDown className="w-4 h-4" />}
+            disabled={!res || shown.length === 0}
+            onClick={() => {
+              if (!res) return;
+              downloadInquiriesReportPdf(
+                schoolInfoFromBootstrap(data),
+                shown,
+                res.summary,
+                `Filter: ${filter}`
+              );
+              onNotify(`Downloaded Admissions Inquiries PDF (${shown.length} inquiries).`);
+            }}
+          >
+            Report PDF
+          </Button>
           <Button variant="filled" size="sm" icon={<Plus className="w-4 h-4" />} onClick={() => setEditing("new")}>
             New inquiry
           </Button>

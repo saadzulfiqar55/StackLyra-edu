@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { hasTenantPermission } from "@/core/auth/permissions";
-import { Lock, RotateCcw, ShieldAlert, Unlock } from "lucide-react";
+import { FileDown, Lock, RotateCcw, ShieldAlert, Unlock } from "lucide-react";
 import {
   Button,
   Card,
@@ -11,6 +11,11 @@ import {
   StatusChip,
 } from "@/components/ui/m3";
 import { formatPkr } from "@/core/money";
+import {
+  downloadAuditTrailPdf,
+  downloadLedgerReportPdf,
+  schoolInfoFromBootstrap,
+} from "@/lib/pdf";
 import type { WorkspaceBootstrapData, WorkspaceTab } from "@/lib/workspace-types";
 
 export default function LedgerView({
@@ -107,6 +112,32 @@ export default function LedgerView({
       <PageHeader
         title="Double-Entry Ledger & Fiscal Controls"
         subtitle="Integer-paisa accounting invariant enforced by PostgreSQL deferred constraint trigger"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="tonal"
+              size="sm"
+              icon={<FileDown className="w-4 h-4" />}
+              onClick={() => {
+                downloadLedgerReportPdf(schoolInfoFromBootstrap(data), data.ledger);
+                onNotify("Downloaded Trial Balance & General Ledger PDF.");
+              }}
+            >
+              Ledger &amp; Trial Balance PDF
+            </Button>
+            <Button
+              variant="outlined"
+              size="sm"
+              icon={<FileDown className="w-4 h-4" />}
+              onClick={() => {
+                downloadAuditTrailPdf(schoolInfoFromBootstrap(data), data.auditLogs ?? []);
+                onNotify("Downloaded Audit Trail PDF.");
+              }}
+            >
+              Audit Trail PDF
+            </Button>
+          </div>
+        }
       />
 
       {/* Chart of Accounts */}

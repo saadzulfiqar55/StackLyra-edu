@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCheck, Save } from "lucide-react";
+import { CheckCheck, FileDown, Save } from "lucide-react";
 import { Button, Card, EmptyState } from "@/components/ui/m3";
+import { downloadStaffAttendancePdf, type PdfSchoolInfo } from "@/lib/pdf";
 import { inputClass, staffApi, todayIso, type AttendanceStatus } from "./staff-api";
 
 interface DayRow {
@@ -24,9 +25,11 @@ const STATUSES: Array<{ value: AttendanceStatus; short: string; label: string; t
 ];
 
 export default function StaffAttendancePanel({
+  school,
   canMark,
   onNotify,
 }: {
+  school: PdfSchoolInfo;
   canMark: boolean;
   onNotify: (msg: string) => void;
 }) {
@@ -97,25 +100,40 @@ export default function StaffAttendancePanel({
           ))}
           <span className="px-2 py-1 rounded-full bg-md-surface-container">Not marked: {unmarked}</span>
         </div>
-        {canMark && (
-          <div className="flex gap-2">
-            <Button
-              variant="outlined"
-              size="sm"
-              disabled={!rows?.length || busy}
-              icon={<CheckCheck className="w-4 h-4" />}
-              onClick={() => {
-                setRows((prev) => prev?.map((r) => (r.status ? r : { ...r, status: "PRESENT" })) ?? prev);
-                setDirty(true);
-              }}
-            >
-              Mark rest present
-            </Button>
-            <Button variant="filled" size="sm" disabled={!dirty || busy} onClick={save} icon={<Save className="w-4 h-4" />}>
-              {busy ? "Saving…" : "Save"}
-            </Button>
-          </div>
-        )}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="tonal"
+            size="sm"
+            disabled={!rows?.length}
+            icon={<FileDown className="w-4 h-4" />}
+            onClick={() => {
+              if (!rows?.length) return;
+              downloadStaffAttendancePdf(school, date, rows);
+              onNotify(`Downloaded staff attendance PDF (${date}).`);
+            }}
+          >
+            Attendance PDF
+          </Button>
+          {canMark && (
+            <>
+              <Button
+                variant="outlined"
+                size="sm"
+                disabled={!rows?.length || busy}
+                icon={<CheckCheck className="w-4 h-4" />}
+                onClick={() => {
+                  setRows((prev) => prev?.map((r) => (r.status ? r : { ...r, status: "PRESENT" })) ?? prev);
+                  setDirty(true);
+                }}
+              >
+                Mark rest present
+              </Button>
+              <Button variant="filled" size="sm" disabled={!dirty || busy} onClick={save} icon={<Save className="w-4 h-4" />}>
+                {busy ? "Saving…" : "Save"}
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       {rows === null ? (

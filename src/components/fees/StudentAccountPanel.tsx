@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { CalendarPlus, HandCoins, Trash2, Undo2 } from "lucide-react";
+import { CalendarPlus, FileDown, HandCoins, Trash2, Undo2 } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
+import { downloadStudentAccountPdf, schoolInfoFromBootstrap } from "@/lib/pdf";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import StudentPicker from "./StudentPicker";
 import {
@@ -129,10 +130,30 @@ export default function StudentAccountPanel({
           </p>
         )}
         {acct && (
-          <div className="flex flex-wrap gap-2">
-            <StatusChip label={`Advance held ${pkr(acct.wallet.advanceMinor)}`} variant={acct.wallet.advanceMinor > 0 ? "primary" : "neutral"} />
-            <StatusChip label={`Security deposit held ${pkr(acct.wallet.depositHeldMinor)}`} variant={acct.wallet.depositHeldMinor > 0 ? "primary" : "neutral"} />
-            <StatusChip label={`${pending.length} charges waiting to be billed`} variant={pending.length ? "warning" : "neutral"} />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              <StatusChip label={`Advance held ${pkr(acct.wallet.advanceMinor)}`} variant={acct.wallet.advanceMinor > 0 ? "primary" : "neutral"} />
+              <StatusChip label={`Security deposit held ${pkr(acct.wallet.depositHeldMinor)}`} variant={acct.wallet.depositHeldMinor > 0 ? "primary" : "neutral"} />
+              <StatusChip label={`${pending.length} charges waiting to be billed`} variant={pending.length ? "warning" : "neutral"} />
+            </div>
+            <Button
+              variant="tonal"
+              size="sm"
+              icon={<FileDown className="w-4 h-4" />}
+              onClick={() => {
+                const stu = data.students.find((s) => s.id === studentId);
+                const label = stu ? `${stu.firstName} ${stu.lastName} (${stu.admissionNo})` : "Student";
+                downloadStudentAccountPdf(schoolInfoFromBootstrap(data), label, {
+                  advanceBalanceMinor: acct.wallet.advanceMinor,
+                  depositHeldMinor: acct.wallet.depositHeldMinor,
+                  items: acct.items,
+                  wallet: acct.wallet.entries,
+                });
+                onNotify("Downloaded student fee account PDF.");
+              }}
+            >
+              Statement PDF
+            </Button>
           </div>
         )}
       </Card>

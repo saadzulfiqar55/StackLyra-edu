@@ -1,6 +1,7 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
+import { exportPrintableContainerToPdf } from "@/lib/pdf";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -21,7 +22,8 @@ function handlePrintClose() {
 
 /**
  * Paper-style wrapper for printable pages: always black-on-white (ignores the app's
- * dark theme), A4 margins, and a toolbar that is hidden when printing.
+ * dark theme), A4 margins, a one-click vector Download PDF button, and a toolbar
+ * that is hidden when printing.
  */
 export function PrintShell({
   title,
@@ -29,6 +31,9 @@ export function PrintShell({
   error,
   children,
   landscape = false,
+  onDownloadPdf,
+  pdfFilename,
+  schoolName,
 }: {
   title: string;
   loading: boolean;
@@ -36,7 +41,27 @@ export function PrintShell({
   children: React.ReactNode;
   /** A4 landscape page, for wide tables such as the salary sheet. */
   landscape?: boolean;
+  /** Optional specialized PDF generator; falls back to crisp vector container export. */
+  onDownloadPdf?: () => void;
+  pdfFilename?: string;
+  schoolName?: string;
 }) {
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  function handleDownload() {
+    if (onDownloadPdf) {
+      onDownloadPdf();
+      return;
+    }
+    if (!contentRef.current) return;
+    exportPrintableContainerToPdf(contentRef.current, {
+      title,
+      filename: pdfFilename || `${title}.pdf`,
+      landscape,
+      schoolName,
+    });
+  }
+
   return (
     <div className="print-root min-h-screen bg-white text-black">
       <style>{`
@@ -53,23 +78,35 @@ export function PrintShell({
         .print-root th, .print-root td { border: 1px solid #333; padding: 4px 6px; font-size: 12px; }
         .print-root th { background: #f1f1f1; text-align: left; }
       `}</style>
-      <div className="no-print sticky top-0 z-10 flex items-center justify-between gap-3 px-6 py-3 bg-gray-100 border-b border-gray-300">
+      <div className="no-print sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 px-6 py-3 bg-gray-100 border-b border-gray-300">
         <span className="text-sm font-semibold">{title}</span>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleDownload}
+            disabled={loading || Boolean(error)}
+            className="px-4 py-1.5 rounded-full bg-[#FF5B1F] text-white text-sm font-medium disabled:opacity-40 cursor-pointer"
+          >
+            Download PDF
+          </button>
           <button
             type="button"
             onClick={() => window.print()}
             disabled={loading || Boolean(error)}
-            className="px-4 py-1.5 rounded-full bg-black text-white text-sm font-medium disabled:opacity-40"
+            className="px-4 py-1.5 rounded-full bg-black text-white text-sm font-medium disabled:opacity-40 cursor-pointer"
           >
             Print
           </button>
-          <button type="button" onClick={handlePrintClose} className="px-4 py-1.5 rounded-full border border-gray-400 text-sm">
+          <button
+            type="button"
+            onClick={handlePrintClose}
+            className="px-4 py-1.5 rounded-full border border-gray-400 text-sm cursor-pointer"
+          >
             Close
           </button>
         </div>
       </div>
-      <div className={`px-6 py-6 mx-auto ${landscape ? "max-w-[297mm]" : "max-w-[210mm]"}`}>
+      <div ref={contentRef} className={`px-6 py-6 mx-auto ${landscape ? "max-w-[297mm]" : "max-w-[210mm]"}`}>
         {loading ? (
           <p className="text-sm text-gray-600">Loading…</p>
         ) : error ? (

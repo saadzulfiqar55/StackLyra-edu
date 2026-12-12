@@ -3,6 +3,8 @@
 import React, { useMemo, useState } from "react";
 import {
   Banknote,
+  FileDown,
+  FileText,
   Pencil,
   Percent,
   Plus,
@@ -26,6 +28,15 @@ import {
 } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { formatPkr, fromMinorUnits } from "@/core/money";
+import {
+  downloadChallanRegisterPdf,
+  downloadFeeChallansPdf,
+  downloadFeeDefaultersPdf,
+  downloadFeeReceiptPdf,
+  schoolInfoFromBootstrap,
+  type ChallanPdfItem,
+  type PdfSchoolInfo,
+} from "@/lib/pdf";
 import FamiliesPanel from "./FamiliesPanel";
 import StudentAccountPanel from "./StudentAccountPanel";
 import LateFinesPanel from "./LateFinesPanel";
@@ -54,6 +65,7 @@ export default function FeesView({
   const [statusFilter, setStatusFilter] = useState("OPEN");
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   // Fee Collection POS modal
   const [payChallan, setPayChallan] = useState<
@@ -161,6 +173,180 @@ export default function FeesView({
       ),
     [data.fees.challans]
   );
+
+  const schoolPdfInfo = useMemo(() => schoolInfoFromBootstrap(data), [data]);
+
+  function toFallbackChallanPdfItem(
+    c: WorkspaceBootstrapData["fees"]["challans"][number]
+  ): ChallanPdfItem {
+    const stu = studentById.get(c.studentId);
+    return {
+      id: c.id,
+      challanNo: c.challanNo,
+      billingMonth: c.billingMonth,
+      issueDate: c.issueDate,
+      dueDate: c.dueDate,
+      status: c.status,
+      grossAmountMinor: c.grossAmountMinor,
+      discountMinor: c.discountMinor,
+      lateFeeMinor: 0,
+      lateFeeWaivedMinor: 0,
+      netPayableMinor: c.netPayableMinor,
+      paidMinor: c.paidMinor,
+      balanceMinor: c.balanceMinor,
+      student: {
+        name: stu ? `${stu.firstName} ${stu.lastName}`.trim() : "Student",
+        admissionNo: stu?.admissionNo ?? "",
+        rollNumber: stu?.rollNumber ?? "",
+        className: stu?.className ?? "",
+        sectionName: stu?.sectionName ?? "",
+      },
+      guardian: {
+        fullName: stu?.guardianName ?? "",
+        phone: stu?.guardianPhone ?? "",
+      },
+      lines:
+        c.lines.length > 0
+          ? c.lines.map((l) => ({
+              description: l.description,
+              grossMinor: l.grossMinor,
+              discountMinor: l.discountMinor,
+              netMinor: l.netMinor,
+            }))
+          : [
+              {
+                description: `Monthly Fee (${c.billingMonth})`,
+                grossMinor: c.grossAmountMinor,
+                discountMinor: c.discountMinor,
+                netMinor: c.netPayableMinor,
+              },
+            ],
+    };
+  }
+
+  async function handleDownloadSingleChallanPdf(
+    c: WorkspaceBootstrapData["fees"]["challans"][number]
+  ) {
+    setExportingPdf(true);
+    try {
+      const res = await fetch(`/api/tenant/fees/challans/export?id=${encodeURIComponent(c.id)}`);
+      if (res.ok) {
+        const json = (await res.json()) as { school: PdfSchoolInfo; challans: ChallanPdfItem[] };
+        if (json.challans.length > 0) {
+          downloadFeeChallansPdf(json.school, json.challans, `Challan-${c.challanNo}.pdf`);
+          onNotify(`Downloaded 3-copy PDF for ${c.challanNo}.`);
+          return;
+        }
+      }
+      downloadFeeChallansPdf(schoolPdfInfo, [toFallbackChallanPdfItem(c)], `Challan-${c.challanNo}.pdf`);
+      onNotify(`Downloaded 3-copy PDF for ${c.challanNo}.`);
+    } catch {
+      downloadFeeChallansPdf(schoolPdfInfo, [toFallbackChallanPdfItem(c)], `Challan-${c.challanNo}.pdf`);
+      onNotify(`Downloaded 3-copy PDF for ${c.challanNo} (offline cache).`);
+    } finally {
+      setExportingPdf(false);
+    }
+  }
+
+  async function handleDownloadBatchChallansPdf(opts?: {
+    billingMonth?: string;
+    classId?: string;
+    status?: string;
+  }) {
+    setExportingPdf(true);
+    try {
+      const qs = new URLSearchParams();
+      if (opts?.billingMonth) qs.set("billingMonth", opts.billingMonth);
+      if (opts?.classId && opts.classId !== "ALL") qs.set("classId", opts.classId);
+      qs.set("status", opts?.status ?? statusFilter);
+      if (!opts && search.trim()) qs.set("search", search.trim());
+
+      const res = await fetch(`/api/tenant/fees/challans/export?${qs.toString()}`);
+      const json = (await res.json()) as {
+        school?: PdfSchoolInfo;
+        challans?: ChallanPdfItem[];
+        error?: string;
+      };
+      if (!res.ok) {
+        onNotify(json.error || "Failed to export challans PDF.");
+        return;
+      }
+      const list = json.challans ?? [];
+      if (list.length === 0) {
+        onNotify("No matching challans found to export.");
+        return;
+      }
+      const label = opts?.billingMonth || list[0]?.billingMonth || "Batch";
+      downloadFeeChallansPdf(
+        json.school ?? schoolPdfInfo,
+        list,
+        `Fee-Challans-${label}-${list.length}.pdf`
+      );
+      onNotify(`Downloaded ${list.length} 3-copy fee challan(s) as PDF.`);
+    } catch {
+      if (visibleChallans.length > 0) {
+        downloadFeeChallansPdf(
+          schoolPdfInfo,
+          visibleChallans.map(toFallbackChallanPdfItem),
+          `Fee-Challans-Batch-${visibleChallans.length}.pdf`
+        );
+        onNotify(`Downloaded ${visibleChallans.length} challan(s) from offline cache.`);
+      } else {
+        onNotify("Could not export challans PDF.");
+      }
+    } finally {
+      setExportingPdf(false);
+    }
+  }
+
+  function handleDownloadChallanRegisterPdf() {
+    if (visibleChallans.length === 0) return;
+    downloadChallanRegisterPdf(
+      schoolPdfInfo,
+      visibleChallans.map((c) => {
+        const stu = studentById.get(c.studentId);
+        return {
+          challanNo: c.challanNo,
+          studentName: stu ? `${stu.firstName} ${stu.lastName}`.trim() : "Student",
+          admissionNo: stu?.admissionNo ?? "",
+          className: stu?.className ?? "",
+          billingMonth: c.billingMonth,
+          dueDate: c.dueDate,
+          netPayableMinor: c.netPayableMinor,
+          paidMinor: c.paidMinor,
+          balanceMinor: c.balanceMinor,
+          status: c.status,
+        };
+      }),
+      `Filter: ${statusFilter}${search.trim() ? ` · Search: "${search.trim()}"` : ""}`
+    );
+    onNotify(`Downloaded Challan Register PDF (${visibleChallans.length} challans).`);
+  }
+
+  function handleDownloadDefaultersPdf() {
+    if (defaulters.length === 0) return;
+    downloadFeeDefaultersPdf(
+      schoolPdfInfo,
+      defaulters.map((c) => {
+        const stu = studentById.get(c.studentId);
+        return {
+          challanNo: c.challanNo,
+          studentName: stu ? `${stu.firstName} ${stu.lastName}`.trim() : "Student",
+          admissionNo: stu?.admissionNo ?? "",
+          className: stu?.className ?? "",
+          guardianName: stu?.guardianName ?? "",
+          guardianPhone: stu?.guardianPhone ?? "",
+          billingMonth: c.billingMonth,
+          dueDate: c.dueDate,
+          netPayableMinor: c.netPayableMinor,
+          paidMinor: c.paidMinor,
+          balanceMinor: c.balanceMinor,
+          status: c.status,
+        };
+      })
+    );
+    onNotify(`Downloaded Fee Defaulters PDF (${defaulters.length} records).`);
+  }
 
   async function handleGenerateChallans(e: React.FormEvent) {
     e.preventDefault();
@@ -457,15 +643,35 @@ export default function FeesView({
                 />
               ))}
             </div>
-            <div className="h-9 px-3.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 w-full sm:w-64 min-w-0">
-              <Search className="w-4 h-4 text-md-on-surface-variant shrink-0" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search challan #, student…"
-                className="w-full min-w-0 bg-transparent text-xs outline-none text-md-on-surface"
-              />
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <div className="h-9 px-3.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 flex-1 sm:w-56 min-w-0">
+                <Search className="w-4 h-4 text-md-on-surface-variant shrink-0" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search challan #, student…"
+                  className="w-full min-w-0 bg-transparent text-xs outline-none text-md-on-surface"
+                />
+              </div>
+              <Button
+                variant="tonal"
+                size="sm"
+                icon={<FileDown className="w-3.5 h-3.5" />}
+                disabled={exportingPdf || visibleChallans.length === 0}
+                onClick={() => void handleDownloadBatchChallansPdf()}
+              >
+                {exportingPdf ? "Building…" : "Batch Challans PDF"}
+              </Button>
+              <Button
+                variant="outlined"
+                size="sm"
+                icon={<FileText className="w-3.5 h-3.5" />}
+                disabled={visibleChallans.length === 0}
+                onClick={handleDownloadChallanRegisterPdf}
+              >
+                Register PDF
+              </Button>
             </div>
           </div>
 
@@ -528,6 +734,18 @@ export default function FeesView({
                         </td>
                         <td className="py-3 px-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
+                            {c.status !== "VOID" && (
+                              <Button
+                                variant="icon"
+                                aria-label={`Download PDF for ${c.challanNo}`}
+                                title="Download 3-copy Challan PDF"
+                                className="w-8! h-8!"
+                                disabled={exportingPdf}
+                                onClick={() => void handleDownloadSingleChallanPdf(c)}
+                              >
+                                <FileDown className="w-3.5 h-3.5" />
+                              </Button>
+                            )}
                             {canCollectPayments && c.balanceMinor > 0 && c.status !== "VOID" && (
                               <Button
                                 variant="filled"
@@ -626,14 +844,31 @@ export default function FeesView({
               />
             </div>
 
-            <Button
-              type="submit"
-              variant="filled"
-              disabled={saving}
-              icon={<Plus className="w-4 h-4" />}
-            >
-              {saving ? "Generating…" : "Generate & Post Challans"}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Button
+                type="submit"
+                variant="filled"
+                disabled={saving}
+                icon={<Plus className="w-4 h-4" />}
+              >
+                {saving ? "Generating…" : "Generate & Post Challans"}
+              </Button>
+              <Button
+                type="button"
+                variant="tonal"
+                disabled={exportingPdf}
+                icon={<FileDown className="w-4 h-4" />}
+                onClick={() =>
+                  void handleDownloadBatchChallansPdf({
+                    billingMonth,
+                    classId: genClassId,
+                    status: "OPEN",
+                  })
+                }
+              >
+                {exportingPdf ? "Building PDF…" : `Download ${billingMonth} Challans PDF`}
+              </Button>
+            </div>
           </form>
           )}
         </Card>
@@ -877,9 +1112,20 @@ export default function FeesView({
 
       {subTab === "DEFAULTERS" && (
         <Card className="space-y-4">
-          <h3 className="text-base font-semibold">
-            Fee Defaulters &amp; Pending Receivables
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-base font-semibold">
+              Fee Defaulters &amp; Pending Receivables
+            </h3>
+            <Button
+              variant="tonal"
+              size="sm"
+              icon={<FileDown className="w-4 h-4" />}
+              disabled={defaulters.length === 0}
+              onClick={handleDownloadDefaultersPdf}
+            >
+              Download Defaulters PDF
+            </Button>
+          </div>
           {defaulters.length === 0 ? (
             <EmptyState
               title="Zero pending fee defaulters"
@@ -1062,9 +1308,27 @@ export default function FeesView({
                 </div>
               </div>
             </div>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <Button variant="text" onClick={() => setReceiptModal(null)}>
                 Close
+              </Button>
+              <Button
+                variant="tonal"
+                icon={<FileDown className="w-4 h-4" />}
+                onClick={() => {
+                  downloadFeeReceiptPdf(schoolPdfInfo, {
+                    receiptNo: receiptModal.receiptNo,
+                    challanNo: receiptModal.challanNo,
+                    studentName: receiptModal.studentName,
+                    amountMinor: receiptModal.amountMinor,
+                    paymentMode: receiptModal.paymentMode,
+                    collectedAt: receiptModal.collectedAt,
+                    collectedBy: data.actor.fullName,
+                  });
+                  onNotify(`Downloaded receipt PDF (${receiptModal.receiptNo}).`);
+                }}
+              >
+                Download PDF
               </Button>
               <Button
                 variant="filled"

@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, Merge, Printer, Search, Wallet } from "lucide-react";
+import { ChevronLeft, FileDown, Merge, Printer, Search, Wallet } from "lucide-react";
 import { Button, Card, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
+import { downloadFamilyVoucherPdf, schoolInfoFromBootstrap, type PdfSchoolInfo } from "@/lib/pdf";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import {
   COUNTER_MODES,
@@ -63,6 +64,7 @@ export default function FamiliesPanel({
     return (
       <FamilyDetailCard
         guardianId={openId}
+        school={schoolInfoFromBootstrap(data)}
         canCollect={canCollect}
         onBack={() => setOpenId(null)}
         onChanged={async () => {
@@ -196,12 +198,14 @@ function DuplicateRow({ families, onMerged, onNotify }: { families: FamilySummar
 
 function FamilyDetailCard({
   guardianId,
+  school,
   canCollect,
   onBack,
   onChanged,
   onNotify,
 }: {
   guardianId: string;
+  school: PdfSchoolInfo;
   canCollect: boolean;
   onBack: () => void;
   onChanged: () => Promise<void>;
@@ -275,15 +279,29 @@ function FamilyDetailCard({
               </p>
             </div>
           </div>
-          <Button
-            variant="outlined"
-            size="sm"
-            icon={<Printer className="w-4 h-4" />}
-            disabled={d.challans.length === 0}
-            onClick={() => window.open(`/print/family-voucher?guardianId=${guardianId}`, "_blank")}
-          >
-            Print family voucher
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="tonal"
+              size="sm"
+              icon={<FileDown className="w-4 h-4" />}
+              disabled={d.challans.length === 0}
+              onClick={() => {
+                downloadFamilyVoucherPdf(school, d);
+                onNotify(`Downloaded family voucher PDF (${d.guardian.familyCode}).`);
+              }}
+            >
+              Download PDF
+            </Button>
+            <Button
+              variant="outlined"
+              size="sm"
+              icon={<Printer className="w-4 h-4" />}
+              disabled={d.challans.length === 0}
+              onClick={() => window.open(`/print/family-voucher?guardianId=${guardianId}`, "_blank")}
+            >
+              Print family voucher
+            </Button>
+          </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
           {d.children.map((c) => (

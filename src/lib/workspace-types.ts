@@ -39,6 +39,12 @@ export interface WorkspaceBootstrapData {
     graceEndsAt: string | null;
     currency: string;
     isReadOnlyLocked: boolean;
+    settings?: {
+      address?: string;
+      phone?: string;
+      email?: string;
+      principalName?: string;
+    };
   };
   branding?: TenantBranding;
   entitlements: {
@@ -223,6 +229,15 @@ export interface WorkspaceBootstrapData {
       status: AttendanceStatus;
     }>;
   };
+  auditLogs?: Array<{
+    id: string;
+    actorName: string;
+    actorRole: string;
+    module: string;
+    action: string;
+    summary: string;
+    createdAt: string;
+  }>;
 }
 
 export interface NavEntry {

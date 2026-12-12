@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { PageHeader, SegmentedButton } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
+import { schoolInfoFromBootstrap } from "@/lib/pdf";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import { staffApi, type StaffDirectory } from "./staff-api";
 import StaffDirectoryPanel from "./StaffDirectoryPanel";
@@ -28,6 +29,7 @@ export default function StaffView({
 
   const [tab, setTab] = useState<SubTab>("STAFF");
   const [directory, setDirectory] = useState<StaffDirectory | null>(null);
+  const school = schoolInfoFromBootstrap(data);
 
   const loadDirectory = useCallback(async () => {
     try {
@@ -67,14 +69,15 @@ export default function StaffView({
       {tab === "STAFF" && (
         <StaffDirectoryPanel
           directory={directory}
+          school={school}
           canManageStaff={canManageStaff}
           canManagePayroll={canManagePayroll}
           onReload={loadDirectory}
           onNotify={onNotify}
         />
       )}
-      {tab === "ATTENDANCE" && <StaffAttendancePanel canMark={canMarkAttendance} onNotify={onNotify} />}
-      {tab === "PAYROLL" && canViewPayroll && <PayrollPanel canManage={canManagePayroll} onNotify={onNotify} />}
+      {tab === "ATTENDANCE" && <StaffAttendancePanel school={school} canMark={canMarkAttendance} onNotify={onNotify} />}
+      {tab === "PAYROLL" && canViewPayroll && <PayrollPanel school={school} canManage={canManagePayroll} onNotify={onNotify} />}
       {tab === "ADVANCES" && canViewPayroll && (
         <AdvancesPanel directory={directory} canManage={canManagePayroll} onReload={loadDirectory} onNotify={onNotify} />
       )}

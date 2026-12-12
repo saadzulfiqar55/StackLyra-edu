@@ -7,7 +7,7 @@ export interface OutlinedTextFieldProps {
   label: string;
   value: string | number;
   onChange?: (val: string) => void;
-  type?: "text" | "number" | "email" | "date" | "password";
+  type?: "text" | "number" | "email" | "date" | "month" | "password";
   placeholder?: string;
   helperText?: string;
   errorText?: string;
