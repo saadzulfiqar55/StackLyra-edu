@@ -8,11 +8,11 @@ Designed for K-12 schools with strict tenant isolation, integer-paisa double-ent
 
 ## Modules
 
-- **Student Information System (SIS) & Admissions:** Classes, sections, study groups, bulk CSV/Excel import, admission inquiries with follow-ups, rich public school admission form (`/apply/[slug]` with cascading classes/sections/study groups, live subjects & fee preview, Pakistan province/city selectors, and photo upload + live camera capture), family codes, sibling linking, custom student fields, and numbered printable certificates (Leaving, Character, Bonafide).
+- **Student Information System (SIS), Admissions & Student 360° Portfolio:** Classes, sections, study groups, bulk CSV/Excel import, admission inquiries with follow-ups, rich public school admission form (`/apply/[slug]` with cascading classes/sections/study groups, live subjects & fee preview, Pakistan province/city selectors, and photo upload + live camera capture), family codes, sibling linking, custom student fields, numbered printable certificates (Leaving, Character, Bonafide), and a **Student 360° Holistic Profile & Report System** aggregating multi-term grades, daily & subject attendance, Parent–Teacher Meeting (PTM) reports, sports, extracurricular activities, achievements, conduct notes, certificates, and permission-gated fee standing with 1-click branded PDF export.
 - **Fees & Family Billing:** Class fee structures, monthly & annual challan generation, family vouchers, split sibling payments, per-student scheduled instalments, refundable security deposits, advance fee wallets & refunds, scholarships/discounts, and configurable late fines (fixed or per-day with grace days & caps).
 - **Double-Entry Accounting (Growth+):** Immutable journal entries & lines enforced by deferred PostgreSQL triggers, Chart of Accounts, manual vouchers & reversals, fiscal period locking (including pre-locking historical months), and paginated ledger queries.
 - **Staff & Payroll (Growth+):** Staff profiles, daily staff attendance, allowances & withholdings (tax, EOBI, provident fund), staff advances with instalment recovery, monthly payroll runs, partial/full salary disbursements, printable payslips, and landscape salary sheets.
-- **Timetable & Attendance:** Multiple timetable versions with bell schedules (day-wise variations & breaks), clash detection (teacher/room), daily roll call, subject-wise period attendance, monthly subject attendance reports, and timetable-driven teacher section scoping.
+- **Timetable, Attendance & Branded Hard-Copy PDFs:** Multiple timetable versions with bell schedules (day-wise variations & breaks), clash detection (teacher/room), daily roll call, subject-wise period attendance, Daily / Weekly / Monthly attendance PDF reports, branded 3-copy fee challan PDFs, universal hard-copy PDF downloads across modules (lazy-loaded on demand), and timetable-driven teacher section scoping.
 - **Exams, Auto Date Sheet Studio & Results:** Subject assignments, study-group papers, **Auto Date Sheet & Syllabus Studio** (exam & test-series scheduling, holiday/off-day working-day spacing, heavy-subject prep gaps, parallel study-group electives, automatic syllabus chapter chunking, monthly matrix, 1-click Apply to Exam Term, and themed A4 printouts), marks locking, configurable grading bands, class & section rankings, teacher/principal remarks, and printable date sheets, award lists, and result cards.
 - **School Branding & SaaS Governance:** Per-tenant custom **School Name & Logo** (replaces StackLyra Edu across sidebar, mobile drawer, browser tab, subdomain/custom-domain sign-in, and public admission form), Platform Control Plane tenant provisioning, Starter / Growth / Enterprise plan quotas & feature gates, IBFT invoice approval workflow, suspension read-only mode, custom domains, and automated daily subscription lifecycle cron.
 
@@ -58,7 +58,7 @@ Designed for K-12 schools with strict tenant isolation, integer-paisa double-ent
    ```bash
    npm run db:migrate
    ```
-   Migrations (`drizzle/0000_*.sql` through `0014_*.sql`) run under a PostgreSQL advisory lock with SHA-256 checksum tracking.
+   Migrations (`drizzle/0000_*.sql` through `0015_*.sql`) run under a PostgreSQL advisory lock with SHA-256 checksum tracking.
 
 4. **Start the development server:**
    ```bash

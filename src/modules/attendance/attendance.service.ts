@@ -251,17 +251,35 @@ export const AttendanceService = {
       throw new Error("Failed to upsert attendance session.");
     }
 
-    for (const rec of input.records) {
-      await tx.execute(sql`
-        INSERT INTO attendance_records (tenant_id, session_id, student_id, status, remarks, client_updated_at)
-        VALUES (${tenantId}, ${sessionId}, ${rec.studentId}, ${rec.status}, ${rec.remarks?.trim() || ""}, now())
-        ON CONFLICT (tenant_id, session_id, student_id)
-        DO UPDATE SET
-          status = EXCLUDED.status,
-          remarks = EXCLUDED.remarks,
-          client_updated_at = now()
-      `);
-    }
+    // Deduplicate by studentId before multi-row upsert (PostgreSQL rejects duplicate keys in one ON CONFLICT statement).
+    const dedupedRecords = Array.from(
+      new Map(input.records.map((r) => [r.studentId, r])).values()
+    );
+
+    await tx
+      .insert(attendanceRecords)
+      .values(
+        dedupedRecords.map((rec) => ({
+          tenantId,
+          sessionId,
+          studentId: rec.studentId,
+          status: rec.status,
+          remarks: rec.remarks?.trim() || "",
+          clientUpdatedAt: new Date(),
+        }))
+      )
+      .onConflictDoUpdate({
+        target: [
+          attendanceRecords.tenantId,
+          attendanceRecords.sessionId,
+          attendanceRecords.studentId,
+        ],
+        set: {
+          status: sql`excluded.status`,
+          remarks: sql`excluded.remarks`,
+          clientUpdatedAt: sql`now()`,
+        },
+      });
 
     await appendTenantAuditLog(tx, {
       tenantId,

@@ -5,6 +5,7 @@ import { hasTenantPermission } from "@/core/auth/permissions";
 import {
   ArrowRightLeft,
   BadgeCheck,
+  ClipboardList,
   CreditCard,
   FileDown,
   FileSpreadsheet,
@@ -36,6 +37,7 @@ import { formatPkr, fromMinorUnits } from "@/core/money";
 import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData, WorkspaceTab } from "@/lib/workspace-types";
 import StudentExtrasDialog from "./StudentExtrasDialog";
+import StudentProfileModal from "./StudentProfileModal";
 
 interface BulkClassRow {
   name: string;
@@ -141,6 +143,7 @@ export default function StudentsView({
   const [guardianPhone, setGuardianPhone] = useState("");
   const [guardianAddress, setGuardianAddress] = useState("");
   const [extrasStudent, setExtrasStudent] = useState<WorkspaceBootstrapData["students"][number] | null>(null);
+  const [profileStudentId, setProfileStudentId] = useState<string | null>(null);
   // Sibling check on admission: families that already use this phone number.
   const [familyMatches, setFamilyMatches] = useState<Array<{ guardianId: string; familyCode: string; fullName: string; children: string[] }>>([]);
   const [joinFamilyId, setJoinFamilyId] = useState("");
@@ -698,7 +701,14 @@ export default function StudentsView({
                       {s.admissionNo}
                     </td>
                     <td className="py-3 px-3 font-medium text-md-on-surface whitespace-nowrap">
-                      {s.firstName} {s.lastName}
+                      <button
+                        type="button"
+                        onClick={() => setProfileStudentId(s.id)}
+                        className="text-left font-medium text-md-on-surface hover:text-md-primary hover:underline underline-offset-2 transition-colors cursor-pointer"
+                        title="Open Student 360° Dossier & Report"
+                      >
+                        {s.firstName} {s.lastName}
+                      </button>
                     </td>
                     <td className="py-3 px-3 text-xs text-md-on-surface-variant whitespace-nowrap">
                       {s.className} · {s.sectionName} (Roll #{s.rollNumber})
@@ -717,6 +727,17 @@ export default function StudentsView({
                     </td>
                     <td className="py-3 px-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
+                        <Button
+                          variant="tonal"
+                          size="sm"
+                          aria-label="Open Student 360° Profile and Report"
+                          title="Student 360° Profile & Holistic Report"
+                          className="h-8! px-2.5! text-xs!"
+                          icon={<ClipboardList className="w-3.5 h-3.5" />}
+                          onClick={() => setProfileStudentId(s.id)}
+                        >
+                          360°
+                        </Button>
                         {canWriteStudents && (
                           <Button
                             variant="icon"
@@ -1269,6 +1290,14 @@ export default function StudentsView({
             </div>
           </Card>
         </div>
+      )}
+
+      {profileStudentId && (
+        <StudentProfileModal
+          studentId={profileStudentId}
+          onClose={() => setProfileStudentId(null)}
+          onNotify={onNotify}
+        />
       )}
 
       <ConfirmDialog

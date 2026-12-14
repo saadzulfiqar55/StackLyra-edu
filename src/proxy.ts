@@ -163,7 +163,7 @@ export function proxy(request: NextRequest) {
   }
 
   if (
-    pathname.startsWith("/api/") ||
+    (pathname.startsWith("/api/") && pathname !== "/api/saas/plans") ||
     matches(pathname, PLATFORM_PATHS) ||
     pathname === "/workspace" ||
     pathname.startsWith("/workspace/") ||

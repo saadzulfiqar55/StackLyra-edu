@@ -1,9 +1,10 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { asc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { plans } from "@/db/schema/platform";
 import { toApiErrorResponse } from "@/core/db/http-errors";
 import { isPublicSignupEnabled } from "@/core/saas/signup-gate";
+import { clientIp, enforceRateLimit } from "@/core/security/rate-limit";
 
 const DEFAULT_PUBLIC_PLANS = [
   {
@@ -74,16 +75,24 @@ const DEFAULT_PUBLIC_PLANS = [
   },
 ];
 
-export async function GET() {
+const PLANS_CACHE_HEADERS = {
+  "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
+};
+
+export async function GET(req: NextRequest) {
   try {
     const publicSignupEnabled = isPublicSignupEnabled();
     if (!process.env.DATABASE_URL?.trim()) {
-      return NextResponse.json({
-        plans: DEFAULT_PUBLIC_PLANS,
-        source: "defaults",
-        publicSignupEnabled,
-      });
+      return NextResponse.json(
+        {
+          plans: DEFAULT_PUBLIC_PLANS,
+          source: "defaults",
+          publicSignupEnabled,
+        },
+        { headers: PLANS_CACHE_HEADERS }
+      );
     }
+    await enforceRateLimit(`plans:ip:${clientIp(req)}`, 60, 60, "plan lookups");
     const db = getDb();
     const rows = await db
       .select()
@@ -91,11 +100,14 @@ export async function GET() {
       .where(eq(plans.isActive, true))
       .orderBy(asc(plans.monthlyPriceMinor));
 
-    return NextResponse.json({
-      plans: rows.length > 0 ? rows : DEFAULT_PUBLIC_PLANS,
-      source: rows.length > 0 ? "database" : "defaults",
-      publicSignupEnabled,
-    });
+    return NextResponse.json(
+      {
+        plans: rows.length > 0 ? rows : DEFAULT_PUBLIC_PLANS,
+        source: rows.length > 0 ? "database" : "defaults",
+        publicSignupEnabled,
+      },
+      { headers: PLANS_CACHE_HEADERS }
+    );
   } catch (err) {
     return toApiErrorResponse(err);
   }

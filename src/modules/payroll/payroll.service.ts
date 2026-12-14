@@ -219,6 +219,7 @@ async function buildPayslips(
       attendance,
       lines,
       advanceAllocations: [] as AdvanceAllocation[],
+      remarks: "",
     };
   });
 }
@@ -343,14 +344,32 @@ export const PayrollService = {
     if (dropIds.length) {
       await tx.delete(payslips).where(and(eq(payslips.tenantId, tenantId), inArray(payslips.id, dropIds)));
     }
-    for (const m of merged) {
-      const { tenantId: _t, runId: _r, staffId: _s, ...fields } = m;
+    if (merged.length > 0) {
       await tx
         .insert(payslips)
-        .values(m)
+        .values(merged)
         .onConflictDoUpdate({
           target: [payslips.tenantId, payslips.runId, payslips.staffId],
-          set: { ...fields, updatedAt: new Date() },
+          set: {
+            employeeCode: sql`excluded.employee_code`,
+            staffName: sql`excluded.staff_name`,
+            designation: sql`excluded.designation`,
+            basicMinor: sql`excluded.basic_minor`,
+            allowancesMinor: sql`excluded.allowances_minor`,
+            unpaidDays: sql`excluded.unpaid_days`,
+            absenceDeductionMinor: sql`excluded.absence_deduction_minor`,
+            bonusMinor: sql`excluded.bonus_minor`,
+            withholdingsMinor: sql`excluded.withholdings_minor`,
+            otherDeductionMinor: sql`excluded.other_deduction_minor`,
+            advanceRecoveryMinor: sql`excluded.advance_recovery_minor`,
+            grossMinor: sql`excluded.gross_minor`,
+            netMinor: sql`excluded.net_minor`,
+            attendance: sql`excluded.attendance`,
+            lines: sql`excluded.lines`,
+            advanceAllocations: sql`excluded.advance_allocations`,
+            remarks: sql`excluded.remarks`,
+            updatedAt: sql`now()`,
+          },
         });
     }
     await tx.update(payrollRuns).set({ updatedAt: new Date() }).where(eq(payrollRuns.id, runId));
