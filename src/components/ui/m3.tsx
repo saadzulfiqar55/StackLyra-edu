@@ -40,3 +40,4 @@ export {
   type BulkImportPreset,
   type BulkImportSubmitSummary,
 } from "./BulkImportModal";
+export { PaginationBar, type PaginationBarProps } from "./PaginationBar";

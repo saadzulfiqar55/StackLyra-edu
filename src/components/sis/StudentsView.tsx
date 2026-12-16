@@ -29,6 +29,7 @@ import {
   FilterChip,
   OutlinedTextField,
   PageHeader,
+  PaginationBar,
   StatusChip,
   mapStatusToChipVariant,
 } from "@/components/ui/m3";
@@ -173,6 +174,9 @@ export default function StudentsView({
     [data.sections, data.classes, classId]
   );
 
+  const [studentsPage, setStudentsPage] = useState(1);
+  const [studentsPageSize, setStudentsPageSize] = useState(25);
+
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.students.filter((s) => {
@@ -185,6 +189,15 @@ export default function StudentsView({
       return true;
     });
   }, [data.students, statusFilter, classFilter, search]);
+
+  useEffect(() => {
+    setStudentsPage(1);
+  }, [statusFilter, classFilter, search]);
+
+  const pagedStudents = useMemo(() => {
+    const start = (studentsPage - 1) * studentsPageSize;
+    return filteredStudents.slice(start, start + studentsPageSize);
+  }, [filteredStudents, studentsPage, studentsPageSize]);
 
   function openAddClass() {
     setEditingClass(null);
@@ -735,7 +748,7 @@ export default function StudentsView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-md-divider/60">
-                {filteredStudents.map((s) => (
+                {pagedStudents.map((s) => (
                   <tr
                     key={s.id}
                     className="hover:bg-md-surface-container-low/50"
@@ -839,6 +852,19 @@ export default function StudentsView({
               </tbody>
             </table>
           </div>
+        )}
+        {filteredStudents.length > 0 && (
+          <PaginationBar
+            page={studentsPage}
+            pageSize={studentsPageSize}
+            total={filteredStudents.length}
+            onPageChange={setStudentsPage}
+            onPageSizeChange={(next) => {
+              setStudentsPageSize(next);
+              setStudentsPage(1);
+            }}
+            itemLabel="students"
+          />
         )}
       </Card>
 

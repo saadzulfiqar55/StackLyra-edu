@@ -26,6 +26,7 @@ import {
   ConfirmDialog,
   OutlinedTextField,
   PageHeader,
+  PaginationBar,
   SegmentedButton,
   Snackbar,
   StatCard,
@@ -39,6 +40,30 @@ import type { BillingCycle, PlanCode } from "@/db/schema/platform";
 
 const ROOT_DOMAIN =
   process.env.NEXT_PUBLIC_ROOT_DOMAIN || "edu.stacklyra.com";
+
+interface PlatformIbftInvoice {
+  id: string;
+  invoiceNo: string;
+  tenantName: string;
+  tenantSlug: string;
+  planName: string;
+  billingCycle: string;
+  amountMinor: number;
+  status: string;
+  ibftReferenceNo: string | null;
+  ibftBankName: string | null;
+  createdAt: string;
+}
+
+interface PlatformAuditLogItem {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  ipAddress: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
 
 interface PlatformOverviewPayload {
   admin: {
@@ -74,27 +99,6 @@ interface PlatformOverviewPayload {
       totalStaff: number;
       totalCampuses: number;
     };
-  }>;
-  invoices: Array<{
-    id: string;
-    invoiceNo: string;
-    tenantName: string;
-    tenantSlug: string;
-    planName: string;
-    billingCycle: string;
-    amountMinor: number;
-    status: string;
-    ibftReferenceNo: string | null;
-    ibftBankName: string | null;
-    createdAt: string;
-  }>;
-  auditLogs: Array<{
-    id: string;
-    action: string;
-    entityType: string;
-    entityId: string | null;
-    metadata: Record<string, unknown>;
-    createdAt: string;
   }>;
 }
 
@@ -168,6 +172,28 @@ function validateProvisionForm(v: Record<ProvisionField, string>): ProvisionErro
 export default function PlatformAdminShell() {
   const [tab, setTab] = useState<"TENANTS" | "IBFT" | "AUDIT">("TENANTS");
   const [search, setSearch] = useState("");
+  const [tenantsPage, setTenantsPage] = useState(1);
+  const [tenantsPageSize, setTenantsPageSize] = useState(25);
+
+  // Lazy server-paginated IBFT invoices state
+  const [ibftRows, setIbftRows] = useState<PlatformIbftInvoice[]>([]);
+  const [ibftPage, setIbftPage] = useState(1);
+  const [ibftLimit, setIbftLimit] = useState(25);
+  const [ibftTotal, setIbftTotal] = useState(0);
+  const [ibftStatus, setIbftStatus] = useState("ALL");
+  const [ibftLoading, setIbftLoading] = useState(false);
+  const [ibftError, setIbftError] = useState("");
+
+  // Lazy server-paginated Platform Audit Logs state
+  const [auditRows, setAuditRows] = useState<PlatformAuditLogItem[]>([]);
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditLimit, setAuditLimit] = useState(25);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditSearch, setAuditSearch] = useState("");
+  const [auditQuery, setAuditQuery] = useState("");
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState("");
+
   const [loading, setLoading] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(false);
   const [overviewError, setOverviewError] = useState<string | null>(null);
@@ -290,6 +316,90 @@ export default function PlatformAdminShell() {
     void loadOverview();
   }, [loadOverview]);
 
+  const loadIbft = useCallback(
+    async (page = ibftPage, limit = ibftLimit, status = ibftStatus) => {
+      setIbftLoading(true);
+      setIbftError("");
+      try {
+        const qs = new URLSearchParams({
+          page: String(page),
+          limit: String(limit),
+          status,
+        });
+        const res = await fetch(`/api/platform/billing/ibft?${qs.toString()}`, {
+          cache: "no-store",
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          invoices?: PlatformIbftInvoice[];
+          pagination?: { total: number; page: number };
+          error?: string;
+        };
+        if (!res.ok) {
+          setIbftError(json.error || `Failed to load IBFT queue (HTTP ${res.status}).`);
+          return;
+        }
+        setIbftRows(json.invoices ?? []);
+        setIbftTotal(json.pagination?.total ?? 0);
+      } catch {
+        setIbftError("Network error while loading IBFT queue.");
+      } finally {
+        setIbftLoading(false);
+      }
+    },
+    [ibftPage, ibftLimit, ibftStatus]
+  );
+
+  const loadAuditLogs = useCallback(
+    async (page = auditPage, limit = auditLimit, q = auditQuery) => {
+      setAuditLoading(true);
+      setAuditError("");
+      try {
+        const qs = new URLSearchParams({
+          page: String(page),
+          limit: String(limit),
+        });
+        if (q.trim()) qs.set("search", q.trim());
+        const res = await fetch(`/api/platform/audit-logs?${qs.toString()}`, {
+          cache: "no-store",
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          logs?: PlatformAuditLogItem[];
+          pagination?: { total: number; page: number };
+          error?: string;
+        };
+        if (!res.ok) {
+          setAuditError(json.error || `Failed to load audit logs (HTTP ${res.status}).`);
+          return;
+        }
+        setAuditRows(json.logs ?? []);
+        setAuditTotal(json.pagination?.total ?? 0);
+      } catch {
+        setAuditError("Network error while loading platform audit logs.");
+      } finally {
+        setAuditLoading(false);
+      }
+    },
+    [auditPage, auditLimit, auditQuery]
+  );
+
+  useEffect(() => {
+    if (!data || tab !== "IBFT") return;
+    void loadIbft(ibftPage, ibftLimit, ibftStatus);
+  }, [data, tab, ibftPage, ibftLimit, ibftStatus, loadIbft]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setAuditQuery(auditSearch);
+      setAuditPage(1);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [auditSearch]);
+
+  useEffect(() => {
+    if (!data || tab !== "AUDIT") return;
+    void loadAuditLogs(auditPage, auditLimit, auditQuery);
+  }, [data, tab, auditPage, auditLimit, auditQuery, loadAuditLogs]);
+
   const filteredTenants = useMemo(() => {
     if (!data) return [];
     const q = search.trim().toLowerCase();
@@ -298,6 +408,15 @@ export default function PlatformAdminShell() {
       `${t.name} ${t.slug} ${t.planName} ${t.status}`.toLowerCase().includes(q)
     );
   }, [data, search]);
+
+  useEffect(() => {
+    setTenantsPage(1);
+  }, [search]);
+
+  const pagedTenants = useMemo(() => {
+    const start = (tenantsPage - 1) * tenantsPageSize;
+    return filteredTenants.slice(start, start + tenantsPageSize);
+  }, [filteredTenants, tenantsPage, tenantsPageSize]);
 
   async function handleLogout() {
     await fetch("/api/auth/platform/login", { method: "DELETE" }).catch(() => undefined);
@@ -354,6 +473,7 @@ export default function PlatformAdminShell() {
       }
       closeProvisionModal();
       await loadOverview();
+      await loadIbft(ibftPage, ibftLimit, ibftStatus);
       setSnackbar(`Provisioned school "${json.tenant?.name}" (${json.tenant?.slug}).`);
     } catch {
       setProvErrors({ _form: "Network error. Check your connection and try again." });
@@ -383,6 +503,7 @@ export default function PlatformAdminShell() {
       }
       setEditingTenant(null);
       await loadOverview();
+      await loadIbft(ibftPage, ibftLimit, ibftStatus);
       setSnackbar(`Updated "${editTenantName}".`);
     } catch {
       setSnackbar("Network error while updating tenant.");
@@ -405,6 +526,7 @@ export default function PlatformAdminShell() {
       }
       setDeletingTenant(null);
       await loadOverview();
+      await loadIbft(ibftPage, ibftLimit, ibftStatus);
       setSnackbar(`Deleted school "${deletingTenant.name}".`);
     } catch {
       setSnackbar("Network error while deleting tenant.");
@@ -431,6 +553,7 @@ export default function PlatformAdminShell() {
         return false;
       }
       await loadOverview();
+      await loadIbft(ibftPage, ibftLimit, ibftStatus);
       setSnackbar(successMsg);
       return true;
     } catch {
@@ -462,6 +585,7 @@ export default function PlatformAdminShell() {
         return;
       }
       await loadOverview();
+      await loadIbft(ibftPage, ibftLimit, ibftStatus);
       setSnackbar(
         decision === "APPROVE"
           ? "IBFT payment approved and school activated."
@@ -666,7 +790,7 @@ export default function PlatformAdminShell() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-md-divider/60">
-                  {filteredTenants.map((t) => (
+                  {pagedTenants.map((t) => (
                     <tr key={t.id}>
                       <td className="py-3 px-3 whitespace-nowrap">
                         <div className="font-medium">{t.name}</div>
@@ -773,91 +897,200 @@ export default function PlatformAdminShell() {
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              page={tenantsPage}
+              pageSize={tenantsPageSize}
+              total={filteredTenants.length}
+              onPageChange={setTenantsPage}
+              onPageSizeChange={(next) => {
+                setTenantsPageSize(next);
+                setTenantsPage(1);
+              }}
+              itemLabel="schools"
+            />
           </Card>
         )}
 
         {tab === "IBFT" && (
           <Card className="space-y-4">
-            <h3 className="text-base font-semibold">
-              Pakistan IBFT &amp; Subscription Invoices Queue
-            </h3>
-            <div className="space-y-3">
-              {data.invoices.map((inv) => (
-                <div
-                  key={inv.id}
-                  className="p-4 rounded-xl bg-md-surface-container-low flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-semibold">
-                        {inv.invoiceNo}
-                      </span>
-                      <StatusChip
-                        label={inv.status}
-                        variant={mapStatusToChipVariant(inv.status)}
-                      />
-                    </div>
-                    <div className="text-sm font-medium">
-                      {inv.tenantName} ({inv.tenantSlug}) — {inv.planName}{" "}
-                      {inv.billingCycle}
-                    </div>
-                    <div className="text-xs font-mono text-md-on-surface-variant">
-                      {formatPkr(inv.amountMinor)} · IBFT Ref:{" "}
-                      {inv.ibftReferenceNo || "Pending"} ({inv.ibftBankName || "—"})
-                    </div>
-                  </div>
-                  {inv.status === "SUBMITTED_FOR_REVIEW" && (
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="outlined"
-                        size="sm"
-                        disabled={busy}
-                        icon={<XCircle className="w-4 h-4" />}
-                        onClick={() => void reviewIbft(inv.id, "REJECT")}
-                      >
-                        Reject
-                      </Button>
-                      <Button
-                        variant="filled"
-                        size="sm"
-                        disabled={busy}
-                        icon={<CheckCircle2 className="w-4 h-4" />}
-                        onClick={() => void reviewIbft(inv.id, "APPROVE")}
-                      >
-                        Approve &amp; Activate
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-base font-semibold">
+                Pakistan IBFT &amp; Subscription Invoices Queue
+              </h3>
+              <div className="flex items-center gap-2 flex-wrap">
+                {(
+                  [
+                    ["ALL", "All"],
+                    ["SUBMITTED_FOR_REVIEW", "Pending Review"],
+                    ["PAID", "Paid"],
+                    ["PROFORMA_PENDING", "Proforma"],
+                    ["FAILED", "Rejected"],
+                  ] as const
+                ).map(([st, lbl]) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => {
+                      setIbftStatus(st);
+                      setIbftPage(1);
+                    }}
+                    className={`px-3 py-1 rounded-full text-xs font-medium transition cursor-pointer ${
+                      ibftStatus === st
+                        ? "bg-md-primary text-md-on-primary"
+                        : "bg-md-surface-container-low text-md-on-surface-variant hover:bg-md-surface-container"
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
             </div>
+            {ibftError && (
+              <div className="p-3 rounded-xl bg-md-error-container text-md-on-error-container text-xs flex items-center justify-between gap-2">
+                <span>{ibftError}</span>
+                <Button variant="tonal" size="sm" onClick={() => void loadIbft()}>
+                  Retry
+                </Button>
+              </div>
+            )}
+            {ibftLoading && ibftRows.length === 0 ? (
+              <p className="text-sm text-md-on-surface-variant">Loading IBFT invoices…</p>
+            ) : ibftRows.length === 0 ? (
+              <p className="text-sm text-md-on-surface-variant">No invoices match this filter.</p>
+            ) : (
+              <div className="space-y-3">
+                {ibftRows.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="p-4 rounded-xl bg-md-surface-container-low flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold">
+                          {inv.invoiceNo}
+                        </span>
+                        <StatusChip
+                          label={inv.status}
+                          variant={mapStatusToChipVariant(inv.status)}
+                        />
+                      </div>
+                      <div className="text-sm font-medium">
+                        {inv.tenantName} ({inv.tenantSlug}) — {inv.planName}{" "}
+                        {inv.billingCycle}
+                      </div>
+                      <div className="text-xs font-mono text-md-on-surface-variant">
+                        {formatPkr(inv.amountMinor)} · IBFT Ref:{" "}
+                        {inv.ibftReferenceNo || "Pending"} ({inv.ibftBankName || "—"})
+                      </div>
+                    </div>
+                    {inv.status === "SUBMITTED_FOR_REVIEW" && (
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="outlined"
+                          size="sm"
+                          disabled={busy}
+                          icon={<XCircle className="w-4 h-4" />}
+                          onClick={() => void reviewIbft(inv.id, "REJECT")}
+                        >
+                          Reject
+                        </Button>
+                        <Button
+                          variant="filled"
+                          size="sm"
+                          disabled={busy}
+                          icon={<CheckCircle2 className="w-4 h-4" />}
+                          onClick={() => void reviewIbft(inv.id, "APPROVE")}
+                        >
+                          Approve &amp; Activate
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            <PaginationBar
+              page={ibftPage}
+              pageSize={ibftLimit}
+              total={ibftTotal}
+              loading={ibftLoading}
+              onPageChange={setIbftPage}
+              onPageSizeChange={(next) => {
+                setIbftLimit(next);
+                setIbftPage(1);
+              }}
+              itemLabel="invoices"
+            />
           </Card>
         )}
 
         {tab === "AUDIT" && (
           <Card className="space-y-4">
-            <div className="flex items-center gap-2">
-              <ClipboardList className="w-5 h-5 text-md-primary shrink-0" />
-              <h3 className="text-base font-semibold">Platform Audit Logs</h3>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <ClipboardList className="w-5 h-5 text-md-primary shrink-0" />
+                <h3 className="text-base font-semibold">Platform Audit Logs</h3>
+              </div>
+              <div className="h-9 px-3.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 w-full sm:w-72 min-w-0">
+                <Search className="w-4 h-4 text-md-on-surface-variant shrink-0" />
+                <input
+                  type="text"
+                  value={auditSearch}
+                  onChange={(e) => setAuditSearch(e.target.value)}
+                  placeholder="Filter by action, entity, IP…"
+                  className="w-full min-w-0 bg-transparent text-xs outline-none text-md-on-surface"
+                />
+              </div>
             </div>
-            <div className="space-y-2">
-              {data.auditLogs.map((log) => (
-                <div
-                  key={log.id}
-                  className="p-3 rounded-xl bg-md-surface-container-low flex flex-wrap items-center justify-between gap-2 text-xs"
-                >
-                  <div className="flex items-center gap-2">
-                    <StatusChip label={log.action} variant="primary" />
-                    <span className="font-mono text-md-on-surface-variant">
-                      {log.entityType} {log.entityId ? `(${log.entityId})` : ""}
+            {auditError && (
+              <div className="p-3 rounded-xl bg-md-error-container text-md-on-error-container text-xs flex items-center justify-between gap-2">
+                <span>{auditError}</span>
+                <Button variant="tonal" size="sm" onClick={() => void loadAuditLogs()}>
+                  Retry
+                </Button>
+              </div>
+            )}
+            {auditLoading && auditRows.length === 0 ? (
+              <p className="text-sm text-md-on-surface-variant">Loading audit logs…</p>
+            ) : auditRows.length === 0 ? (
+              <p className="text-sm text-md-on-surface-variant">No audit events match your filter.</p>
+            ) : (
+              <div className="space-y-2">
+                {auditRows.map((log) => (
+                  <div
+                    key={log.id}
+                    className="p-3 rounded-xl bg-md-surface-container-low flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap min-w-0">
+                      <StatusChip label={log.action} variant="primary" />
+                      <span className="font-mono text-md-on-surface-variant break-all">
+                        {log.entityType} {log.entityId ? `(${log.entityId})` : ""}
+                      </span>
+                      {log.ipAddress && (
+                        <span className="font-mono text-[11px] text-md-on-surface-variant">
+                          · IP {log.ipAddress}
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono text-md-on-surface-variant shrink-0 whitespace-nowrap">
+                      {new Date(log.createdAt).toLocaleString()}
                     </span>
                   </div>
-                  <span className="font-mono text-md-on-surface-variant">
-                    {new Date(log.createdAt).toLocaleString()}
-                  </span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
+            <PaginationBar
+              page={auditPage}
+              pageSize={auditLimit}
+              total={auditTotal}
+              loading={auditLoading}
+              onPageChange={setAuditPage}
+              onPageSizeChange={(next) => {
+                setAuditLimit(next);
+                setAuditPage(1);
+              }}
+              itemLabel="events"
+            />
           </Card>
         )}
       </main>

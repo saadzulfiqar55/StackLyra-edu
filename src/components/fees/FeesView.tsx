@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Banknote,
   FileDown,
@@ -22,6 +22,7 @@ import {
   FilterChip,
   OutlinedTextField,
   PageHeader,
+  PaginationBar,
   SegmentedButton,
   StatusChip,
   mapStatusToChipVariant,
@@ -147,6 +148,11 @@ export default function FeesView({
     [data.fees.feeHeads]
   );
 
+  const [challansPage, setChallansPage] = useState(1);
+  const [challansPageSize, setChallansPageSize] = useState(25);
+  const [defaultersPage, setDefaultersPage] = useState(1);
+  const [defaultersPageSize, setDefaultersPageSize] = useState(25);
+
   const visibleChallans = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.fees.challans.filter((c) => {
@@ -164,6 +170,15 @@ export default function FeesView({
     });
   }, [data.fees.challans, statusFilter, search, studentById]);
 
+  useEffect(() => {
+    setChallansPage(1);
+  }, [statusFilter, search]);
+
+  const pagedChallans = useMemo(() => {
+    const start = (challansPage - 1) * challansPageSize;
+    return visibleChallans.slice(start, start + challansPageSize);
+  }, [visibleChallans, challansPage, challansPageSize]);
+
   const defaulters = useMemo(
     () =>
       data.fees.challans.filter(
@@ -171,6 +186,11 @@ export default function FeesView({
       ),
     [data.fees.challans]
   );
+
+  const pagedDefaulters = useMemo(() => {
+    const start = (defaultersPage - 1) * defaultersPageSize;
+    return defaulters.slice(start, start + defaultersPageSize);
+  }, [defaulters, defaultersPage, defaultersPageSize]);
 
   const schoolPdfInfo = useMemo(() => schoolInfoFromBootstrap(data), [data]);
 
@@ -751,7 +771,7 @@ export default function FeesView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-md-divider/60">
-                  {visibleChallans.map((c) => {
+                  {pagedChallans.map((c) => {
                     const stu = studentById.get(c.studentId);
                     return (
                       <tr key={c.id}>
@@ -849,6 +869,19 @@ export default function FeesView({
                 </tbody>
               </table>
             </div>
+          )}
+          {visibleChallans.length > 0 && (
+            <PaginationBar
+              page={challansPage}
+              pageSize={challansPageSize}
+              total={visibleChallans.length}
+              onPageChange={setChallansPage}
+              onPageSizeChange={(next) => {
+                setChallansPageSize(next);
+                setChallansPage(1);
+              }}
+              itemLabel="challans"
+            />
           )}
         </Card>
       )}
@@ -1199,7 +1232,7 @@ export default function FeesView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-md-divider/60">
-                  {defaulters.map((c) => {
+                  {pagedDefaulters.map((c) => {
                     const stu = studentById.get(c.studentId);
                     return (
                       <tr key={c.id}>
@@ -1224,6 +1257,19 @@ export default function FeesView({
                 </tbody>
               </table>
             </div>
+          )}
+          {defaulters.length > 0 && (
+            <PaginationBar
+              page={defaultersPage}
+              pageSize={defaultersPageSize}
+              total={defaulters.length}
+              onPageChange={setDefaultersPage}
+              onPageSizeChange={(next) => {
+                setDefaultersPageSize(next);
+                setDefaultersPage(1);
+              }}
+              itemLabel="defaulters"
+            />
           )}
         </Card>
       )}

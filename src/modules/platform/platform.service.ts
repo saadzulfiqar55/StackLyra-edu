@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   billingInvoices,
@@ -113,25 +113,10 @@ export const PlatformService = {
       };
     });
 
-    const pendingIbft = await db
-      .select({
-        invoice: billingInvoices,
-        tenantName: tenants.name,
-        tenantSlug: tenants.slug,
-        planName: plans.name,
-        planCode: plans.code,
-      })
+    const [pendingIbftRow] = await db
+      .select({ count: sql<number>`count(*)::int` })
       .from(billingInvoices)
-      .innerJoin(tenants, eq(billingInvoices.tenantId, tenants.id))
-      .innerJoin(plans, eq(billingInvoices.planId, plans.id))
-      .orderBy(desc(billingInvoices.createdAt))
-      .limit(100);
-
-    const auditLogs = await db
-      .select()
-      .from(platformAuditLogs)
-      .orderBy(desc(platformAuditLogs.createdAt))
-      .limit(100);
+      .where(eq(billingInvoices.status, "SUBMITTED_FOR_REVIEW"));
 
     return {
       kpis: {
@@ -142,19 +127,120 @@ export const PlatformService = {
         suspendedCount,
         mrrMinor,
         totalStudentsAcrossPlatform,
-        pendingIbftCount: pendingIbft.filter(
-          (i) => i.invoice.status === "SUBMITTED_FOR_REVIEW"
-        ).length,
+        pendingIbftCount: Number(pendingIbftRow?.count ?? 0),
       },
       tenants: enrichedTenants,
-      invoices: pendingIbft.map((row) => ({
+    };
+  },
+
+  async listAuditLogs(opts: {
+    page?: number;
+    limit?: number;
+    action?: string;
+    search?: string;
+  }) {
+    const db = getDb();
+    const page = Math.max(1, Math.floor(opts.page ?? 1));
+    const limit = Math.min(100, Math.max(1, Math.floor(opts.limit ?? 25)));
+    const offset = (page - 1) * limit;
+
+    const conditions = [];
+    const actionFilter = opts.action?.trim();
+    if (actionFilter && actionFilter !== "ALL") {
+      conditions.push(eq(platformAuditLogs.action, actionFilter));
+    }
+    const rawSearch = opts.search?.trim();
+    if (rawSearch) {
+      const escaped = rawSearch.replace(/[%_\\]/g, "\\$&");
+      const pattern = `%${escaped}%`;
+      conditions.push(
+        or(
+          ilike(platformAuditLogs.action, pattern),
+          ilike(platformAuditLogs.entityType, pattern),
+          ilike(platformAuditLogs.entityId, pattern),
+          ilike(platformAuditLogs.ipAddress, pattern)
+        )
+      );
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const [countRow] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(platformAuditLogs)
+      .where(whereClause);
+    const total = Number(countRow?.total ?? 0);
+
+    const logs = await db
+      .select()
+      .from(platformAuditLogs)
+      .where(whereClause)
+      .orderBy(desc(platformAuditLogs.createdAt))
+      .limit(limit)
+      .offset(offset);
+
+    return {
+      logs,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  },
+
+  async listIbftInvoices(opts: { page?: number; limit?: number; status?: string }) {
+    const db = getDb();
+    const page = Math.max(1, Math.floor(opts.page ?? 1));
+    const limit = Math.min(100, Math.max(1, Math.floor(opts.limit ?? 25)));
+    const offset = (page - 1) * limit;
+
+    const statusFilter = opts.status?.trim();
+    const whereClause =
+      statusFilter && statusFilter !== "ALL"
+        ? eq(
+            billingInvoices.status,
+            statusFilter as typeof billingInvoices.$inferSelect.status
+          )
+        : undefined;
+
+    const [countRow] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(billingInvoices)
+      .where(whereClause);
+    const total = Number(countRow?.total ?? 0);
+
+    const rows = await db
+      .select({
+        invoice: billingInvoices,
+        tenantName: tenants.name,
+        tenantSlug: tenants.slug,
+        planName: plans.name,
+        planCode: plans.code,
+      })
+      .from(billingInvoices)
+      .innerJoin(tenants, eq(billingInvoices.tenantId, tenants.id))
+      .innerJoin(plans, eq(billingInvoices.planId, plans.id))
+      .where(whereClause)
+      .orderBy(desc(billingInvoices.createdAt))
+      .limit(limit)
+      .offset(offset);
+
+    return {
+      invoices: rows.map((row) => ({
         ...row.invoice,
         tenantName: row.tenantName,
         tenantSlug: row.tenantSlug,
         planName: row.planName,
         planCode: row.planCode,
       })),
-      auditLogs,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
     };
   },
 

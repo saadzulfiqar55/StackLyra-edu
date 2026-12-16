@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { withAuthenticatedTenantDb } from "@/core/auth/session";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { sanitizeUserRow } from "@/core/auth/state-scoper";
@@ -8,7 +8,7 @@ import { isTenantReadOnlyLocked } from "@/core/db/tenant-db";
 import { schoolTodayIso } from "@/core/time";
 import { resolveTenantEntitlements } from "@/core/saas/entitlements";
 import { billingInvoices, plans, subscriptions } from "@/db/schema/platform";
-import { campuses, tenantAuditLogs, users } from "@/db/schema/tenant";
+import { campuses, users } from "@/db/schema/tenant";
 import { schoolPreferences } from "@/db/schema/admissions";
 import { attendanceRecords, attendanceSessions } from "@/db/schema/attendance";
 import { SisService } from "@/modules/sis/sis.service";
@@ -21,7 +21,7 @@ const EMPTY_LEDGER = {
   accounts: [],
   entries: [],
   fiscalPeriods: [],
-  pagination: { page: 1, limit: 100, total: 0, totalPages: 1 },
+  pagination: { page: 1, limit: 25, total: 0, totalPages: 1 },
 };
 const EMPTY_DIRECTORY = { classes: [], sections: [], students: [] };
 
@@ -145,21 +145,12 @@ export async function GET() {
 
         let ledger: Awaited<ReturnType<typeof AccountingService.listLedgerWithBalances>> =
           EMPTY_LEDGER;
-        let auditLogs: Array<typeof tenantAuditLogs.$inferSelect> = [];
         if (canViewLedgerRole && entitlements.features.ledger) {
           ledger = await AccountingService.listLedgerWithBalances(tx, tenantId, {
             includePayrollDetails: canViewPayroll,
+            page: 1,
+            limit: 25,
           });
-          auditLogs = await tx
-            .select()
-            .from(tenantAuditLogs)
-            .where(
-              canViewPayroll
-                ? eq(tenantAuditLogs.tenantId, tenantId)
-                : and(eq(tenantAuditLogs.tenantId, tenantId), ne(tenantAuditLogs.module, "PAYROLL"))
-            )
-            .orderBy(desc(tenantAuditLogs.createdAt))
-            .limit(50);
         }
 
         const safeTenant =
@@ -204,7 +195,6 @@ export async function GET() {
             sessions,
             records,
           },
-          auditLogs,
         };
       }
     );

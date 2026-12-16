@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { FileDown, Pencil, Plus, Trash2, UserPlus, Wallet } from "lucide-react";
-import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
+import { Button, Card, ConfirmDialog, EmptyState, M3Select, PaginationBar, StatusChip } from "@/components/ui/m3";
 import { withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
 import {
   fromRupeeInput,
@@ -82,6 +82,9 @@ export default function StaffDirectoryPanel({
   const [deleting, setDeleting] = useState<StaffMember | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+
   const showSalary = Boolean(directory?.staff.some((s) => s.salary));
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -92,6 +95,15 @@ export default function StaffDirectoryPanel({
           [s.fullName, s.employeeCode, s.designation, s.department, s.phone].some((v) => v.toLowerCase().includes(q)))
     );
   }, [directory, filter, search]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filter, search]);
+
+  const pagedRows = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return rows.slice(start, start + pageSize);
+  }, [rows, page, pageSize]);
 
   const unlinkedLogins = useMemo(() => {
     const linked = new Set((directory?.staff ?? []).map((s) => s.userId).filter(Boolean));
@@ -289,7 +301,7 @@ export default function StaffDirectoryPanel({
                 </tr>
               </thead>
               <tbody className="divide-y divide-md-divider/60">
-                {rows.map((s) => {
+                {pagedRows.map((s) => {
                   const net = monthlyNet(s, directory.components);
                   return (
                     <tr key={s.id}>
@@ -335,6 +347,19 @@ export default function StaffDirectoryPanel({
               </tbody>
             </table>
           </div>
+        )}
+        {rows.length > 0 && (
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={rows.length}
+            onPageChange={setPage}
+            onPageSizeChange={(next) => {
+              setPageSize(next);
+              setPage(1);
+            }}
+            itemLabel="staff"
+          />
         )}
       </Card>
 

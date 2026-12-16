@@ -210,6 +210,12 @@ export interface WorkspaceBootstrapData {
       label: string;
       isLocked: boolean;
     }>;
+    pagination?: {
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+    };
   };
   users: Array<{
     id: string;

@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FileDown, Plus, Search, UserPlus, X } from "lucide-react";
-import { Button, Card, Checkbox, ConfirmDialog, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
+import { Button, Card, Checkbox, ConfirmDialog, EmptyState, M3Select, PaginationBar, StatCard, StatusChip } from "@/components/ui/m3";
 import AdmissionFeePackageFields, {
   buildAdmissionPackagePayload,
   computeAdmissionPackageTotalPkr,
@@ -40,6 +40,8 @@ export default function InquiriesPanel({ data, onReload, onNotify }: { data: Wor
   const [loadError, setLoadError] = useState("");
   const [filter, setFilter] = useState<Filter>("OPEN");
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [editing, setEditing] = useState<Inquiry | "new" | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -71,6 +73,15 @@ export default function InquiriesPanel({ data, onReload, onNotify }: { data: Wor
       return !t || i.studentName.toLowerCase().includes(t) || i.guardianName.toLowerCase().includes(t) || i.guardianPhone.includes(t) || i.inquiryNo.toLowerCase().includes(t);
     });
   }, [res, filter, q, today]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filter, q]);
+
+  const pagedShown = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return shown.slice(start, start + pageSize);
+  }, [shown, page, pageSize]);
 
   return (
     <div className="space-y-4">
@@ -156,7 +167,7 @@ export default function InquiriesPanel({ data, onReload, onNotify }: { data: Wor
                 </tr>
               </thead>
               <tbody className="divide-y divide-md-divider/60">
-                {shown.map((i) => {
+                {pagedShown.map((i) => {
                   const overdue = i.nextFollowUp && i.nextFollowUp <= today && !["ADMITTED", "CLOSED"].includes(i.status);
                   return (
                     <tr key={i.id}>
@@ -186,6 +197,19 @@ export default function InquiriesPanel({ data, onReload, onNotify }: { data: Wor
               </tbody>
             </table>
           </div>
+        )}
+        {shown.length > 0 && (
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={shown.length}
+            onPageChange={setPage}
+            onPageSizeChange={(next) => {
+              setPageSize(next);
+              setPage(1);
+            }}
+            itemLabel="inquiries"
+          />
         )}
       </Card>
 
