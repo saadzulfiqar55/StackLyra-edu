@@ -333,7 +333,7 @@ export function PlatformAuthFlow({
       )}
 
       {stage.kind === "enroll" && (
-        <Card className="w-full max-w-lg space-y-5 shadow-(--md-elevation-3) rounded-[32px] md-anim-rise">
+        <Card className="w-full max-w-md space-y-5 shadow-(--md-elevation-3) rounded-[32px] md-anim-rise">
           <div className="flex items-start gap-3">
             <span className="w-11 h-11 rounded-2xl bg-md-primary-container text-md-on-primary-container flex items-center justify-center shrink-0">
               <Smartphone className="w-5 h-5" />
@@ -513,7 +513,7 @@ export function PlatformAuthFlow({
       )}
 
       {stage.kind === "recovery-codes" && (
-        <Card className="w-full max-w-lg space-y-5 shadow-(--md-elevation-3) rounded-[32px] md-anim-rise">
+        <Card className="w-full max-w-md space-y-5 shadow-(--md-elevation-3) rounded-[32px] md-anim-rise">
           <div className="flex items-start gap-3">
             <span className="w-11 h-11 rounded-2xl bg-md-warning-container text-md-on-warning-container flex items-center justify-center shrink-0">
               <KeyRound className="w-5 h-5" />
