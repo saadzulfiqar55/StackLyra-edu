@@ -141,23 +141,25 @@ function SignupWizardInner() {
 
   return (
     <div className="min-h-screen m3-expressive-canvas text-md-on-surface flex flex-col">
-      <header className="h-16 px-3 sm:px-8 border-b border-md-divider bg-md-surface/85 backdrop-blur-md flex items-center justify-between gap-2">
-        <Link href="/" className="flex items-center gap-2.5 min-w-0">
-          <StackLyraLogo size={36} className="shrink-0" />
-          <span className="font-display font-extrabold text-base tracking-tight truncate">StackLyra Edu</span>
-        </Link>
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <ThemeToggle className="shrink-0" />
-          <Link
-            href="/login"
-            className="h-9 px-3.5 sm:px-4 inline-flex items-center shrink-0 whitespace-nowrap rounded-full text-xs font-semibold bg-md-surface-container-low hover:bg-md-secondary-container transition"
-          >
-            Sign In
+      <header className="h-16 border-b border-md-divider bg-md-surface/85 backdrop-blur-md">
+        <div className="max-w-3xl w-full mx-auto h-full px-4 flex items-center justify-between gap-2">
+          <Link href="/" className="flex items-center gap-2.5 min-w-0">
+            <StackLyraLogo size={36} className="shrink-0" />
+            <span className="font-display font-extrabold text-base tracking-tight truncate">StackLyra Edu</span>
           </Link>
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <ThemeToggle className="shrink-0" />
+            <Link
+              href="/login"
+              className="h-9 px-3.5 sm:px-4 inline-flex items-center shrink-0 whitespace-nowrap rounded-full text-xs font-semibold bg-md-surface-container-low hover:bg-md-secondary-container transition"
+            >
+              Sign In
+            </Link>
+          </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-10 space-y-6 md-anim-rise">
+      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-6 sm:py-8 space-y-6 md-anim-rise">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <Link

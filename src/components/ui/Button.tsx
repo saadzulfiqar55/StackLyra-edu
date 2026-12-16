@@ -24,7 +24,15 @@ export function Button({
 }: M3ButtonProps) {
   const sizeStyles =
     variant === "icon"
-      ? "w-10 h-10 sm:w-11 sm:h-11 rounded-full active:rounded-[14px] justify-center p-0"
+      ? size === "sm"
+        ? "w-8 h-8 rounded-full active:rounded-[12px] justify-center p-0"
+        : "w-10 h-10 sm:w-11 sm:h-11 rounded-full active:rounded-[14px] justify-center p-0"
+      : variant === "text"
+      ? size === "sm"
+        ? "h-9 px-2.5 sm:px-3 text-xs gap-1.5 rounded-full active:rounded-[12px]"
+        : size === "lg"
+        ? "h-11 sm:h-12 px-4 text-sm gap-2 rounded-full active:rounded-[16px]"
+        : "h-10 px-3 text-sm gap-2 rounded-full active:rounded-[14px]"
       : size === "sm"
       ? "h-9 px-3.5 sm:px-4 text-xs gap-1.5 rounded-full active:rounded-[12px]"
       : size === "lg"
@@ -38,7 +46,7 @@ export function Button({
       "border-0 bg-md-primary-container text-md-on-primary-container font-semibold tracking-[0.005em] hover:bg-md-primary hover:text-md-on-primary hover:shadow-[0_2px_6px_-1px_rgba(255,91,31,0.28)] active:scale-[0.975] disabled:opacity-40 disabled:pointer-events-none",
     outlined:
       "border border-md-outline-variant bg-md-surface-container-lowest text-md-on-surface font-semibold tracking-[0.005em] hover:bg-md-secondary-container hover:border-transparent hover:text-md-on-secondary-container active:scale-[0.975] disabled:opacity-40 disabled:pointer-events-none",
-    text: "border-0 bg-transparent text-md-primary font-semibold tracking-[0.005em] px-3 hover:bg-md-primary-container/60 active:scale-[0.975] disabled:opacity-40 disabled:pointer-events-none",
+    text: "border-0 bg-transparent text-md-primary font-semibold tracking-[0.005em] hover:bg-md-primary-container/60 active:scale-[0.975] disabled:opacity-40 disabled:pointer-events-none",
     icon: "border-0 bg-transparent text-md-on-surface-variant hover:bg-md-surface-container-high hover:text-md-on-surface active:scale-[0.93]",
   }[variant];
 
@@ -74,8 +82,8 @@ export function ExtendedFab({
       type="button"
       onClick={onClick}
       aria-label={label}
-      className={`border-0 h-13 sm:h-14 rounded-[18px] active:rounded-[14px] bg-md-primary text-md-on-primary font-display font-bold text-sm tracking-[-0.01em] shadow-[0_2px_6px_-1px_rgba(255,91,31,0.32)] hover:bg-md-primary-strong hover:shadow-[0_4px_10px_-2px_rgba(255,91,31,0.38)] active:scale-[0.975] inline-flex items-center shrink-0 whitespace-nowrap ${
-        collapsed ? "w-13 h-13 justify-center p-0" : "px-5 gap-3 w-full"
+      className={`border-0 rounded-[18px] active:rounded-[14px] bg-md-primary text-md-on-primary font-display font-bold text-sm tracking-[-0.01em] shadow-[0_2px_6px_-1px_rgba(255,91,31,0.32)] hover:bg-md-primary-strong hover:shadow-[0_4px_10px_-2px_rgba(255,91,31,0.38)] active:scale-[0.975] inline-flex items-center shrink-0 whitespace-nowrap ${
+        collapsed ? "w-13 h-13 justify-center p-0" : "h-13 sm:h-14 px-5 gap-3 w-full"
       }`}
     >
       <span className="shrink-0 flex items-center">{icon}</span>

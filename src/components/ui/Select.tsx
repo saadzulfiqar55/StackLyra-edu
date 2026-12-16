@@ -125,8 +125,8 @@ function SelectMenuPortal({
                 aria-selected={isSelected}
                 onMouseEnter={() => onHoverIndex(idx)}
                 onClick={() => onSelect(opt.value)}
-                className={`border-0 w-full px-3 py-2 rounded-xl text-left text-sm flex items-center justify-between gap-2 transition-colors duration-150 ${
-                  mono ? "font-mono text-xs" : ""
+                className={`border-0 w-full px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors duration-150 ${
+                  mono ? "font-mono text-xs" : "text-sm"
                 } ${
                   isSelected
                     ? "bg-md-secondary-container text-md-on-secondary-container font-medium"

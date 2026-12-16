@@ -31,7 +31,7 @@ export function ConfirmDialog({
     <div
       role="alertdialog"
       aria-modal="true"
-      className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade"
+      className="fixed inset-0 z-[65] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade"
       onClick={() => !busy && onCancel()}
     >
       <div

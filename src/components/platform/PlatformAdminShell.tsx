@@ -612,33 +612,35 @@ export default function PlatformAdminShell() {
 
   return (
     <div className="min-h-screen bg-md-surface text-md-on-surface">
-      <header className="sticky top-0 z-30 h-16 px-3 sm:px-8 border-b border-md-divider bg-md-surface/90 backdrop-blur-md flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-          <StackLyraLogo size={36} className="shrink-0" />
-          <div className="min-w-0">
-            <div className="font-display font-bold text-sm flex items-center gap-2 min-w-0">
-              <span className="truncate">StackLyra Edu Control Plane</span>
-              <StatusChip label="SCOPE: PLATFORM" variant="primary" />
-            </div>
-            <div className="text-[11px] font-mono text-md-on-surface-variant truncate">
-              Signed in as {data.admin.fullName} (@{data.admin.username})
+      <header className="sticky top-0 z-30 h-16 border-b border-md-divider bg-md-surface/90 backdrop-blur-md">
+        <div className="max-w-7xl w-full mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <StackLyraLogo size={36} className="shrink-0" />
+            <div className="min-w-0">
+              <div className="font-display font-bold text-sm flex items-center gap-2 min-w-0">
+                <span className="truncate">StackLyra Edu Control Plane</span>
+                <StatusChip label="SCOPE: PLATFORM" variant="primary" />
+              </div>
+              <div className="text-[11px] font-mono text-md-on-surface-variant truncate">
+                Signed in as {data.admin.fullName} (@{data.admin.username})
+              </div>
             </div>
           </div>
-        </div>
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <ThemeToggle className="shrink-0" />
-          <Button
-            variant="outlined"
-            size="sm"
-            icon={<LogOut className="w-4 h-4" />}
-            onClick={handleLogout}
-          >
-            Sign Out
-          </Button>
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <ThemeToggle className="shrink-0" />
+            <Button
+              variant="outlined"
+              size="sm"
+              icon={<LogOut className="w-4 h-4" />}
+              onClick={handleLogout}
+            >
+              Sign Out
+            </Button>
+          </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-8 py-6 space-y-6">
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-5 space-y-6">
         <PageHeader
           title="SaaS Platform Overview"
           subtitle="Provision schools, track MRR & quotas, approve IBFT payments, and manage tenants"

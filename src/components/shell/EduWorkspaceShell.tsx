@@ -534,149 +534,154 @@ export default function EduWorkspaceShell({
       {/*    Matches AlbarkaMaterial3ERP.tsx 1:1                              */}
       {/* =================================================================== */}
       <aside className="hidden sm:flex flex-col justify-between shrink-0 sticky top-0 h-screen z-30 bg-md-surface-container-low border-r border-md-divider w-20 lg:w-[264px] p-3">
-        <div className="space-y-4 overflow-y-auto -mx-1.5 px-1.5 pb-2">
-          {/* Brand Row */}
-          <div className="flex items-center gap-3 px-2 py-2">
-            <BrandLogo
-              logoUrl={brand.logoUrl}
-              alt={brand.displayName}
-              size={40}
-              className="shrink-0 drop-shadow-2xs"
-            />
-            <div className="hidden lg:block min-w-0">
-              <div className="font-display font-extrabold text-base text-md-on-surface truncate leading-tight tracking-tight">
-                {brand.displayName}
+        <div className="flex flex-col min-h-0 flex-1 gap-4">
+          {/* Pinned Brand Row + Extended FAB (kept outside overflow-y-auto so the Create menu never clips on tablet rail) */}
+          <div className="space-y-4 shrink-0">
+            {/* Brand Row */}
+            <div className="flex items-center gap-3 px-2 py-2">
+              <BrandLogo
+                logoUrl={brand.logoUrl}
+                alt={brand.displayName}
+                size={40}
+                className="shrink-0 drop-shadow-2xs"
+              />
+              <div className="hidden lg:block min-w-0">
+                <div className="font-display font-extrabold text-base text-md-on-surface truncate leading-tight tracking-tight">
+                  {brand.displayName}
+                </div>
+                <div className="text-xs text-md-on-surface-variant truncate">
+                  {brand.subtitle}
+                </div>
               </div>
-              <div className="text-xs text-md-on-surface-variant truncate">
-                {brand.subtitle}
+            </div>
+
+            {/* Extended FAB (+ Create Menu) */}
+            <div className="relative">
+              <div className="hidden lg:block">
+                <ExtendedFab
+                  icon={<Plus className="w-5 h-5" strokeWidth={2.2} />}
+                  label="Create"
+                  onClick={() => setCreateMenuOpen((prev) => !prev)}
+                />
               </div>
+              <div className="lg:hidden flex justify-center">
+                <ExtendedFab
+                  collapsed
+                  icon={<Plus className="w-5 h-5" strokeWidth={2.2} />}
+                  label="Create"
+                  onClick={() => setCreateMenuOpen((prev) => !prev)}
+                />
+              </div>
+
+              {createMenuOpen && (
+                <div className="absolute left-0 top-16 z-40 w-60 rounded-[22px] bg-md-surface-container-lowest border border-md-outline-variant/60 shadow-(--md-elevation-3) p-1.5 text-sm md-anim-fade">
+                  {hasTenantPermission(data.actor.role, "sis:students:write") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab("students");
+                        setCreateMenuOpen(false);
+                      }}
+                      className="w-full px-4 py-2.5 text-left rounded-xl hover:bg-md-surface-container-low text-md-on-surface font-medium"
+                    >
+                      New student / bulk import
+                    </button>
+                  )}
+                  {(hasTenantPermission(data.actor.role, "fees:payment:collect") ||
+                    hasTenantPermission(data.actor.role, "fees:challan:generate")) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab("fees");
+                        setCreateMenuOpen(false);
+                      }}
+                      className="w-full px-4 py-2.5 text-left rounded-xl hover:bg-md-surface-container-low text-md-on-surface"
+                    >
+                      {hasTenantPermission(data.actor.role, "fees:payment:collect")
+                        ? "Collect fee (POS) / challans"
+                        : "Generate challans"}
+                    </button>
+                  )}
+                  {hasTenantPermission(data.actor.role, "attendance:mark") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab("attendance");
+                        setCreateMenuOpen(false);
+                      }}
+                      className="w-full px-4 py-2.5 text-left rounded-xl hover:bg-md-surface-container-low text-md-on-surface"
+                    >
+                      Mark daily attendance
+                    </button>
+                  )}
+                  {hasTenantPermission(data.actor.role, "users:manage") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab("users");
+                        setCreateMenuOpen(false);
+                      }}
+                      className="w-full px-4 py-2.5 text-left rounded-xl hover:bg-md-surface-container-low text-md-on-surface"
+                    >
+                      New teacher / bulk faculty
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Extended FAB (+ Create Menu) */}
-          <div className="relative">
-            <div className="hidden lg:block">
-              <ExtendedFab
-                icon={<Plus className="w-5 h-5" strokeWidth={2.2} />}
-                label="Create"
-                onClick={() => setCreateMenuOpen((prev) => !prev)}
-              />
-            </div>
-            <div className="lg:hidden flex justify-center">
-              <ExtendedFab
-                collapsed
-                icon={<Plus className="w-5 h-5" strokeWidth={2.2} />}
-                label="Create"
-                onClick={() => setCreateMenuOpen((prev) => !prev)}
-              />
-            </div>
+          {/* Scrollable Primary Navigation Items */}
+          <div className="flex-1 min-h-0 overflow-y-auto -mx-1.5 px-1.5 pb-2">
+            <nav aria-label="Main navigation" className="space-y-1">
+              {primaryNavItems.map((item) => (
+                <div key={item.key}>
+                  <div className="hidden lg:block">
+                    <NavItem
+                      icon={TAB_ICON[item.key]}
+                      label={item.label}
+                      active={tab === item.key}
+                      badgeCount={getNavBadgeCount(item.key)}
+                      onClick={() => setTab(item.key)}
+                    />
+                  </div>
+                  <div className="lg:hidden">
+                    <NavItem
+                      collapsed
+                      icon={TAB_ICON[item.key]}
+                      label={item.label}
+                      active={tab === item.key}
+                      onClick={() => setTab(item.key)}
+                    />
+                  </div>
+                </div>
+              ))}
 
-            {createMenuOpen && (
-              <div className="absolute left-0 top-16 z-40 w-60 rounded-[22px] bg-md-surface-container-lowest border border-md-outline-variant/60 shadow-(--md-elevation-3) p-1.5 text-sm md-anim-fade">
-                {hasTenantPermission(data.actor.role, "sis:students:write") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab("students");
-                      setCreateMenuOpen(false);
-                    }}
-                    className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface font-medium"
-                  >
-                    New student / bulk import
-                  </button>
-                )}
-                {(hasTenantPermission(data.actor.role, "fees:payment:collect") ||
-                  hasTenantPermission(data.actor.role, "fees:challan:generate")) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab("fees");
-                      setCreateMenuOpen(false);
-                    }}
-                    className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface"
-                  >
-                    {hasTenantPermission(data.actor.role, "fees:payment:collect")
-                      ? "Collect fee (POS) / challans"
-                      : "Generate challans"}
-                  </button>
-                )}
-                {hasTenantPermission(data.actor.role, "attendance:mark") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab("attendance");
-                      setCreateMenuOpen(false);
-                    }}
-                    className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface"
-                  >
-                    Mark daily attendance
-                  </button>
-                )}
-                {hasTenantPermission(data.actor.role, "users:manage") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab("users");
-                      setCreateMenuOpen(false);
-                    }}
-                    className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface"
-                  >
-                    New teacher / bulk faculty
-                  </button>
-                )}
-              </div>
-            )}
+              <div className="my-2 border-t border-md-divider" />
+
+              {systemNavItems.map((item) => (
+                <div key={item.key}>
+                  <div className="hidden lg:block">
+                    <NavItem
+                      icon={TAB_ICON[item.key]}
+                      label={item.label}
+                      active={tab === item.key}
+                      onClick={() => setTab(item.key)}
+                    />
+                  </div>
+                  <div className="lg:hidden">
+                    <NavItem
+                      collapsed
+                      icon={TAB_ICON[item.key]}
+                      label={item.label}
+                      active={tab === item.key}
+                      onClick={() => setTab(item.key)}
+                    />
+                  </div>
+                </div>
+              ))}
+            </nav>
           </div>
-
-          {/* Primary Navigation Items */}
-          <nav aria-label="Main navigation" className="space-y-1">
-            {primaryNavItems.map((item) => (
-              <div key={item.key}>
-                <div className="hidden lg:block">
-                  <NavItem
-                    icon={TAB_ICON[item.key]}
-                    label={item.label}
-                    active={tab === item.key}
-                    badgeCount={getNavBadgeCount(item.key)}
-                    onClick={() => setTab(item.key)}
-                  />
-                </div>
-                <div className="lg:hidden">
-                  <NavItem
-                    collapsed
-                    icon={TAB_ICON[item.key]}
-                    label={item.label}
-                    active={tab === item.key}
-                    onClick={() => setTab(item.key)}
-                  />
-                </div>
-              </div>
-            ))}
-
-            <div className="my-2 border-t border-md-divider" />
-
-            {systemNavItems.map((item) => (
-              <div key={item.key}>
-                <div className="hidden lg:block">
-                  <NavItem
-                    icon={TAB_ICON[item.key]}
-                    label={item.label}
-                    active={tab === item.key}
-                    onClick={() => setTab(item.key)}
-                  />
-                </div>
-                <div className="lg:hidden">
-                  <NavItem
-                    collapsed
-                    icon={TAB_ICON[item.key]}
-                    label={item.label}
-                    active={tab === item.key}
-                    onClick={() => setTab(item.key)}
-                  />
-                </div>
-              </div>
-            ))}
-          </nav>
         </div>
 
         {/* Bottom Active User Chip */}
@@ -760,138 +765,140 @@ export default function EduWorkspaceShell({
       {/*    Matches AlbarkaMaterial3ERP.tsx 1:1                              */}
       {/* =================================================================== */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Bar */}
-        <header className="sticky top-0 z-20 bg-md-surface/90 backdrop-blur-md px-3 sm:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4 border-b border-md-divider">
-          <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-2xl">
-            <Button
-              variant="icon"
-              aria-label="Open navigation menu"
-              onClick={() => setMobileDrawerOpen(true)}
-              className="sm:hidden shrink-0"
-            >
-              <Menu className="w-5 h-5" strokeWidth={1.8} />
-            </Button>
-
-            <SearchBar
-              onOpenPalette={() => setPaletteOpen(true)}
-              placeholder="Search students, challans, classes, faculty…"
-            />
-          </div>
-
-          {/* Right Side Touch-Target Action Icons & User Menu */}
-          <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0 relative">
-            {(!isOnline || myPending.length > 0) && (
-              <button
-                type="button"
-                onClick={() => void flushOutbox()}
-                title="Click to sync pending offline changes"
-                className={`px-2.5 py-1 rounded-full text-xs font-semibold border flex items-center shrink-0 whitespace-nowrap gap-1.5 transition ${
-                  !isOnline
-                    ? "bg-md-error-container text-md-on-error-container border-md-error/30"
-                    : "bg-md-warning-container text-md-on-warning-container border-md-outline-variant"
-                }`}
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 shrink-0 ${syncing ? "animate-spin" : ""}`}
-                />
-                <span>
-                  {!isOnline
-                    ? `Offline${myPending.length > 0 ? ` (${myPending.length})` : ""}`
-                    : syncing
-                    ? "Syncing…"
-                    : `Sync ${myPending.length} queued`}
-                </span>
-              </button>
-            )}
-
-            <ThemeToggle className="shrink-0" />
-
-            <Button
-              variant="icon"
-              aria-label="About StackLyra Edu and shortcuts"
-              onClick={() => setTab("about")}
-              className="shrink-0"
-            >
-              <HelpCircle className="w-5 h-5" strokeWidth={1.8} />
-            </Button>
-
-            <div className="relative shrink-0">
+        {/* Top Bar (matches <main> max-w-[1600px] px-4 sm:px-6 container 1:1 on every screen width) */}
+        <header className="sticky top-0 z-20 bg-md-surface/90 backdrop-blur-md border-b border-md-divider">
+          <div className="max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
+            <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-2xl">
               <Button
                 variant="icon"
-                aria-label="Notifications"
-                onClick={() => setTab("dashboard")}
-                className="shrink-0"
+                aria-label="Open navigation menu"
+                onClick={() => setMobileDrawerOpen(true)}
+                className="sm:hidden shrink-0"
               >
-                <Bell className="w-5 h-5" strokeWidth={1.8} />
+                <Menu className="w-5 h-5" strokeWidth={1.8} />
               </Button>
-              {openChallansCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 w-4 h-4 rounded-full bg-md-error text-md-on-primary text-[10px] font-bold flex items-center justify-center pointer-events-none">
-                  {openChallansCount > 9 ? "9+" : openChallansCount}
-                </span>
-              )}
+
+              <SearchBar
+                onOpenPalette={() => setPaletteOpen(true)}
+                placeholder="Search students, challans, classes, faculty…"
+              />
             </div>
 
-            <button
-              type="button"
-              aria-label="User profile and workspace menu"
-              onClick={() => setAvatarMenuOpen((prev) => !prev)}
-              className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 rounded-full flex items-center justify-center hover:bg-md-surface-container-high transition"
-            >
-              <Avatar initials={initials || "ED"} variant="tertiary" />
-            </button>
-
-            {avatarMenuOpen && (
-              <div className="absolute right-0 top-14 z-40 w-64 rounded-[22px] bg-md-surface-container-lowest border border-md-outline-variant/60 shadow-(--md-elevation-3) p-1.5 text-sm md-anim-fade">
-                <div className="px-4 py-2.5 border-b border-md-divider">
-                  <div className="font-medium text-md-on-surface">
-                    {data.actor.fullName}
-                  </div>
-                  <div className="text-xs text-md-on-surface-variant truncate">
-                    {data.actor.email} · {data.actor.role}
-                  </div>
-                </div>
-                {hasTenantPermission(data.actor.role, "users:manage") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab("users");
-                      setAvatarMenuOpen(false);
-                    }}
-                    className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface"
-                  >
-                    Teachers &amp; role permissions
-                  </button>
-                )}
-                {hasTenantPermission(data.actor.role, "billing:manage") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab("billing");
-                      setAvatarMenuOpen(false);
-                    }}
-                    className="w-full px-4 py-2.5 text-left hover:bg-md-surface-container-low text-md-on-surface"
-                  >
-                    Subscription &amp; IBFT billing
-                  </button>
-                )}
-                <div className="my-1 border-t border-md-divider" />
+            {/* Right Side Touch-Target Action Icons & User Menu */}
+            <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0 relative">
+              {(!isOnline || myPending.length > 0) && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setAvatarMenuOpen(false);
-                    void handleLogout();
-                  }}
-                  className="w-full px-4 py-2.5 text-left hover:bg-md-error-container text-md-error font-medium"
+                  onClick={() => void flushOutbox()}
+                  title="Click to sync pending offline changes"
+                  className={`px-2.5 py-1 rounded-full text-xs font-semibold border flex items-center shrink-0 whitespace-nowrap gap-1.5 transition ${
+                    !isOnline
+                      ? "bg-md-error-container text-md-on-error-container border-md-error/30"
+                      : "bg-md-warning-container text-md-on-warning-container border-md-outline-variant"
+                  }`}
                 >
-                  Sign out
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 shrink-0 ${syncing ? "animate-spin" : ""}`}
+                  />
+                  <span>
+                    {!isOnline
+                      ? `Offline${myPending.length > 0 ? ` (${myPending.length})` : ""}`
+                      : syncing
+                      ? "Syncing…"
+                      : `Sync ${myPending.length} queued`}
+                  </span>
                 </button>
+              )}
+
+              <ThemeToggle className="shrink-0" />
+
+              <Button
+                variant="icon"
+                aria-label="About StackLyra Edu and shortcuts"
+                onClick={() => setTab("about")}
+                className="shrink-0"
+              >
+                <HelpCircle className="w-5 h-5" strokeWidth={1.8} />
+              </Button>
+
+              <div className="relative shrink-0">
+                <Button
+                  variant="icon"
+                  aria-label="Notifications"
+                  onClick={() => setTab("dashboard")}
+                  className="shrink-0"
+                >
+                  <Bell className="w-5 h-5" strokeWidth={1.8} />
+                </Button>
+                {openChallansCount > 0 && (
+                  <span className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 w-4 h-4 rounded-full bg-md-error text-md-on-primary text-[10px] font-bold flex items-center justify-center pointer-events-none">
+                    {openChallansCount > 9 ? "9+" : openChallansCount}
+                  </span>
+                )}
               </div>
-            )}
+
+              <button
+                type="button"
+                aria-label="User profile and workspace menu"
+                onClick={() => setAvatarMenuOpen((prev) => !prev)}
+                className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full flex items-center justify-center hover:bg-md-surface-container-high transition"
+              >
+                <Avatar initials={initials || "ED"} variant="tertiary" />
+              </button>
+
+              {avatarMenuOpen && (
+                <div className="absolute right-0 top-14 z-40 w-64 rounded-[22px] bg-md-surface-container-lowest border border-md-outline-variant/60 shadow-(--md-elevation-3) p-1.5 text-sm md-anim-fade">
+                  <div className="px-4 py-2.5 border-b border-md-divider">
+                    <div className="font-medium text-md-on-surface">
+                      {data.actor.fullName}
+                    </div>
+                    <div className="text-xs text-md-on-surface-variant truncate">
+                      {data.actor.email} · {data.actor.role}
+                    </div>
+                  </div>
+                  {hasTenantPermission(data.actor.role, "users:manage") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab("users");
+                        setAvatarMenuOpen(false);
+                      }}
+                      className="w-full px-4 py-2.5 text-left rounded-xl hover:bg-md-surface-container-low text-md-on-surface"
+                    >
+                      Teachers &amp; role permissions
+                    </button>
+                  )}
+                  {hasTenantPermission(data.actor.role, "billing:manage") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab("billing");
+                        setAvatarMenuOpen(false);
+                      }}
+                      className="w-full px-4 py-2.5 text-left rounded-xl hover:bg-md-surface-container-low text-md-on-surface"
+                    >
+                      Subscription &amp; IBFT billing
+                    </button>
+                  )}
+                  <div className="my-1 border-t border-md-divider" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAvatarMenuOpen(false);
+                      void handleLogout();
+                    }}
+                    className="w-full px-4 py-2.5 text-left rounded-xl hover:bg-md-error-container text-md-error font-medium"
+                  >
+                    Sign out
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
-        {/* Page Container (32px desktop / 16px mobile padding, max-w-[1600px]) */}
-        <main className="p-4 sm:p-8 flex-1 max-w-[1600px] w-full mx-auto">
+        {/* Page Container (matches <header> max-w-[1600px] px-4 sm:px-6, compact vertical rhythm) */}
+        <main className="max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-5 flex-1">
           <BillingBanner
             status={data.tenant.status}
             trialEndsAt={data.tenant.trialEndsAt}

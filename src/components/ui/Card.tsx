@@ -18,10 +18,23 @@ export function Card({
   variant?: "outlined" | "tonal";
   interactive?: boolean;
 }) {
-  const surfaceClass =
+  const hasCustomPadding = /(?:^|\s)(?:[a-z0-9-]+:)?p(?:[xytrbl])?-/.test(className);
+  const hasCustomRadius = /(?:^|\s)(?:[a-z0-9-]+:)?rounded(?:-|\s|$)/.test(className);
+  const hasCustomBorder = /(?:^|\s)(?:[a-z0-9-]+:)?border(?:-[0248])?(?:\s|$)/.test(className);
+  const hasCustomShadow = /(?:^|\s)(?:[a-z0-9-]+:)?shadow(?:-|\s|$)/.test(className);
+
+  const bgClass =
     variant === "tonal"
-      ? "border-0 bg-md-surface-container-low shadow-(--md-tonal-shadow)"
-      : "border-0 bg-md-surface-container-lowest shadow-(--md-card-shadow)";
+      ? "bg-md-surface-container-low"
+      : "bg-md-surface-container-lowest";
+  const borderClass = hasCustomBorder ? "" : "border-0";
+  const shadowClass = hasCustomShadow
+    ? ""
+    : variant === "tonal"
+    ? "shadow-(--md-tonal-shadow)"
+    : "shadow-(--md-card-shadow)";
+  const radiusClass = hasCustomRadius ? "" : "rounded-[22px] sm:rounded-[26px]";
+  const paddingClass = hasCustomPadding ? "" : "p-4 sm:p-6";
 
   const interactiveClass = interactive
     ? "hover:-translate-y-0.5 hover:shadow-(--md-card-shadow-hover) active:scale-[0.99]"
@@ -29,7 +42,7 @@ export function Card({
 
   return (
     <div
-      className={`min-w-0 rounded-[22px] sm:rounded-[26px] p-4 sm:p-6 transition-all duration-200 ${surfaceClass} ${interactiveClass} ${className}`}
+      className={`min-w-0 ${radiusClass} ${paddingClass} transition-all duration-200 ${bgClass} ${borderClass} ${shadowClass} ${interactiveClass} ${className}`}
     >
       {children}
     </div>

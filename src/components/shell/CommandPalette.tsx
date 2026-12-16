@@ -69,7 +69,7 @@ export default function CommandPalette({
       role="dialog"
       aria-modal="true"
       aria-label="Global school command palette"
-      className="fixed inset-0 z-[60] flex items-start justify-center bg-(--md-scrim) backdrop-blur-[2px] pt-20 p-4 md-anim-fade"
+      className="fixed inset-0 z-[60] flex items-start justify-center bg-(--md-scrim) backdrop-blur-[2px] px-4 pb-4 pt-20 md-anim-fade"
       onClick={onClose}
     >
       <div

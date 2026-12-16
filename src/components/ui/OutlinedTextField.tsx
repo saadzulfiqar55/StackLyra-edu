@@ -63,10 +63,10 @@ export function OutlinedTextField({
   const describedBy = errorText || helperText ? messageId : undefined;
 
   const containerStateStyles = hasError
-    ? "border-md-error ring-2 ring-md-error/15"
+    ? "bg-md-surface-container-lowest border-md-error ring-2 ring-md-error/15"
     : readOnly
-    ? "border-md-outline-variant/60 bg-md-surface-container-low/50"
-    : "border-md-outline-variant hover:border-md-outline/80 focus-within:border-md-primary focus-within:ring-3 focus-within:ring-md-primary/15";
+    ? "bg-md-surface-container-low/50 border-md-outline-variant/60"
+    : "bg-md-surface-container-lowest border-md-outline-variant hover:border-md-outline/80 focus-within:border-md-primary focus-within:ring-3 focus-within:ring-md-primary/15";
 
   const labelColorStyles = hasError
     ? "text-md-error"
@@ -75,7 +75,7 @@ export function OutlinedTextField({
   return (
     <div className={`group flex flex-col ${className}`}>
       <div
-        className={`relative rounded-[14px] bg-md-surface-container-lowest border transition-all duration-200 ${containerStateStyles}`}
+        className={`relative rounded-[14px] border transition-all duration-200 ${containerStateStyles}`}
       >
         <label
           htmlFor={options ? undefined : fieldId}
@@ -128,9 +128,9 @@ export function OutlinedTextField({
             onBlur={onBlur}
             placeholder={placeholder}
             onChange={(e) => onChange?.(e.target.value)}
-            className={`w-full h-12 px-3.5 pt-0.5 rounded-[14px] bg-transparent text-sm text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none ${
+            className={`w-full h-12 px-3.5 pt-0.5 rounded-[14px] bg-transparent text-sm placeholder:text-md-on-surface-variant/60 outline-none ${
               mono ? "font-mono" : ""
-            } ${readOnly ? "text-md-on-surface-variant" : ""}`}
+            } ${readOnly ? "text-md-on-surface-variant" : "text-md-on-surface"}`}
           />
         )}
       </div>

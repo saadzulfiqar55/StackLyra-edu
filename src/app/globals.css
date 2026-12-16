@@ -232,7 +232,8 @@
   input[type="radio"],
   input[type="range"],
   input[type="file"],
-  label {
+  label:has(input[type="checkbox"]),
+  label:has(input[type="radio"]) {
     cursor: pointer;
     transition: background-color 220ms var(--md-spring-expressive),
       color 220ms var(--md-spring-expressive),

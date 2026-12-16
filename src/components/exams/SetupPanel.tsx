@@ -313,7 +313,7 @@ function ClassSubjectsCard({
                         checked={r.include}
                         onChange={(e) => update({ include: e.target.checked })}
                         aria-label={`Teach ${subject?.name}`}
-                        className="w-4 h-4 accent-[var(--md-primary)]"
+                        className="w-4 h-4 accent-md-primary"
                       />
                     </td>
                     <td className="py-1.5 px-2 font-medium">{subject?.name}</td>
@@ -486,7 +486,7 @@ function GradingCard({
             <span className="text-xs text-md-on-surface-variant">%</span>
             <input className={`${inputClass} flex-1 min-w-[140px]`} value={b.remark} placeholder="Remark" aria-label={`Remark for ${b.label}`} onChange={(e) => update(i, { remark: e.target.value })} />
             <label className="inline-flex items-center gap-1.5 text-xs">
-              <input type="checkbox" checked={b.isFail} onChange={(e) => update(i, { isFail: e.target.checked })} className="accent-[var(--md-error)]" />
+              <input type="checkbox" checked={b.isFail} onChange={(e) => update(i, { isFail: e.target.checked })} className="accent-md-error" />
               Fail grade
             </label>
             {b.isFail && <StatusChip label="FAIL" variant="error" />}
