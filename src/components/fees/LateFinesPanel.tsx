@@ -5,6 +5,7 @@ import { Gavel, Save } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
+import { isAbortError } from "@/components/exams/exam-api";
 import { feeApi, inputClass, monthLabel, pkr, todayIso } from "./fee-extras-api";
 
 interface Overdue {
@@ -42,35 +43,58 @@ export default function LateFinesPanel({
   onNotify: (msg: string) => void;
 }) {
   const role = data.actor.role;
-  const canSetRule = hasTenantPermission(role, "fees:structure:manage");
+  const canSetRule = hasTenantPermission(role, "settings:manage");
   const canApply = hasTenantPermission(role, "fees:challan:generate");
   const canWaive = hasTenantPermission(role, "fees:discount:manage");
   const [asOf, setAsOf] = useState(todayIso());
   const [d, setD] = useState<Overdue | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [rule, setRule] = useState({ mode: "NONE", amount: "", grace: "0", max: "" });
+  const ruleLoadedRef = React.useRef(false);
+  const abortRef = React.useRef<AbortController | null>(null);
   const [confirmApply, setConfirmApply] = useState(false);
   const [waiving, setWaiving] = useState<Overdue["challans"][number] | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
-    try {
-      const res = await feeApi<Overdue>(`/api/tenant/fees/fines?asOf=${asOf}`);
-      setD(res);
-      setRule({
-        mode: res.rule.mode,
-        amount: res.rule.amountMinor ? String(res.rule.amountMinor / 100) : "",
-        grace: String(res.rule.graceDays),
-        max: res.rule.maxMinor ? String(res.rule.maxMinor / 100) : "",
-      });
-    } catch (e) {
-      onNotify((e as Error).message);
-    }
-  }, [asOf, onNotify]);
+  const load = useCallback(
+    async (forceSyncRule = false) => {
+      abortRef.current?.abort();
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      setLoading(true);
+      setLoadError("");
+      try {
+        const res = await feeApi<Overdue>(`/api/tenant/fees/fines?asOf=${asOf}`, {
+          signal: ctrl.signal,
+        });
+        setD(res);
+        if (!ruleLoadedRef.current || forceSyncRule) {
+          ruleLoadedRef.current = true;
+          setRule({
+            mode: res.rule.mode,
+            amount: res.rule.amountMinor ? String(res.rule.amountMinor / 100) : "",
+            grace: String(res.rule.graceDays),
+            max: res.rule.maxMinor ? String(res.rule.maxMinor / 100) : "",
+          });
+        }
+      } catch (e) {
+        if (isAbortError(e)) return;
+        const msg = (e as Error).message || "Could not load late fine details.";
+        setLoadError(msg);
+        onNotify(msg);
+      } finally {
+        if (!ctrl.signal.aborted) setLoading(false);
+      }
+    },
+    [asOf, onNotify]
+  );
 
   useEffect(() => {
     void load();
+    return () => abortRef.current?.abort();
   }, [load]);
 
   async function saveRule() {
@@ -87,7 +111,7 @@ export default function LateFinesPanel({
         json: { lateFineMode: rule.mode, lateFineAmountPkr: amount, lateFineGraceDays: Number(rule.grace || 0), lateFineMaxPkr: Number(rule.max || 0) },
       });
       onNotify("Late fine rule saved.");
-      await load();
+      await load(true);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -134,7 +158,10 @@ export default function LateFinesPanel({
       <Card className="space-y-3">
         <div>
           <h3 className="text-base font-semibold">Late fine rule</h3>
-          <p className="text-xs text-md-on-surface-variant">{d ? describeRule(d.rule) : "Loading…"} Fines go to the Late Fee Fines income account.</p>
+          <p className="text-xs text-md-on-surface-variant">
+            {d ? describeRule(d.rule) : loading ? "Loading…" : loadError || "Rule unavailable."}{" "}
+            Fines go to the Late Fee Fines income account.
+          </p>
         </div>
         {canSetRule && (
           <>
@@ -190,9 +217,18 @@ export default function LateFinesPanel({
             </Button>
           )}
         </div>
-        {!d ? (
+        {loading && !d ? (
           <p className="text-sm text-md-on-surface-variant">Loading…</p>
-        ) : d.challans.length === 0 ? (
+        ) : loadError && !d ? (
+          <div className="space-y-2.5">
+            <p className="text-sm font-medium text-md-error" role="alert">
+              {loadError}
+            </p>
+            <Button variant="tonal" size="sm" onClick={() => void load()}>
+              Retry
+            </Button>
+          </div>
+        ) : !d || d.challans.length === 0 ? (
           <EmptyState title="No overdue challans" subtitle="Unpaid challans past their due date appear here." />
         ) : (
           <div className="overflow-x-auto">

@@ -7,6 +7,7 @@ import { hasTenantPermission } from "@/core/auth/permissions";
 import { schoolTodayIso } from "@/core/time";
 import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
+import { isAbortError } from "@/components/exams/exam-api";
 import StudentPicker from "./StudentPicker";
 import {
   COUNTER_MODES,
@@ -38,27 +39,47 @@ export default function StudentAccountPanel({
   const canRefund = hasTenantPermission(role, "fees:payment:reverse");
   const [studentId, setStudentId] = useState("");
   const [acct, setAcct] = useState<StudentAccount | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [charge, setCharge] = useState({ headId: "", amount: "", start: thisMonth(), instalments: "1", description: "" });
   const [adv, setAdv] = useState({ amount: "", mode: "CASH", note: "" });
   const [refund, setRefund] = useState({ kind: "ADVANCE", amount: "", mode: "CASH", note: "" });
   const [deleting, setDeleting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const abortRef = React.useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    abortRef.current?.abort();
     if (!studentId) {
       setAcct(null);
+      setLoadError("");
+      setLoading(false);
       return;
     }
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setLoading(true);
+    setLoadError("");
+    setAcct(null);
     try {
-      setAcct(await feeApi<StudentAccount>(`/api/tenant/fees/students/${studentId}`));
+      const next = await feeApi<StudentAccount>(`/api/tenant/fees/students/${studentId}`, {
+        signal: ctrl.signal,
+      });
+      setAcct(next);
     } catch (e) {
-      onNotify((e as Error).message);
+      if (isAbortError(e)) return;
+      const msg = (e as Error).message || "Could not load student fee account.";
+      setLoadError(msg);
+      onNotify(msg);
+    } finally {
+      if (!ctrl.signal.aborted) setLoading(false);
     }
   }, [studentId, onNotify]);
 
   useEffect(() => {
     void load();
+    return () => abortRef.current?.abort();
   }, [load]);
 
   async function run(key: string, fn: () => Promise<string>) {
@@ -129,6 +150,19 @@ export default function StudentAccountPanel({
           <p className="text-xs text-md-on-surface-variant">
             Schedule one-off or instalment charges (admission fee, annual charges, security deposit), take fees in advance, and refund advances or deposits.
           </p>
+        )}
+        {studentId && loading && !acct && (
+          <p className="text-sm text-md-on-surface-variant">Loading student fee account…</p>
+        )}
+        {studentId && !loading && loadError && !acct && (
+          <div className="space-y-2">
+            <p className="text-sm font-medium text-md-error" role="alert">
+              {loadError}
+            </p>
+            <Button variant="tonal" size="sm" onClick={() => void load()}>
+              Retry
+            </Button>
+          </div>
         )}
         {acct && (
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -355,7 +389,8 @@ export default function StudentAccountPanel({
             await feeApi(`/api/tenant/fees/items/${id}`, { method: "DELETE" });
             return "Charge removed.";
           });
-          if (ok) setDeleting(null);
+          setDeleting(null);
+          if (!ok) onNotify("Could not remove charge. Check the error message above.");
         }}
         onCancel={() => setDeleting(null)}
       />

@@ -5,7 +5,7 @@ import { CheckCircle2, FileDown, MessageSquareText, Percent, Printer, Users, XCi
 import { Button, Card, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
 import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
-import { examApi, inputClass, ordinal, type ClassResults, type ExamTerm, type StudentResult } from "./exam-api";
+import { examApi, inputClass, isAbortError, ordinal, type ClassResults, type ExamTerm, type StudentResult } from "./exam-api";
 
 export default function ResultsPanel({
   data,
@@ -27,27 +27,47 @@ export default function ResultsPanel({
   const [classId, setClassId] = useState(data.classes[0]?.id ?? "");
   const [sectionId, setSectionId] = useState("");
   const [res, setRes] = useState<ClassResults | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [editing, setEditing] = useState<StudentResult | null>(null);
   const [teacherRemarks, setTeacherRemarks] = useState("");
   const [principalRemarks, setPrincipalRemarks] = useState("");
   const [busy, setBusy] = useState(false);
   const sections = data.sections.filter((s) => s.classId === classId);
+  const abortRef = React.useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
-    if (!termId || !classId) return setRes(null);
+    abortRef.current?.abort();
+    if (!termId || !classId) {
+      setRes(null);
+      setLoadError("");
+      setLoading(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setLoading(true);
+    setLoadError("");
+    setRes(null);
     try {
-      setRes(
-        await examApi<ClassResults>(
-          `/api/tenant/exams/${termId}/results?classId=${classId}${sectionId ? `&sectionId=${sectionId}` : ""}`
-        )
+      const next = await examApi<ClassResults>(
+        `/api/tenant/exams/${termId}/results?classId=${classId}${sectionId ? `&sectionId=${sectionId}` : ""}`,
+        { signal: ctrl.signal }
       );
+      setRes(next);
     } catch (e) {
-      onNotify((e as Error).message);
+      if (isAbortError(e)) return;
+      const msg = (e as Error).message || "Could not load class results.";
+      setLoadError(msg);
+      onNotify(msg);
+    } finally {
+      if (!ctrl.signal.aborted) setLoading(false);
     }
   }, [termId, classId, sectionId, onNotify]);
 
   useEffect(() => {
     void load();
+    return () => abortRef.current?.abort();
   }, [load]);
 
   function openRemarks(r: StudentResult) {
@@ -114,7 +134,20 @@ export default function ResultsPanel({
         </div>
       </Card>
 
-      {!res ? (
+      {loading && !res ? (
+        <Card>
+          <p className="text-sm text-md-on-surface-variant">Loading results…</p>
+        </Card>
+      ) : loadError && !res ? (
+        <Card className="space-y-2.5">
+          <p className="text-sm font-medium text-md-error" role="alert">
+            {loadError}
+          </p>
+          <Button variant="tonal" size="sm" onClick={() => void load()}>
+            Retry
+          </Button>
+        </Card>
+      ) : !res ? (
         <Card>
           <EmptyState title="Choose a term and class" subtitle="Results are calculated from the marks entered for each paper." />
         </Card>

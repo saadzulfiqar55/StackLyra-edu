@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
 import { withPdfModule } from "@/lib/pdf/school-info";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -47,24 +47,31 @@ export function PrintShell({
   schoolName?: string;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
+  const [downloading, setDownloading] = useState(false);
 
   async function handleDownload() {
+    if (downloading) return;
     if (onDownloadPdf) {
       onDownloadPdf();
       return;
     }
     if (!contentRef.current) return;
     const el = contentRef.current;
-    await withPdfModule(
-      (pdf) =>
-        pdf.exportPrintableContainerToPdf(el, {
-          title,
-          filename: pdfFilename || `${title}.pdf`,
-          landscape,
-          schoolName,
-        }),
-      (msg) => window.alert(msg)
-    );
+    setDownloading(true);
+    try {
+      await withPdfModule(
+        (pdf) =>
+          pdf.exportPrintableContainerToPdf(el, {
+            title,
+            filename: pdfFilename || `${title}.pdf`,
+            landscape,
+            schoolName,
+          }),
+        (msg) => window.alert(msg)
+      );
+    } finally {
+      setDownloading(false);
+    }
   }
 
   return (
@@ -89,10 +96,10 @@ export function PrintShell({
           <button
             type="button"
             onClick={handleDownload}
-            disabled={loading || Boolean(error)}
+            disabled={loading || Boolean(error) || downloading}
             className="px-4 py-1.5 rounded-full bg-[#FF5B1F] text-white text-sm font-medium disabled:opacity-40 cursor-pointer"
           >
-            Download PDF
+            {downloading ? "Building PDF…" : "Download PDF"}
           </button>
           <button
             type="button"
@@ -115,7 +122,18 @@ export function PrintShell({
         {loading ? (
           <p className="text-sm text-gray-600">Loading…</p>
         ) : error ? (
-          <p className="text-sm text-red-700 font-medium">{error}</p>
+          <div className="space-y-3">
+            <p className="text-sm text-red-700 font-medium" role="alert">
+              {error}
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="no-print px-4 py-1.5 rounded-full border border-gray-400 text-xs font-medium cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
         ) : (
           children
         )}

@@ -1,5 +1,10 @@
 "use client";
 
+/** Returns true if an error came from an aborted fetch (AbortController). */
+export function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "AbortError";
+}
+
 /** Small fetch wrapper: returns parsed JSON or throws an Error with the server's message. */
 export async function examApi<T>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {};
@@ -9,9 +14,18 @@ export async function examApi<T>(url: string, init?: RequestInit & { json?: unkn
     headers: { ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...(rest.headers ?? {}) },
     body: json !== undefined ? JSON.stringify(json) : rest.body,
   });
-  const body = await res.json().catch(() => ({}));
+  if (res.status === 204) return undefined as T;
+  let parsed: unknown = null;
+  let parseFailed = false;
+  try {
+    parsed = await res.json();
+  } catch {
+    parseFailed = true;
+  }
+  const body = (parsed && typeof parsed === "object" ? parsed : {}) as { error?: string };
   if (!res.ok) throw new Error(body.error || `Request failed (HTTP ${res.status}).`);
-  return body as T;
+  if (parseFailed) throw new Error("Unexpected response from server. Please refresh and try again.");
+  return parsed as T;
 }
 
 export interface Subject {

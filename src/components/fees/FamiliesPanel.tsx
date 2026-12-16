@@ -6,6 +6,7 @@ import { Button, Card, EmptyState, M3Select, StatusChip } from "@/components/ui/
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { schoolInfoFromBootstrap, withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
+import { isAbortError } from "@/components/exams/exam-api";
 import {
   COUNTER_MODES,
   feeApi,
@@ -30,16 +31,23 @@ export default function FamiliesPanel({
   const canCollect = hasTenantPermission(data.actor.role, "fees:payment:collect");
   const canMerge = hasTenantPermission(data.actor.role, "sis:students:write");
   const [list, setList] = useState<{ families: FamilySummary[]; possibleDuplicates: string[][] } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [onlyDue, setOnlyDue] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
     try {
       setList(await feeApi<{ families: FamilySummary[]; possibleDuplicates: string[][] }>("/api/tenant/fees/families"));
     } catch (e) {
-      onNotify((e as Error).message);
-      setList({ families: [], possibleDuplicates: [] });
+      const msg = (e as Error).message || "Could not load families.";
+      setLoadError(msg);
+      onNotify(msg);
+    } finally {
+      setLoading(false);
     }
   }, [onNotify]);
 
@@ -113,8 +121,17 @@ export default function FamiliesPanel({
           {list && <StatusChip label={`${list.families.length} families · ${multiChild} with siblings`} variant="primary" />}
         </div>
 
-        {list === null ? (
+        {loading && list === null ? (
           <p className="text-sm text-md-on-surface-variant">Loading…</p>
+        ) : loadError && list === null ? (
+          <div className="space-y-2.5">
+            <p className="text-sm font-medium text-md-error" role="alert">
+              {loadError}
+            </p>
+            <Button variant="tonal" size="sm" onClick={() => void load()}>
+              Retry
+            </Button>
+          </div>
         ) : shown.length === 0 ? (
           <EmptyState title="No families found" subtitle="Each student's parent is a family. Siblings admitted under the same parent appear together." />
         ) : (
@@ -212,23 +229,40 @@ function FamilyDetailCard({
   onNotify: (msg: string) => void;
 }) {
   const [d, setD] = useState<FamilyDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [form, setForm] = useState({ amount: "", mode: "CASH", ref: "" });
   const [key, setKey] = useState(newIdempotencyKey);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const abortRef = React.useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setLoading(true);
+    setLoadError("");
     try {
-      const res = await feeApi<FamilyDetail>(`/api/tenant/fees/families/${guardianId}`);
+      const res = await feeApi<FamilyDetail>(`/api/tenant/fees/families/${guardianId}`, {
+        signal: ctrl.signal,
+      });
       setD(res);
       setForm((f) => ({ ...f, amount: res.totalDueMinor ? String(res.totalDueMinor / 100) : "" }));
     } catch (e) {
-      onNotify((e as Error).message);
+      if (isAbortError(e)) return;
+      const msg = (e as Error).message || "Could not load family details.";
+      setLoadError(msg);
+      onNotify(msg);
+    } finally {
+      if (!ctrl.signal.aborted) setLoading(false);
     }
   }, [guardianId, onNotify]);
 
   useEffect(() => {
+    setD(null);
     void load();
+    return () => abortRef.current?.abort();
   }, [load]);
 
   async function collect() {
@@ -258,7 +292,41 @@ function FamilyDetailCard({
     }
   }
 
-  if (!d) return <Card><p className="text-sm text-md-on-surface-variant">Loading…</p></Card>;
+  if (loading && !d) {
+    return (
+      <Card className="space-y-3">
+        <div className="flex items-center gap-2">
+          <Button variant="icon" aria-label="Back to families" onClick={onBack}>
+            <ChevronLeft className="w-5 h-5" />
+          </Button>
+          <p className="text-sm text-md-on-surface-variant">Loading family account…</p>
+        </div>
+      </Card>
+    );
+  }
+  if (!d) {
+    return (
+      <Card className="space-y-3">
+        <div className="flex items-center gap-2">
+          <Button variant="icon" aria-label="Back to families" onClick={onBack}>
+            <ChevronLeft className="w-5 h-5" />
+          </Button>
+          <h3 className="text-base font-semibold">Family Account</h3>
+        </div>
+        <p className="text-sm font-medium text-md-error" role="alert">
+          {loadError || "Could not load family account."}
+        </p>
+        <div className="flex items-center gap-2">
+          <Button variant="tonal" size="sm" onClick={() => void load()}>
+            Retry
+          </Button>
+          <Button variant="text" size="sm" onClick={onBack}>
+            Back to families
+          </Button>
+        </div>
+      </Card>
+    );
+  }
   const childName = new Map(d.children.map((c) => [c.studentId, c.name]));
 
   return (

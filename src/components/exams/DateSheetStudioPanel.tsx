@@ -585,9 +585,15 @@ export default function DateSheetStudioPanel({
   }
 
   async function handleOpenFullPrint() {
+    const win = window.open("", "_blank");
     const savedId = dirty || !activePlanId ? await savePlanToDb(true) : activePlanId;
-    if (!savedId) return;
-    window.open(`/print/exams/studio?planId=${encodeURIComponent(savedId)}`, "_blank");
+    if (!savedId) {
+      win?.close();
+      return;
+    }
+    const url = `/print/exams/studio?planId=${encodeURIComponent(savedId)}`;
+    if (win) win.location.href = url;
+    else window.open(url, "_blank");
   }
 
   function handleExportCsv() {

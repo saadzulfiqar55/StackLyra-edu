@@ -179,6 +179,13 @@ export default function CommandPalette({
               ))}
             </div>
           )}
+          {results.navs.length === 0 &&
+            results.students.length === 0 &&
+            results.challans.length === 0 && (
+              <div className="py-8 text-center text-xs text-md-on-surface-variant">
+                No matching modules, students, or challans found.
+              </div>
+            )}
         </div>
       </div>
     </div>

@@ -54,8 +54,6 @@ export default function AttendanceReportsPanel({
   const [date, setDate] = useState(() => schoolTodayIso());
   const [month, setMonth] = useState(() => schoolTodayIso().slice(0, 7));
   const [sectionId, setSectionId] = useState<string>("ALL");
-  const [report, setReport] = useState<AttendanceReportPayload | null>(null);
-  const [loading, setLoading] = useState(false);
 
   const sectionOptions = useMemo(() => {
     const clsMap = new Map(data.classes.map((c) => [c.id, c.name]));
@@ -68,32 +66,52 @@ export default function AttendanceReportsPanel({
     ];
   }, [data.classes, data.sections]);
 
+  const [report, setReport] = useState<AttendanceReportPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const abortRef = React.useRef<AbortController | null>(null);
+
   const loadReport = useCallback(async () => {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     setLoading(true);
+    setLoadError("");
     try {
       const qs = new URLSearchParams({ period });
       if (period === "MONTHLY") qs.set("month", month);
       else qs.set("date", date);
       if (sectionId && sectionId !== "ALL") qs.set("sectionId", sectionId);
 
-      const res = await fetch(`/api/tenant/attendance/reports?${qs.toString()}`);
-      const json = await res.json();
+      const res = await fetch(`/api/tenant/attendance/reports?${qs.toString()}`, {
+        signal: ctrl.signal,
+      });
+      const json = (await res.json().catch(() => null)) as
+        | (AttendanceReportPayload & { error?: string })
+        | null;
+      if (ctrl.signal.aborted) return;
       if (!res.ok) {
-        onNotify(json.error || "Failed to load attendance report.");
+        const msg = json?.error || `Failed to load attendance report (HTTP ${res.status}).`;
+        setLoadError(msg);
+        onNotify(msg);
         setReport(null);
         return;
       }
-      setReport(json as AttendanceReportPayload);
-    } catch {
-      onNotify("Could not load attendance report. Check your connection.");
+      setReport(json);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      const msg = "Could not load attendance report. Check your connection.";
+      setLoadError(msg);
+      onNotify(msg);
       setReport(null);
     } finally {
-      setLoading(false);
+      if (!ctrl.signal.aborted) setLoading(false);
     }
   }, [period, date, month, sectionId, onNotify]);
 
   useEffect(() => {
     void loadReport();
+    return () => abortRef.current?.abort();
   }, [loadReport]);
 
   async function handleDownloadPdf() {
@@ -174,6 +192,15 @@ export default function AttendanceReportsPanel({
       {loading && !report ? (
         <Card>
           <p className="text-sm text-md-on-surface-variant">Loading attendance report…</p>
+        </Card>
+      ) : loadError && !report ? (
+        <Card className="space-y-3">
+          <p className="text-sm font-medium text-md-error" role="alert">
+            {loadError}
+          </p>
+          <Button variant="tonal" size="sm" onClick={() => void loadReport()}>
+            Retry
+          </Button>
         </Card>
       ) : !report ? (
         <Card>

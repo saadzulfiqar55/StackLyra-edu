@@ -74,9 +74,9 @@ export default function TenantLoginForm({
           password,
         }),
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setError(json.error || "Sign-in failed.");
+        setError(json.error || `Sign-in failed (HTTP ${res.status}).`);
         return;
       }
       if (onSuccess) {

@@ -252,14 +252,16 @@ export default function StudentsView({
               }),
         }),
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to save class.");
+        onNotify(json.error || `Failed to save class (HTTP ${res.status}).`);
         return;
       }
       setShowClassModal(false);
       await onReload();
       onNotify(editingClass ? "Class updated." : "Class & sections created.");
+    } catch {
+      onNotify("Network error while saving class. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -272,14 +274,16 @@ export default function StudentsView({
       const res = await fetch(`/api/tenant/classes/${deletingClass.id}`, {
         method: "DELETE",
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to delete class.");
+        onNotify(json.error || `Failed to delete class (HTTP ${res.status}).`);
         return;
       }
       setDeletingClass(null);
       await onReload();
       onNotify(`Deleted class "${deletingClass.name}".`);
+    } catch {
+      onNotify("Network error while deleting class. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -298,7 +302,8 @@ export default function StudentsView({
       try {
         const res = await fetch(`/api/tenant/families/lookup?phone=${encodeURIComponent(guardianPhone)}`, { cache: "no-store" });
         if (!res.ok || !active) return;
-        const json = (await res.json()) as { families: typeof familyMatches };
+        const json = (await res.json().catch(() => null)) as { families?: typeof familyMatches } | null;
+        if (!active || !json?.families) return;
         setFamilyMatches(json.families);
         const sameName = json.families.find((f) => f.fullName.trim().toLowerCase() === guardianName.trim().toLowerCase());
         setJoinFamilyId(sameName?.guardianId ?? "");
@@ -348,9 +353,9 @@ export default function StudentsView({
             },
           }),
         });
-        const json = await res.json();
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) {
-          onNotify(json.error || "Failed to update student.");
+          onNotify(json.error || `Failed to update student (HTTP ${res.status}).`);
           return;
         }
         setShowAdmitModal(false);
@@ -377,20 +382,25 @@ export default function StudentsView({
             },
           }),
         });
-        const json = await res.json();
+        const json = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          student?: { admissionNo?: string };
+        };
         if (res.status === 402) {
           setQuotaBanner(json.error || "Student plan quota reached.");
           setShowAdmitModal(false);
           return;
         }
         if (!res.ok) {
-          onNotify(json.error || "Failed to admit student.");
+          onNotify(json.error || `Failed to admit student (HTTP ${res.status}).`);
           return;
         }
         setShowAdmitModal(false);
         await onReload();
         onNotify(`Admitted student (${json.student?.admissionNo}).`);
       }
+    } catch {
+      onNotify("Network error while saving student. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -403,14 +413,16 @@ export default function StudentsView({
       const res = await fetch(`/api/tenant/students/${deletingStudent.id}`, {
         method: "DELETE",
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to delete student.");
+        onNotify(json.error || `Failed to delete student (HTTP ${res.status}).`);
         return;
       }
       setDeletingStudent(null);
       await onReload();
       onNotify(`Deleted student ${deletingStudent.admissionNo}.`);
+    } catch {
+      onNotify("Network error while deleting student. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -432,15 +444,17 @@ export default function StudentsView({
           }),
         }
       );
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Transfer failed.");
+        onNotify(json.error || `Transfer failed (HTTP ${res.status}).`);
         return;
       }
       setTransferStudent(null);
       setLeavingReason("");
       await onReload();
       onNotify("Student status updated.");
+    } catch {
+      onNotify("Network error while updating student status. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -858,8 +872,13 @@ export default function StudentsView({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ rows }),
           });
-          const json = await res.json();
-          if (!res.ok) throw new Error(json.error || "Class import failed.");
+          const json = (await res.json().catch(() => ({}))) as {
+            error?: string;
+            createdClasses?: number;
+            updatedClasses?: number;
+            createdSections?: number;
+          };
+          if (!res.ok) throw new Error(json.error || `Class import failed (HTTP ${res.status}).`);
           await onReload();
           return {
             summaryText: `Imported classes: ${json.createdClasses} created, ${json.updatedClasses} updated, ${json.createdSections} sections added.`,
@@ -989,11 +1008,16 @@ export default function StudentsView({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ rows, autoCreateMissingClasses }),
           });
-          const json = await res.json();
+          const json = (await res.json().catch(() => ({}))) as {
+            error?: string;
+            imported?: number;
+            skipped?: number;
+            errors?: string[];
+          };
           if (res.status === 402) {
             setQuotaBanner(json.error || "Student plan quota reached.");
           }
-          if (!res.ok) throw new Error(json.error || "Student bulk import failed.");
+          if (!res.ok) throw new Error(json.error || `Student bulk import failed (HTTP ${res.status}).`);
           await onReload();
           return {
             summaryText: `Imported ${json.imported} students (${json.skipped} skipped).`,

@@ -97,6 +97,7 @@ export default function EduWorkspaceShell({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [needsLogin, setNeedsLogin] = useState(false);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [data, setData] = useState<WorkspaceBootstrapData | null>(null);
   const [outbox, setOutbox] = useState<QueuedTenantMutation[]>([]);
   const [isOnline, setIsOnline] = useState(true);
@@ -106,10 +107,13 @@ export default function EduWorkspaceShell({
 
   const lastTenantIdRef = useRef<string | null>(null);
   const lastActorIdRef = useRef<string | null>(null);
+  const bootstrapReqIdRef = useRef(0);
 
   const loadBootstrap = useCallback(async () => {
+    const reqId = ++bootstrapReqIdRef.current;
     try {
       const res = await fetch("/api/tenant/bootstrap", { cache: "no-store" });
+      if (reqId !== bootstrapReqIdRef.current) return;
       if (res.status === 401) {
         if (lastTenantIdRef.current) {
           void clearTenantWorkspaceCache(
@@ -118,17 +122,28 @@ export default function EduWorkspaceShell({
           );
         }
         setNeedsLogin(true);
+        setBootstrapError(null);
         setData(null);
         return;
       }
       if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        setSnackbar(errJson.error || "Unable to load school workspace.");
+        const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+        const msg = errJson.error || `Unable to load school workspace (HTTP ${res.status}).`;
+        setBootstrapError(msg);
+        setSnackbar(msg);
         return;
       }
-      const json = (await res.json()) as WorkspaceBootstrapData;
+      const json = (await res.json().catch(() => null)) as WorkspaceBootstrapData | null;
+      if (reqId !== bootstrapReqIdRef.current) return;
+      if (!json || !json.tenant?.id || !json.actor?.id) {
+        const msg = "Received an unexpected response while loading the workspace.";
+        setBootstrapError(msg);
+        setSnackbar(msg);
+        return;
+      }
       setData(json);
       setNeedsLogin(false);
+      setBootstrapError(null);
 
       // Strip high-sensitivity PII/staff/ledger payloads before persisting offline cache.
       const { auditLogs: _omitAudit, ...restJson } = json as WorkspaceBootstrapData & {
@@ -148,11 +163,13 @@ export default function EduWorkspaceShell({
       const { cacheKey } = tenantStorageKeys(json.tenant.id, json.actor.id);
       writeDurableTenantSnapshot(json.tenant.id, cacheKey, sanitizedCache);
       const pending = await readTenantOutboxAsync(json.tenant.id);
+      if (reqId !== bootstrapReqIdRef.current) return;
       setOutbox(pending);
       if (pending.some((i) => i.userId === json.actor.id && !i.failedAt)) {
         setAutoSyncRequested(true);
       }
     } catch {
+      if (reqId !== bootstrapReqIdRef.current) return;
       const lastTenantId = lastTenantIdRef.current;
       const lastActorId = lastActorIdRef.current;
       if (lastTenantId && lastActorId) {
@@ -162,13 +179,19 @@ export default function EduWorkspaceShell({
             lastTenantId,
             cacheKey
           );
+        if (reqId !== bootstrapReqIdRef.current) return;
         if (cached && cached.actor?.id === lastActorId) {
           setData(cached);
+          setBootstrapError(null);
           setSnackbar("Offline mode: showing last synced workspace snapshot.");
+          return;
         }
       }
+      const msg = "Could not connect to the school server. Check your internet connection and retry.";
+      setBootstrapError(msg);
+      setSnackbar(msg);
     } finally {
-      setLoading(false);
+      if (reqId === bootstrapReqIdRef.current) setLoading(false);
     }
     // Stable identity: depending on `data` here made the mount effect below
     // re-run after the first load and fetch the whole workspace a second time.
@@ -207,54 +230,65 @@ export default function EduWorkspaceShell({
   );
 
   const flushOutbox = useCallback(async () => {
-    if (!data?.tenant.id || myPending.length === 0 || syncing) return;
+    const tenantId = data?.tenant.id;
+    if (!tenantId || myPending.length === 0 || syncing) return;
     setSyncing(true);
     const updates = new Map<string, QueuedTenantMutation | null>(); // null = remove
     let synced = 0;
     let failed = 0;
+    let deferred = 0;
     let sessionExpired = false;
 
-    for (const item of myPending) {
-      try {
-        const res = await fetch(item.url, {
-          method: item.method,
-          headers: {
-            "Content-Type": "application/json",
-            "Idempotency-Key": item.idempotencyKey,
-          },
-          body: JSON.stringify(item.payload),
-        });
-        if (res.ok) {
-          updates.set(item.id, null);
-          synced += 1;
-        } else if (res.status === 401) {
-          // Keep everything queued; it replays after the user signs in again.
-          sessionExpired = true;
-          break;
-        } else if (res.status >= 500) {
-          // Transient server error: leave queued for the next sync.
-        } else {
-          // Business rejection (validation, quota, locked period, conflict…):
-          // never retry automatically and never drop silently.
-          const errJson = await res.json().catch(() => ({}));
-          updates.set(item.id, {
-            ...item,
-            failedAt: new Date().toISOString(),
-            lastError: errJson.error || `Rejected by server (HTTP ${res.status}).`,
+    try {
+      for (const item of myPending) {
+        try {
+          const res = await fetch(item.url, {
+            method: item.method,
+            headers: {
+              "Content-Type": "application/json",
+              "Idempotency-Key": item.idempotencyKey,
+            },
+            body: JSON.stringify(item.payload),
           });
-          failed += 1;
+          if (res.ok) {
+            updates.set(item.id, null);
+            synced += 1;
+          } else if (res.status === 401) {
+            // Keep everything queued; it replays after the user signs in again.
+            sessionExpired = true;
+            break;
+          } else if (res.status >= 500) {
+            // Transient server error: leave queued for the next sync.
+            deferred += 1;
+          } else {
+            // Business rejection (validation, quota, locked period, conflict…):
+            // never retry automatically and never drop silently.
+            const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+            updates.set(item.id, {
+              ...item,
+              failedAt: new Date().toISOString(),
+              lastError: errJson.error || `Rejected by server (HTTP ${res.status}).`,
+            });
+            failed += 1;
+          }
+        } catch {
+          // Network error: leave queued.
+          deferred += 1;
         }
-      } catch {
-        // Network error: leave queued.
       }
-    }
 
-    const next = outbox
-      .map((i) => (updates.has(i.id) ? updates.get(i.id)! : i))
-      .filter((i): i is QueuedTenantMutation => i !== null);
-    writeTenantOutbox(data.tenant.id, next);
-    setOutbox(next);
-    setSyncing(false);
+      if (updates.size > 0) {
+        setOutbox((prev) => {
+          const next = prev
+            .map((i) => (updates.has(i.id) ? updates.get(i.id)! : i))
+            .filter((i): i is QueuedTenantMutation => i !== null);
+          writeTenantOutbox(tenantId, next);
+          return next;
+        });
+      }
+    } finally {
+      setSyncing(false);
+    }
 
     if (sessionExpired) {
       setNeedsLogin(true);
@@ -270,8 +304,12 @@ export default function EduWorkspaceShell({
       );
     } else if (synced > 0) {
       setSnackbar(`Synced ${synced} queued change${synced === 1 ? "" : "s"}.`);
+    } else if (deferred > 0) {
+      setSnackbar(
+        `Still unable to reach the server. ${deferred} queued change${deferred === 1 ? " remains" : "s remain"} saved safely on this device.`
+      );
     }
-  }, [data?.tenant.id, outbox, myPending, syncing, loadBootstrap]);
+  }, [data?.tenant.id, myPending, syncing, loadBootstrap]);
 
   // Replay the signed-in user's queue once after (re)loading the workspace.
   useEffect(() => {
@@ -322,9 +360,12 @@ export default function EduWorkspaceShell({
       label: item.label,
       userId: data.actor.id,
     };
-    const next = [...outbox, entry];
-    writeTenantOutbox(data.tenant.id, next);
-    setOutbox(next);
+    const tenantId = data.tenant.id;
+    setOutbox((prev) => {
+      const next = [...prev, entry];
+      writeTenantOutbox(tenantId, next);
+      return next;
+    });
   }
 
   async function handleLogout() {
@@ -400,16 +441,57 @@ export default function EduWorkspaceShell({
     );
   }
 
-  if (needsLogin || !data) {
+  if (needsLogin) {
     return (
       <TenantLoginForm
         boundSlug={hostTenantSlug}
         hostBranding={hostBranding}
         onSuccess={() => {
           setLoading(true);
+          setBootstrapError(null);
           void loadBootstrap();
         }}
       />
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="min-h-screen m3-expressive-canvas text-md-on-surface flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-[28px] bg-md-surface-container-lowest border border-md-outline-variant/60 shadow-(--md-elevation-3) p-6 sm:p-8 text-center space-y-4">
+          <div className="space-y-1.5">
+            <h1 className="font-display text-xl font-bold text-md-on-surface">
+              Unable to load workspace
+            </h1>
+            <p className="text-sm text-md-error" role="alert">
+              {bootstrapError || "The workspace data could not be loaded right now."}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <Button
+              variant="filled"
+              size="sm"
+              onClick={() => {
+                setLoading(true);
+                setBootstrapError(null);
+                void loadBootstrap();
+              }}
+            >
+              Retry
+            </Button>
+            <Button
+              variant="outlined"
+              size="sm"
+              onClick={() => {
+                setBootstrapError(null);
+                setNeedsLogin(true);
+              }}
+            >
+              Sign in again
+            </Button>
+          </div>
+        </div>
+      </div>
     );
   }
 

@@ -64,13 +64,16 @@ function SubjectsCard({
   }
 
   async function remove(id: string, name: string) {
-    if (!window.confirm(`Delete the subject "${name}"?`)) return;
+    if (busy || !window.confirm(`Delete the subject "${name}"?`)) return;
+    setBusy(true);
     try {
       await examApi(`/api/tenant/academics/subjects/${id}`, { method: "DELETE" });
       onNotify(`Deleted "${name}".`);
       await onChanged();
     } catch (e) {
       onNotify((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -196,7 +199,8 @@ function ClassSubjectsCard({
   }
 
   async function addGroup() {
-    if (!groupName.trim()) return;
+    if (busy || !groupName.trim()) return;
+    setBusy(true);
     try {
       await examApi("/api/tenant/academics/study-groups", { method: "POST", json: { classId, name: groupName.trim() } });
       setGroupName("");
@@ -204,17 +208,22 @@ function ClassSubjectsCard({
       await onChanged();
     } catch (e) {
       onNotify((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
 
   async function removeGroup(id: string, name: string) {
-    if (!window.confirm(`Delete study group "${name}"? Its students move to "no group".`)) return;
+    if (busy || !window.confirm(`Delete study group "${name}"? Its students move to "no group".`)) return;
+    setBusy(true);
     try {
       await examApi(`/api/tenant/academics/study-groups/${id}`, { method: "DELETE" });
       onNotify(`Deleted "${name}".`);
       await onChanged();
     } catch (e) {
       onNotify((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
 

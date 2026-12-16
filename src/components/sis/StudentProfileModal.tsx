@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Award,
   BookOpen,
@@ -131,29 +131,56 @@ export default function StudentProfileModal({
   const [actRemarks, setActRemarks] = useState("");
 
   const [saving, setSaving] = useState(false);
+  const reqIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const loadProfile = useCallback(async () => {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    const reqId = ++reqIdRef.current;
+
     setLoading(true);
     setError("");
     try {
       const res = await fetch(`/api/tenant/students/${studentId}/profile`, {
         cache: "no-store",
+        signal: ctrl.signal,
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => null)) as
+        | (Student360Profile & { error?: string; profile?: Student360Profile })
+        | null;
+      if (reqId !== reqIdRef.current) return;
       if (!res.ok) {
-        setError(json.error || "Could not load student 360° profile.");
+        setError(json?.error || `Could not load student 360° profile (HTTP ${res.status}).`);
         return;
       }
-      setProfile(json.profile as Student360Profile);
-    } catch {
-      setError("Network error while loading student profile.");
+      const nextProfile =
+        json && typeof json === "object" && "student" in json && json.student?.id
+          ? (json as Student360Profile)
+          : json?.profile && json.profile.student?.id
+          ? json.profile
+          : null;
+      if (!nextProfile) {
+        setError("Received an incomplete student dossier response. Please try again.");
+        return;
+      }
+      setProfile(nextProfile);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (reqId !== reqIdRef.current) return;
+      setError("Network error while loading student profile. Check your connection and try again.");
     } finally {
-      setLoading(false);
+      if (reqId === reqIdRef.current) setLoading(false);
     }
   }, [studentId]);
 
   useEffect(() => {
+    setProfile(null);
     void loadProfile();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [loadProfile]);
 
   const primaryGuardian = useMemo(() => {
@@ -242,15 +269,17 @@ export default function StudentProfileModal({
           followUpDate: ptmFollowUpDate || null,
         }),
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to save PTM report.");
+        onNotify(json.error || `Failed to save PTM report (HTTP ${res.status}).`);
         return;
       }
       setShowPtmForm(false);
       setEditingPtm(null);
       await loadProfile();
       onNotify(editingPtm ? "PTM report updated." : "PTM report logged.");
+    } catch {
+      onNotify("Network error while saving PTM report. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -263,14 +292,16 @@ export default function StudentProfileModal({
       const res = await fetch(`/api/tenant/students/${studentId}/ptm/${deletingPtm.id}`, {
         method: "DELETE",
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to delete PTM report.");
+        onNotify(json.error || `Failed to delete PTM report (HTTP ${res.status}).`);
         return;
       }
       setDeletingPtm(null);
       await loadProfile();
       onNotify("PTM report deleted.");
+    } catch {
+      onNotify("Network error while deleting PTM report. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -332,15 +363,17 @@ export default function StudentProfileModal({
           remarks: actRemarks,
         }),
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to save activity record.");
+        onNotify(json.error || `Failed to save activity record (HTTP ${res.status}).`);
         return;
       }
       setShowActivityForm(false);
       setEditingActivity(null);
       await loadProfile();
       onNotify(editingActivity ? "Activity record updated." : "Activity record added.");
+    } catch {
+      onNotify("Network error while saving activity record. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -354,14 +387,16 @@ export default function StudentProfileModal({
         `/api/tenant/students/${studentId}/activities/${deletingActivity.id}`,
         { method: "DELETE" }
       );
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to delete activity record.");
+        onNotify(json.error || `Failed to delete activity record (HTTP ${res.status}).`);
         return;
       }
       setDeletingActivity(null);
       await loadProfile();
       onNotify("Activity record deleted.");
+    } catch {
+      onNotify("Network error while deleting activity record. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -535,15 +570,28 @@ export default function StudentProfileModal({
               <Loader2 className="w-7 h-7 animate-spin text-md-primary" />
               <p className="text-sm">Assembling Student 360° Portfolio…</p>
             </div>
-          ) : error ? (
+          ) : !profile ? (
             <Card className="p-6 text-center space-y-3">
-              <p className="text-sm font-medium text-md-error">{error}</p>
+              <p className="text-sm font-medium text-md-error" role="alert">
+                {error || "Student dossier could not be displayed."}
+              </p>
               <Button variant="tonal" size="sm" onClick={() => void loadProfile()}>
                 Try Again
               </Button>
             </Card>
-          ) : !profile ? null : (
+          ) : (
             <>
+              {error && (
+                <div
+                  className="rounded-2xl border border-md-error/30 bg-md-error-container/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-md-error"
+                  role="alert"
+                >
+                  <span>{error}</span>
+                  <Button variant="text" size="sm" onClick={() => void loadProfile()}>
+                    Retry
+                  </Button>
+                </div>
+              )}
               {/* ===================== OVERVIEW TAB ===================== */}
               {tab === "OVERVIEW" && (
                 <div className="space-y-5">

@@ -67,13 +67,15 @@ export default function LedgerView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ periodKey, isLocked }),
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to update fiscal period.");
+        onNotify(json.error || `Failed to update fiscal period (HTTP ${res.status}).`);
         return;
       }
       await onReload();
       onNotify(`Fiscal period ${periodKey} ${isLocked ? "locked" : "reopened"}.`);
+    } catch {
+      onNotify("Network error while updating fiscal period. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -91,13 +93,15 @@ export default function LedgerView({
           reason: `Append-only reversal of ${voucherNo}`,
         }),
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to reverse journal entry.");
+        onNotify(json.error || `Failed to reverse journal entry (HTTP ${res.status}).`);
         return;
       }
       await onReload();
       onNotify(`Posted append-only reversal for ${voucherNo}.`);
+    } catch {
+      onNotify("Network error while reversing journal entry. Please try again.");
     } finally {
       setBusy(false);
     }

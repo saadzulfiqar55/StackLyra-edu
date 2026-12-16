@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { PageHeader, SegmentedButton } from "@/components/ui/m3";
+import { Button, Card, PageHeader, SegmentedButton } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import { examApi, type AcademicsOverview, type ExamTerm } from "./exam-api";
@@ -26,15 +26,23 @@ export default function ExamsView({
 
   const [tab, setTab] = useState<SubTab>(canEnterMarks && !canManage ? "MARKS" : "RESULTS");
   const [overview, setOverview] = useState<AcademicsOverview | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewError, setOverviewError] = useState("");
   const [terms, setTerms] = useState<ExamTerm[]>([]);
   const [yearName, setYearName] = useState("");
   const [termId, setTermId] = useState("");
 
   const loadOverview = useCallback(async () => {
+    setOverviewLoading(true);
+    setOverviewError("");
     try {
       setOverview(await examApi<AcademicsOverview>("/api/tenant/academics"));
     } catch (e) {
-      onNotify((e as Error).message);
+      const msg = (e as Error).message || "Could not load academic setup.";
+      setOverviewError(msg);
+      onNotify(msg);
+    } finally {
+      setOverviewLoading(false);
     }
   }, [onNotify]);
 
@@ -89,6 +97,22 @@ export default function ExamsView({
       )}
       {tab === "MARKS" && (
         <MarksPanel terms={terms} termId={termId} onSelectTerm={setTermId} canManage={canManage} onNotify={onNotify} />
+      )}
+      {(tab === "EXAMS" || tab === "STUDIO" || tab === "SETUP") && !overview && (
+        <Card className="space-y-2.5">
+          {overviewLoading ? (
+            <p className="text-sm text-md-on-surface-variant">Loading academic setup…</p>
+          ) : (
+            <>
+              <p className="text-sm font-medium text-md-error" role="alert">
+                {overviewError || "Could not load academic setup."}
+              </p>
+              <Button variant="tonal" size="sm" onClick={() => void loadOverview()}>
+                Retry
+              </Button>
+            </>
+          )}
+        </Card>
       )}
       {tab === "EXAMS" && overview && (
         <ExamsPanel

@@ -171,6 +171,7 @@ export default function PlatformAdminShell() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(false);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
   const [data, setData] = useState<PlatformOverviewPayload | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -257,13 +258,32 @@ export default function PlatformAdminShell() {
       const res = await fetch("/api/platform/overview", { cache: "no-store" });
       if (res.status === 401) {
         setNeedsAuth(true);
+        setOverviewError(null);
         setData(null);
         return;
       }
-      if (!res.ok) return;
-      const json = (await res.json()) as PlatformOverviewPayload;
+      const json = (await res.json().catch(() => null)) as
+        | (PlatformOverviewPayload & { error?: string })
+        | null;
+      if (!res.ok) {
+        const msg = json?.error || `Failed to load platform overview (HTTP ${res.status}).`;
+        setOverviewError(msg);
+        setSnackbar(msg);
+        return;
+      }
+      if (!json || !json.admin) {
+        const msg = "Received an unexpected response from the platform server.";
+        setOverviewError(msg);
+        setSnackbar(msg);
+        return;
+      }
       setData(json);
       setNeedsAuth(false);
+      setOverviewError(null);
+    } catch {
+      const msg = "Network error while loading platform overview. Check your connection and retry.";
+      setOverviewError(msg);
+      setSnackbar(msg);
     } finally {
       setLoading(false);
     }
@@ -292,21 +312,24 @@ export default function PlatformAdminShell() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setAuthError(json.error || "Sign in failed.");
+        setAuthError(json.error || `Sign in failed (HTTP ${res.status}).`);
         return;
       }
       setPassword("");
       await loadOverview();
+    } catch {
+      setAuthError("Network error while signing in. Please try again.");
     } finally {
       setBusy(false);
     }
   }
 
   async function handleLogout() {
-    await fetch("/api/auth/platform/login", { method: "DELETE" });
+    await fetch("/api/auth/platform/login", { method: "DELETE" }).catch(() => undefined);
     setNeedsAuth(true);
+    setOverviewError(null);
     setData(null);
   }
 
@@ -380,14 +403,16 @@ export default function PlatformAdminShell() {
           billingCycle: editTenantCycle,
         }),
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setSnackbar(json.error || "Failed to update tenant.");
+        setSnackbar(json.error || `Failed to update tenant (HTTP ${res.status}).`);
         return;
       }
       setEditingTenant(null);
       await loadOverview();
       setSnackbar(`Updated "${editTenantName}".`);
+    } catch {
+      setSnackbar("Network error while updating tenant.");
     } finally {
       setBusy(false);
     }
@@ -400,14 +425,16 @@ export default function PlatformAdminShell() {
       const res = await fetch(`/api/platform/tenants/${deletingTenant.id}`, {
         method: "DELETE",
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setSnackbar(json.error || "Failed to delete tenant.");
+        setSnackbar(json.error || `Failed to delete tenant (HTTP ${res.status}).`);
         return;
       }
       setDeletingTenant(null);
       await loadOverview();
       setSnackbar(`Deleted school "${deletingTenant.name}".`);
+    } catch {
+      setSnackbar("Network error while deleting tenant.");
     } finally {
       setBusy(false);
     }
@@ -417,7 +444,7 @@ export default function PlatformAdminShell() {
     tenantId: string,
     payload: Record<string, unknown>,
     successMsg: string
-  ) {
+  ): Promise<boolean> {
     setBusy(true);
     try {
       const res = await fetch(`/api/platform/tenants/${tenantId}/action`, {
@@ -425,13 +452,17 @@ export default function PlatformAdminShell() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setSnackbar(json.error || "Action failed.");
-        return;
+        setSnackbar(json.error || `Action failed (HTTP ${res.status}).`);
+        return false;
       }
       await loadOverview();
       setSnackbar(successMsg);
+      return true;
+    } catch {
+      setSnackbar("Network error while running tenant action.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -452,9 +483,9 @@ export default function PlatformAdminShell() {
               : `IBFT reference rejected by ${data?.admin.fullName || "Platform Admin"}`,
         }),
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setSnackbar(json.error || "Failed to process IBFT invoice.");
+        setSnackbar(json.error || `Failed to process IBFT invoice (HTTP ${res.status}).`);
         return;
       }
       await loadOverview();
@@ -463,6 +494,8 @@ export default function PlatformAdminShell() {
           ? "IBFT payment approved and school activated."
           : "IBFT invoice rejected."
       );
+    } catch {
+      setSnackbar("Network error while processing IBFT invoice.");
     } finally {
       setBusy(false);
     }
@@ -472,6 +505,44 @@ export default function PlatformAdminShell() {
     return (
       <div className="min-h-screen bg-md-surface flex items-center justify-center">
         <Loader2 className="w-6 h-6 animate-spin text-md-primary" />
+      </div>
+    );
+  }
+
+  if (!needsAuth && !data) {
+    return (
+      <div className="min-h-screen m3-expressive-canvas text-md-on-surface flex items-center justify-center p-4">
+        <Card className="w-full max-w-md space-y-4 text-center rounded-[32px] shadow-(--md-elevation-3)">
+          <h1 className="font-display text-xl font-bold text-md-on-surface">
+            Unable to load Platform Control Plane
+          </h1>
+          <p className="text-sm text-md-error" role="alert">
+            {overviewError || "Could not load platform data right now."}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <Button
+              variant="filled"
+              size="sm"
+              onClick={() => {
+                setLoading(true);
+                setOverviewError(null);
+                void loadOverview();
+              }}
+            >
+              Retry
+            </Button>
+            <Button
+              variant="outlined"
+              size="sm"
+              onClick={() => {
+                setOverviewError(null);
+                setNeedsAuth(true);
+              }}
+            >
+              Sign In
+            </Button>
+          </div>
+        </Card>
       </div>
     );
   }
@@ -1158,7 +1229,7 @@ export default function PlatformAdminShell() {
                     }
                     parsedVal = n;
                   }
-                  await runTenantAction(
+                  const ok = await runTenantAction(
                     overrideTenantId,
                     {
                       action: "SET_OVERRIDE",
@@ -1168,7 +1239,7 @@ export default function PlatformAdminShell() {
                     },
                     `Applied entitlement override ${overrideKey}.`
                   );
-                  setOverrideTenantId(null);
+                  if (ok) setOverrideTenantId(null);
                 }}
               >
                 Apply Override

@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCheck, ChevronLeft, Save } from "lucide-react";
 import { Button, Card, CompactSelect, EmptyState, OutlinedTextField, SegmentedButton, StatusChip } from "@/components/ui/m3";
-import { examApi } from "@/components/exams/exam-api";
+import { examApi, isAbortError } from "@/components/exams/exam-api";
 import { schoolTodayIso } from "@/core/time";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 
@@ -48,36 +48,70 @@ export default function LectureAttendancePanel({
   const [date, setDate] = useState(today());
   const [sectionId, setSectionId] = useState("");
   const [list, setList] = useState<{ dayName: string; lectures: Lecture[] } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [openingSlotId, setOpeningSlotId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<LectureSheet | null>(null);
   const [marks, setMarks] = useState<Record<string, Status>>({});
   const [saving, setSaving] = useState(false);
+  const listAbortRef = React.useRef<AbortController | null>(null);
+  const openAbortRef = React.useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    listAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    listAbortRef.current = ctrl;
+    setLoading(true);
+    setLoadError("");
     try {
       const q = new URLSearchParams({ date });
       if (sectionId) q.set("sectionId", sectionId);
-      setList(await examApi<{ dayName: string; lectures: Lecture[] }>(`/api/tenant/attendance/lectures?${q}`));
+      const dataRes = await examApi<{ dayName: string; lectures: Lecture[] }>(
+        `/api/tenant/attendance/lectures?${q}`,
+        { signal: ctrl.signal }
+      );
+      setList(dataRes);
     } catch (e) {
-      onNotify((e as Error).message);
-      setList({ dayName: "", lectures: [] });
+      if (isAbortError(e)) return;
+      const msg = (e as Error).message || "Could not load scheduled classes.";
+      setLoadError(msg);
+      setList(null);
+      onNotify(msg);
+    } finally {
+      if (!ctrl.signal.aborted) setLoading(false);
     }
   }, [date, sectionId, onNotify]);
 
   useEffect(() => {
     setSheet(null);
     void load();
+    return () => {
+      listAbortRef.current?.abort();
+      openAbortRef.current?.abort();
+    };
   }, [load]);
 
   async function open(slotId: string) {
+    if (openingSlotId === slotId) return;
+    openAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    openAbortRef.current = ctrl;
+    setOpeningSlotId(slotId);
     try {
-      const s = await examApi<LectureSheet>(`/api/tenant/attendance/lectures/${slotId}?date=${date}`);
+      const s = await examApi<LectureSheet>(
+        `/api/tenant/attendance/lectures/${slotId}?date=${date}`,
+        { signal: ctrl.signal }
+      );
       const init: Record<string, Status> = {};
       for (const r of s.roster) init[r.studentId] = "PRESENT";
       for (const r of s.records) init[r.studentId] = r.status;
       setMarks(init);
       setSheet(s);
     } catch (e) {
+      if (isAbortError(e)) return;
       onNotify((e as Error).message);
+    } finally {
+      if (!ctrl.signal.aborted) setOpeningSlotId(null);
     }
   }
 
@@ -182,9 +216,18 @@ export default function LectureAttendancePanel({
         {list && <StatusChip label={`${list.dayName}: ${list.lectures.length} ${list.lectures.length === 1 ? "class" : "classes"}`} variant="primary" />}
       </div>
 
-      {list === null ? (
+      {loading && list === null ? (
         <p className="text-sm text-md-on-surface-variant">Loading…</p>
-      ) : list.lectures.length === 0 ? (
+      ) : loadError && list === null ? (
+        <div className="space-y-2.5">
+          <p className="text-sm font-medium text-md-error" role="alert">
+            {loadError}
+          </p>
+          <Button variant="tonal" size="sm" onClick={() => void load()}>
+            Retry
+          </Button>
+        </div>
+      ) : !list || list.lectures.length === 0 ? (
         <EmptyState
           title={isTeacher ? "You have no classes on this day" : "No classes on this day"}
           subtitle="Subject-wise attendance follows the active timetable. Set it up under Timetable."

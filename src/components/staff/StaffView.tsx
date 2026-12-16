@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { PageHeader, SegmentedButton } from "@/components/ui/m3";
+import { Button, Card, PageHeader, SegmentedButton } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { schoolInfoFromBootstrap } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
@@ -22,20 +22,29 @@ export default function StaffView({
   onNotify: (msg: string) => void;
 }) {
   const role = data.actor.role;
+  const payrollFeatureEnabled = Boolean(data.entitlements.features.payroll);
   const canManageStaff = hasTenantPermission(role, "staff:manage");
   const canMarkAttendance = hasTenantPermission(role, "staff:attendance:mark");
-  const canViewPayroll = hasTenantPermission(role, "payroll:view");
-  const canManagePayroll = hasTenantPermission(role, "payroll:manage");
+  const canViewPayroll = payrollFeatureEnabled && hasTenantPermission(role, "payroll:view");
+  const canManagePayroll = payrollFeatureEnabled && hasTenantPermission(role, "payroll:manage");
 
   const [tab, setTab] = useState<SubTab>("STAFF");
   const [directory, setDirectory] = useState<StaffDirectory | null>(null);
+  const [dirLoading, setDirLoading] = useState(true);
+  const [dirError, setDirError] = useState("");
   const school = schoolInfoFromBootstrap(data);
 
   const loadDirectory = useCallback(async () => {
+    setDirLoading(true);
+    setDirError("");
     try {
       setDirectory(await staffApi<StaffDirectory>("/api/tenant/staff"));
     } catch (e) {
-      onNotify((e as Error).message);
+      const msg = (e as Error).message || "Could not load staff directory.";
+      setDirError(msg);
+      onNotify(msg);
+    } finally {
+      setDirLoading(false);
     }
   }, [onNotify]);
 
@@ -66,23 +75,36 @@ export default function StaffView({
         }
         actions={<SegmentedButton value={tab} onChange={setTab} options={tabs} />}
       />
-      {tab === "STAFF" && (
-        <StaffDirectoryPanel
-          directory={directory}
-          school={school}
-          canManageStaff={canManageStaff}
-          canManagePayroll={canManagePayroll}
-          onReload={loadDirectory}
-          onNotify={onNotify}
-        />
-      )}
-      {tab === "ATTENDANCE" && <StaffAttendancePanel school={school} canMark={canMarkAttendance} onNotify={onNotify} />}
-      {tab === "PAYROLL" && canViewPayroll && <PayrollPanel school={school} canManage={canManagePayroll} onNotify={onNotify} />}
-      {tab === "ADVANCES" && canViewPayroll && (
-        <AdvancesPanel directory={directory} canManage={canManagePayroll} onReload={loadDirectory} onNotify={onNotify} />
-      )}
-      {tab === "HEADS" && canViewPayroll && (
-        <SalaryHeadsPanel directory={directory} canManage={canManagePayroll} onReload={loadDirectory} onNotify={onNotify} />
+      {dirError && !directory && !dirLoading && (tab === "STAFF" || tab === "HEADS") ? (
+        <Card className="space-y-2.5">
+          <p className="text-sm font-medium text-md-error" role="alert">
+            {dirError}
+          </p>
+          <Button variant="tonal" size="sm" onClick={() => void loadDirectory()}>
+            Retry
+          </Button>
+        </Card>
+      ) : (
+        <>
+          {tab === "STAFF" && (
+            <StaffDirectoryPanel
+              directory={directory}
+              school={school}
+              canManageStaff={canManageStaff}
+              canManagePayroll={canManagePayroll}
+              onReload={loadDirectory}
+              onNotify={onNotify}
+            />
+          )}
+          {tab === "ATTENDANCE" && <StaffAttendancePanel school={school} canMark={canMarkAttendance} onNotify={onNotify} />}
+          {tab === "PAYROLL" && canViewPayroll && <PayrollPanel school={school} canManage={canManagePayroll} onNotify={onNotify} />}
+          {tab === "ADVANCES" && canViewPayroll && (
+            <AdvancesPanel directory={directory} canManage={canManagePayroll} onReload={loadDirectory} onNotify={onNotify} />
+          )}
+          {tab === "HEADS" && canViewPayroll && (
+            <SalaryHeadsPanel directory={directory} canManage={canManagePayroll} onReload={loadDirectory} onNotify={onNotify} />
+          )}
+        </>
       )}
     </div>
   );

@@ -45,6 +45,8 @@ function DailyAttendance({
   const [sectionId, setSectionId] = useState(data.sections[0]?.id || "");
   const [date, setDate] = useState(() => schoolTodayIso());
   const [marks, setMarks] = useState<Record<string, AttendanceStatus>>({});
+  const [loadingSection, setLoadingSection] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
 
@@ -57,13 +59,13 @@ function DailyAttendance({
           date
         )}&sectionId=${encodeURIComponent(sectionId)}`
       );
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as AttendanceReportPayload & { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to generate daily attendance PDF.");
+        onNotify(json.error || `Failed to generate daily attendance PDF (HTTP ${res.status}).`);
         return;
       }
       const { downloadAttendanceReportPdf } = await import("@/lib/pdf");
-      downloadAttendanceReportPdf(json as AttendanceReportPayload);
+      downloadAttendanceReportPdf(json);
       onNotify(`Downloaded daily attendance PDF (${date}).`);
     } catch {
       onNotify("Could not generate PDF. Check your connection.");
@@ -83,9 +85,12 @@ function DailyAttendance({
   // Hydrate crash-safe local draft or server state for selected section & date
   useEffect(() => {
     if (!sectionId) return;
+    const ctrl = new AbortController();
     let active = true;
 
     async function loadSection() {
+      setLoadingSection(true);
+      setLoadError("");
       const { attendanceDraftKey } = tenantStorageKeys(data.tenant.id);
       const draft = await readDurableTenantSnapshotAsync<{
         sectionId: string;
@@ -93,40 +98,62 @@ function DailyAttendance({
         marks: Record<string, AttendanceStatus>;
       }>(data.tenant.id, attendanceDraftKey);
 
-      if (active && draft && draft.sectionId === sectionId && draft.date === date) {
-        setMarks(draft.marks);
+      const hasMatchingDraft = Boolean(draft && draft.sectionId === sectionId && draft.date === date);
+      if (active) {
+        if (hasMatchingDraft && draft) {
+          setMarks(draft.marks);
+        } else {
+          const init: Record<string, AttendanceStatus> = {};
+          for (const s of sectionStudents) init[s.id] = "PRESENT";
+          setMarks(init);
+        }
       }
 
       try {
         const res = await fetch(
           `/api/tenant/attendance?sectionId=${encodeURIComponent(
             sectionId
-          )}&date=${encodeURIComponent(date)}`
+          )}&date=${encodeURIComponent(date)}`,
+          { signal: ctrl.signal }
         );
-        if (res.ok && active) {
-          const json = (await res.json()) as {
-            records: Array<{ studentId: string; status: AttendanceStatus }>;
-          };
-          if (json.records.length > 0) {
-            const next: Record<string, AttendanceStatus> = {};
-            for (const r of json.records) {
-              next[r.studentId] = r.status;
-            }
-            setMarks(next);
-          } else if (!draft || draft.sectionId !== sectionId || draft.date !== date) {
-            const init: Record<string, AttendanceStatus> = {};
-            for (const s of sectionStudents) init[s.id] = "PRESENT";
-            setMarks(init);
-          }
+        const json = (await res.json().catch(() => null)) as {
+          error?: string;
+          records?: Array<{ studentId: string; status: AttendanceStatus }>;
+        } | null;
+        if (!active) return;
+        if (!res.ok) {
+          setLoadError(json?.error || `Could not load saved roll call (HTTP ${res.status}).`);
+          return;
         }
-      } catch {
-        // Offline: keep draft
+        if (json?.records && json.records.length > 0) {
+          const next: Record<string, AttendanceStatus> = {};
+          for (const r of json.records) {
+            next[r.studentId] = r.status;
+          }
+          setMarks(next);
+        } else if (!hasMatchingDraft) {
+          const init: Record<string, AttendanceStatus> = {};
+          for (const s of sectionStudents) init[s.id] = "PRESENT";
+          setMarks(init);
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (active) {
+          setLoadError(
+            hasMatchingDraft
+              ? "Offline: showing local draft for this section."
+              : "Offline: could not check server roll call. Marks will queue when saved."
+          );
+        }
+      } finally {
+        if (active) setLoadingSection(false);
       }
     }
 
     void loadSection();
     return () => {
       active = false;
+      ctrl.abort();
     };
   }, [sectionId, date, data.tenant.id, sectionStudents]);
 
@@ -166,27 +193,32 @@ function DailyAttendance({
     const idempotencyKey = `att-${sectionId}-${date}`;
     setSaving(true);
     try {
-      const res = await fetch("/api/tenant/attendance", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json();
+      let res: Response;
+      try {
+        res = await fetch("/api/tenant/attendance", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      } catch {
+        onEnqueueOffline({
+          url: "/api/tenant/attendance",
+          method: "POST",
+          payload,
+          idempotencyKey,
+          label: `Attendance ${date} (${sectionStudents.length} students)`,
+        });
+        onNotify("Offline: roll call saved to tenant outbox and will sync automatically.");
+        return;
+      }
+
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to save attendance.");
+        onNotify(json.error || `Failed to save attendance (HTTP ${res.status}).`);
         return;
       }
       await onReload();
       onNotify(`Attendance saved for ${sectionStudents.length} students.`);
-    } catch {
-      onEnqueueOffline({
-        url: "/api/tenant/attendance",
-        method: "POST",
-        payload,
-        idempotencyKey,
-        label: `Attendance ${date} (${sectionStudents.length} students)`,
-      });
-      onNotify("Offline: roll call saved to tenant outbox and will sync automatically.");
     } finally {
       setSaving(false);
     }
@@ -207,6 +239,9 @@ function DailyAttendance({
         subtitle="Fast roll call with automatic IndexedDB + localStorage crash-safe draft & offline outbox"
         actions={
           <div className="flex items-center gap-2.5 flex-wrap">
+            {loadingSection && (
+              <span className="text-xs text-md-on-surface-variant">Loading roll call…</span>
+            )}
             <Button
               variant="outlined"
               icon={<FileDown className="w-4 h-4" />}
@@ -234,6 +269,15 @@ function DailyAttendance({
           </div>
         }
       />
+
+      {loadError && (
+        <div
+          className="rounded-2xl border border-md-warning/40 bg-md-warning-container/40 px-4 py-2.5 text-xs text-md-on-warning-container"
+          role="status"
+        >
+          {loadError}
+        </div>
+      )}
 
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center gap-4">

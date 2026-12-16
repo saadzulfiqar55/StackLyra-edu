@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Lock, Plus, Printer, Save, Send, Trash2, Unlock, Wand2 } from "lucide-react";
 import { Button, Card, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
-import { examApi, inputClass, type AcademicsOverview, type ExamPaper, type ExamTerm } from "./exam-api";
+import { examApi, inputClass, isAbortError, type AcademicsOverview, type ExamPaper, type ExamTerm } from "./exam-api";
 
 type PaperDraft = Pick<ExamPaper, "totalMarks" | "passMarks" | "examDate" | "startTime" | "endTime" | "teacherUserId" | "syllabus">;
 
@@ -33,24 +33,48 @@ export default function ExamsPanel({
   const [newEnd, setNewEnd] = useState("");
   const [classId, setClassId] = useState(data.classes[0]?.id ?? "");
   const [papers, setPapers] = useState<ExamPaper[]>([]);
+  const [papersLoading, setPapersLoading] = useState(false);
+  const [papersError, setPapersError] = useState("");
   const [drafts, setDrafts] = useState<Record<string, PaperDraft>>({});
   const [totalMarks, setTotalMarks] = useState("100");
   const [passPercent, setPassPercent] = useState("33");
   const [busy, setBusy] = useState(false);
+  const papersAbortRef = React.useRef<AbortController | null>(null);
 
   const loadPapers = useCallback(async () => {
-    if (!termId || !classId) return setPapers([]);
+    papersAbortRef.current?.abort();
+    if (!termId || !classId) {
+      setPapers([]);
+      setPapersError("");
+      setPapersLoading(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    papersAbortRef.current = ctrl;
+    setPapersLoading(true);
+    setPapersError("");
+    setPapers([]);
+    setDrafts({});
     try {
-      const res = await examApi<{ papers: ExamPaper[] }>(`/api/tenant/exams/${termId}/papers?classId=${classId}`);
+      const res = await examApi<{ papers: ExamPaper[] }>(
+        `/api/tenant/exams/${termId}/papers?classId=${classId}`,
+        { signal: ctrl.signal }
+      );
       setPapers(res.papers);
       setDrafts({});
     } catch (e) {
-      onNotify((e as Error).message);
+      if (isAbortError(e)) return;
+      const msg = (e as Error).message || "Could not load exam papers.";
+      setPapersError(msg);
+      onNotify(msg);
+    } finally {
+      if (!ctrl.signal.aborted) setPapersLoading(false);
     }
   }, [termId, classId, onNotify]);
 
   useEffect(() => {
     void loadPapers();
+    return () => papersAbortRef.current?.abort();
   }, [loadPapers]);
 
   async function run<T>(fn: () => Promise<T>, ok: string, after?: () => Promise<void>) {
@@ -272,7 +296,18 @@ export default function ExamsPanel({
             </Button>
           </div>
 
-          {papers.length === 0 ? (
+          {papersLoading ? (
+            <p className="text-sm text-md-on-surface-variant">Loading papers…</p>
+          ) : papersError ? (
+            <div className="space-y-2">
+              <p className="text-sm font-medium text-md-error" role="alert">
+                {papersError}
+              </p>
+              <Button variant="tonal" size="sm" onClick={() => void loadPapers()}>
+                Retry
+              </Button>
+            </div>
+          ) : papers.length === 0 ? (
             <p className="text-sm text-md-on-surface-variant">
               No papers for this class yet. Make sure the class has subjects (Setup tab), then create papers.
             </p>

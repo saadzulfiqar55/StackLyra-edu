@@ -41,30 +41,53 @@ export default function PayrollPanel({
   onNotify: (msg: string) => void;
 }) {
   const [runs, setRuns] = useState<PayrollRunSummary[] | null>(null);
+  const [runsLoading, setRunsLoading] = useState(true);
+  const [runsError, setRunsError] = useState("");
   const [runId, setRunId] = useState("");
   const [detail, setDetail] = useState<PayrollRunDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
   const [month, setMonth] = useState(previousMonthKey());
   const [deductAbsences, setDeductAbsences] = useState(true);
   const [adjust, setAdjust] = useState<Record<string, Adjust>>({});
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<null | "FINALIZE" | "DELETE" | "REOPEN">(null);
   const [pay, setPay] = useState<null | { slips: Payslip[]; amount: string; mode: PaymentMode; date: string; ref: string; idempotencyKey: string }>(null);
+  const detailAbortRef = React.useRef<AbortController | null>(null);
 
   const loadRuns = useCallback(async () => {
+    setRunsLoading(true);
+    setRunsError("");
     try {
       const res = await staffApi<{ runs: PayrollRunSummary[] }>("/api/tenant/payroll/runs");
       setRuns(res.runs);
       setRunId((cur) => (cur && res.runs.some((r) => r.id === cur) ? cur : res.runs[0]?.id ?? ""));
     } catch (e) {
-      onNotify((e as Error).message);
-      setRuns([]);
+      const msg = (e as Error).message || "Could not load payroll runs.";
+      setRunsError(msg);
+      onNotify(msg);
+    } finally {
+      setRunsLoading(false);
     }
   }, [onNotify]);
 
   const loadDetail = useCallback(async () => {
-    if (!runId) return setDetail(null);
+    detailAbortRef.current?.abort();
+    if (!runId) {
+      setDetail(null);
+      setDetailError("");
+      setDetailLoading(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    detailAbortRef.current = ctrl;
+    setDetailLoading(true);
+    setDetailError("");
+    setDetail(null);
     try {
-      const res = await staffApi<PayrollRunDetail>(`/api/tenant/payroll/runs/${runId}`);
+      const res = await staffApi<PayrollRunDetail>(`/api/tenant/payroll/runs/${runId}`, {
+        signal: ctrl.signal,
+      });
       setDetail(res);
       setAdjust(
         Object.fromEntries(
@@ -81,7 +104,12 @@ export default function PayrollPanel({
         )
       );
     } catch (e) {
-      onNotify((e as Error).message);
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      const msg = (e as Error).message || "Could not load payroll details.";
+      setDetailError(msg);
+      onNotify(msg);
+    } finally {
+      if (!ctrl.signal.aborted) setDetailLoading(false);
     }
   }, [runId, onNotify]);
 
@@ -90,6 +118,7 @@ export default function PayrollPanel({
   }, [loadRuns]);
   useEffect(() => {
     void loadDetail();
+    return () => detailAbortRef.current?.abort();
   }, [loadDetail]);
 
   const refresh = async () => {
@@ -222,7 +251,33 @@ export default function PayrollPanel({
         </div>
       </Card>
 
-      {!detail ? (
+      {runsLoading && runs === null ? (
+        <Card>
+          <p className="text-sm text-md-on-surface-variant">Loading payroll runs…</p>
+        </Card>
+      ) : runsError && runs === null ? (
+        <Card className="space-y-2.5">
+          <p className="text-sm font-medium text-md-error" role="alert">
+            {runsError}
+          </p>
+          <Button variant="tonal" size="sm" onClick={() => void loadRuns()}>
+            Retry
+          </Button>
+        </Card>
+      ) : detailLoading && !detail ? (
+        <Card>
+          <p className="text-sm text-md-on-surface-variant">Loading payroll sheet…</p>
+        </Card>
+      ) : detailError && !detail ? (
+        <Card className="space-y-2.5">
+          <p className="text-sm font-medium text-md-error" role="alert">
+            {detailError}
+          </p>
+          <Button variant="tonal" size="sm" onClick={() => void loadDetail()}>
+            Retry
+          </Button>
+        </Card>
+      ) : !detail ? (
         <Card>
           <EmptyState
             title={runs?.length ? "Choose a payroll month" : "No payroll yet"}

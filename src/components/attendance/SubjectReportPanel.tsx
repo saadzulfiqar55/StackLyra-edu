@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { FileDown } from "lucide-react";
 import { Button, Card, CompactSelect, EmptyState } from "@/components/ui/m3";
-import { examApi, inputClass } from "@/components/exams/exam-api";
+import { examApi, inputClass, isAbortError } from "@/components/exams/exam-api";
 import { schoolTodayIso } from "@/core/time";
 import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
@@ -35,19 +35,34 @@ export default function SubjectReportPanel({ data, onNotify }: { data: Workspace
   const [month, setMonth] = useState(() => schoolTodayIso().slice(0, 7));
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     if (!sectionId || !month) return;
+    const ctrl = new AbortController();
     const { from, to } = monthRange(month);
     setLoading(true);
-    examApi<Report>(`/api/tenant/attendance/subject-report?sectionId=${sectionId}&from=${from}&to=${to}`)
-      .then(setReport)
+    setLoadError("");
+    examApi<Report>(
+      `/api/tenant/attendance/subject-report?sectionId=${sectionId}&from=${from}&to=${to}`,
+      { signal: ctrl.signal }
+    )
+      .then((res) => {
+        setReport(res);
+      })
       .catch((e) => {
-        onNotify((e as Error).message);
+        if (isAbortError(e)) return;
+        const msg = (e as Error).message || "Could not load subject attendance report.";
+        setLoadError(msg);
+        onNotify(msg);
         setReport(null);
       })
-      .finally(() => setLoading(false));
-  }, [sectionId, month, onNotify]);
+      .finally(() => {
+        if (!ctrl.signal.aborted) setLoading(false);
+      });
+    return () => ctrl.abort();
+  }, [sectionId, month, retryTick, onNotify]);
 
   const sectionOptions = useMemo(() => {
     const cls = new Map(data.classes.map((c) => [c.id, c.name]));
@@ -93,6 +108,15 @@ export default function SubjectReportPanel({ data, onNotify }: { data: Workspace
 
       {loading && !report ? (
         <p className="text-sm text-md-on-surface-variant">Loading…</p>
+      ) : loadError && !report ? (
+        <div className="space-y-2.5">
+          <p className="text-sm font-medium text-md-error" role="alert">
+            {loadError}
+          </p>
+          <Button variant="tonal" size="sm" onClick={() => setRetryTick((t) => t + 1)}>
+            Retry
+          </Button>
+        </div>
       ) : !report || report.subjects.length === 0 ? (
         <EmptyState title="No subject attendance this month" subtitle="It appears here once teachers mark attendance for their periods." />
       ) : (

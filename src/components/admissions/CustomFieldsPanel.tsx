@@ -19,16 +19,24 @@ const TYPE_LABEL: Record<CustomField["fieldType"], string> = { TEXT: "Text", NUM
 /** School-defined extra fields on student records (e.g. Transport route, House, Religion). */
 export default function CustomFieldsPanel({ onNotify }: { onNotify: (m: string) => void }) {
   const [fields, setFields] = useState<CustomField[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [editing, setEditing] = useState<{ id?: string; label: string; fieldType: CustomField["fieldType"]; options: string; isActive: boolean } | null>(null);
   const [deleting, setDeleting] = useState<CustomField | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
     try {
       setFields((await admApi<{ fields: CustomField[] }>("/api/tenant/custom-fields")).fields);
     } catch (e) {
-      onNotify((e as Error).message);
+      const msg = (e as Error).message || "Could not load extra student fields.";
+      setLoadError(msg);
+      onNotify(msg);
+    } finally {
+      setLoading(false);
     }
   }, [onNotify]);
   useEffect(() => {
@@ -68,8 +76,17 @@ export default function CustomFieldsPanel({ onNotify }: { onNotify: (m: string) 
           Add field
         </Button>
       </div>
-      {fields === null ? (
+      {loading && fields === null ? (
         <p className="text-sm text-md-on-surface-variant">Loading…</p>
+      ) : fields === null ? (
+        <div className="space-y-2.5">
+          <p className="text-sm text-md-error font-medium" role="alert">
+            {loadError || "Could not load extra student fields."}
+          </p>
+          <Button variant="tonal" size="sm" onClick={() => void load()}>
+            Retry
+          </Button>
+        </div>
       ) : fields.length === 0 ? (
         <EmptyState title="No extra fields" subtitle="Add up to 30 fields." />
       ) : (

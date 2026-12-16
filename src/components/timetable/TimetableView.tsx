@@ -8,6 +8,7 @@ import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import BellSchedulePanel from "./BellSchedulePanel";
 import ClassTimetablePanel from "./ClassTimetablePanel";
 import TeacherTimetablePanel from "./TeacherTimetablePanel";
+import { isAbortError } from "@/components/exams/exam-api";
 import {
   DAY_NAMES,
   DAY_SHORT,
@@ -25,16 +26,23 @@ export default function TimetableView({ data, onNotify }: { data: WorkspaceBoots
   const isTeacher = data.actor.role === "TEACHER";
 
   const [list, setList] = useState<TimetableSummary[] | null>(null);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState("");
   const [timetableId, setTimetableId] = useState("");
   const [detail, setDetail] = useState<TimetableDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
   const [tab, setTab] = useState<SubTab>(isTeacher ? "TEACHERS" : "CLASSES");
   const [sectionId, setSectionId] = useState("");
   const [teacherId, setTeacherId] = useState(isTeacher ? data.actor.id : "");
   const [creating, setCreating] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+  const detailAbortRef = React.useRef<AbortController | null>(null);
 
   const loadList = useCallback(async () => {
+    setListLoading(true);
+    setListError("");
     try {
       const res = await ttApi<{ timetables: TimetableSummary[] }>("/api/tenant/timetable");
       setList(res.timetables);
@@ -42,23 +50,41 @@ export default function TimetableView({ data, onNotify }: { data: WorkspaceBoots
         cur && res.timetables.some((t) => t.id === cur) ? cur : (res.timetables.find((t) => t.isActive) ?? res.timetables[0])?.id ?? ""
       );
     } catch (e) {
-      onNotify((e as Error).message);
-      setList([]);
+      const msg = (e as Error).message || "Could not load timetables.";
+      setListError(msg);
+      onNotify(msg);
+    } finally {
+      setListLoading(false);
     }
   }, [onNotify]);
 
   const loadDetail = useCallback(async () => {
+    detailAbortRef.current?.abort();
     if (!timetableId) {
       setDetail(null);
+      setDetailError("");
+      setDetailLoading(false);
       return;
     }
+    const ctrl = new AbortController();
+    detailAbortRef.current = ctrl;
+    setDetailLoading(true);
+    setDetailError("");
+    setDetail(null);
     try {
-      const d = await ttApi<TimetableDetail>(`/api/tenant/timetable/${timetableId}`);
+      const d = await ttApi<TimetableDetail>(`/api/tenant/timetable/${timetableId}`, {
+        signal: ctrl.signal,
+      });
       setDetail(d);
       setSectionId((cur) => (cur && d.sections.some((s) => s.id === cur) ? cur : d.sections[0]?.id ?? ""));
       setTeacherId((cur) => (cur && d.teachers.some((t) => t.id === cur) ? cur : d.teachers[0]?.id ?? ""));
     } catch (e) {
-      onNotify((e as Error).message);
+      if (isAbortError(e)) return;
+      const msg = (e as Error).message || "Could not load timetable details.";
+      setDetailError(msg);
+      onNotify(msg);
+    } finally {
+      if (!ctrl.signal.aborted) setDetailLoading(false);
     }
   }, [timetableId, onNotify]);
 
@@ -67,6 +93,7 @@ export default function TimetableView({ data, onNotify }: { data: WorkspaceBoots
   }, [loadList]);
   useEffect(() => {
     void loadDetail();
+    return () => detailAbortRef.current?.abort();
   }, [loadDetail]);
 
   const ix = useMemo(() => (detail ? indexTimetable(detail) : null), [detail]);
@@ -117,9 +144,18 @@ export default function TimetableView({ data, onNotify }: { data: WorkspaceBoots
         actions={detail ? <SegmentedButton value={tab} onChange={setTab} options={tabs} /> : undefined}
       />
 
-      {list === null ? (
+      {listLoading && list === null ? (
         <p className="text-sm text-md-on-surface-variant">Loading…</p>
-      ) : list.length === 0 ? (
+      ) : listError && list === null ? (
+        <Card className="space-y-2.5">
+          <p className="text-sm font-medium text-md-error" role="alert">
+            {listError}
+          </p>
+          <Button variant="tonal" size="sm" onClick={() => void loadList()}>
+            Retry
+          </Button>
+        </Card>
+      ) : !list || list.length === 0 ? (
         <Card>
           <EmptyState
             title="No timetable yet"
@@ -177,7 +213,18 @@ export default function TimetableView({ data, onNotify }: { data: WorkspaceBoots
             </p>
           )}
 
-          {!detail || !ix ? (
+          {detailLoading && !detail ? (
+            <p className="text-sm text-md-on-surface-variant">Loading…</p>
+          ) : detailError && !detail ? (
+            <Card className="space-y-2.5">
+              <p className="text-sm font-medium text-md-error" role="alert">
+                {detailError}
+              </p>
+              <Button variant="tonal" size="sm" onClick={() => void loadDetail()}>
+                Retry
+              </Button>
+            </Card>
+          ) : !detail || !ix ? (
             <p className="text-sm text-md-on-surface-variant">Loading…</p>
           ) : tab === "CLASSES" ? (
             <ClassTimetablePanel

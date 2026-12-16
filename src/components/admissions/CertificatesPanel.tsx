@@ -24,6 +24,8 @@ interface ListResponse {
 
 export default function CertificatesPanel({ data, onNotify }: { data: WorkspaceBootstrapData; onNotify: (m: string) => void }) {
   const [res, setRes] = useState<ListResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [studentId, setStudentId] = useState("");
   const [preview, setPreview] = useState<{ title: string; body: string } | null>(null);
@@ -33,12 +35,18 @@ export default function CertificatesPanel({ data, onNotify }: { data: WorkspaceB
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
     try {
       const r = await admApi<ListResponse>("/api/tenant/certificates");
       setRes(r);
       setTemplateId((cur) => (cur && r.templates.some((t) => t.id === cur) ? cur : r.templates[0]?.id ?? ""));
     } catch (e) {
-      onNotify((e as Error).message);
+      const msg = (e as Error).message || "Could not load certificates.";
+      setLoadError(msg);
+      onNotify(msg);
+    } finally {
+      setLoading(false);
     }
   }, [onNotify]);
   useEffect(() => {
@@ -96,7 +104,19 @@ export default function CertificatesPanel({ data, onNotify }: { data: WorkspaceB
     }
   }
 
-  if (!res) return <Card><p className="text-sm text-md-on-surface-variant">Loading…</p></Card>;
+  if (loading && !res) return <Card><p className="text-sm text-md-on-surface-variant">Loading…</p></Card>;
+  if (!res) {
+    return (
+      <Card className="space-y-2.5">
+        <p className="text-sm text-md-error font-medium" role="alert">
+          {loadError || "Could not load certificates."}
+        </p>
+        <Button variant="tonal" size="sm" onClick={() => void load()}>
+          Retry
+        </Button>
+      </Card>
+    );
+  }
 
   return (
     <div className="space-y-4">

@@ -385,9 +385,13 @@ export default function FeesView({
           classId: genClassId === "ALL" ? undefined : genClassId,
         }),
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        generated?: unknown[];
+        skippedExisting?: number;
+      };
       if (!res.ok) {
-        onNotify(json.error || "Challan generation failed.");
+        onNotify(json.error || `Challan generation failed (HTTP ${res.status}).`);
         return;
       }
       await onReload();
@@ -397,6 +401,8 @@ export default function FeesView({
         } already billed).`
       );
       setSubTab("POS");
+    } catch {
+      onNotify("Network error while generating challans. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -412,14 +418,16 @@ export default function FeesView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dueDate: editDueDate }),
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to update challan.");
+        onNotify(json.error || `Failed to update challan (HTTP ${res.status}).`);
         return;
       }
       setEditingChallan(null);
       await onReload();
       onNotify(`Updated due date for ${editingChallan.challanNo}.`);
+    } catch {
+      onNotify("Network error while updating challan. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -433,9 +441,9 @@ export default function FeesView({
         `/api/tenant/fees/challans/${voidingChallan.id}?reason=Voided+from+Fee+Center`,
         { method: "DELETE" }
       );
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to void challan.");
+        onNotify(json.error || `Failed to void challan (HTTP ${res.status}).`);
         return;
       }
       setVoidingChallan(null);
@@ -443,6 +451,8 @@ export default function FeesView({
       onNotify(
         `Voided ${voidingChallan.challanNo} and posted balanced ledger reversal.`
       );
+    } catch {
+      onNotify("Network error while voiding challan. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -465,17 +475,40 @@ export default function FeesView({
 
     setSaving(true);
     try {
-      const res = await fetch("/api/tenant/fees/payments", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": idempotencyKey,
-        },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        onNotify(json.error || "Payment collection failed.");
+      let res: Response;
+      try {
+        res = await fetch("/api/tenant/fees/payments", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": idempotencyKey,
+          },
+          body: JSON.stringify(payload),
+        });
+      } catch {
+        onEnqueueOffline({
+          url: "/api/tenant/fees/payments",
+          method: "POST",
+          payload,
+          idempotencyKey,
+          label: `Fee payment ${payChallan.challanNo} (${payAmountPkr} PKR)`,
+        });
+        setPayChallan(null);
+        onNotify("Offline: fee collection queued safely in tenant outbox.");
+        return;
+      }
+
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        payment?: {
+          receiptNo: string;
+          amountMinor: number;
+          paymentMode: string;
+          collectedAt: string;
+        };
+      };
+      if (!res.ok || !json.payment) {
+        onNotify(json.error || `Payment collection failed (HTTP ${res.status}).`);
         return;
       }
       setPayChallan(null);
@@ -488,22 +521,12 @@ export default function FeesView({
         paymentMode: json.payment.paymentMode,
         collectedAt: json.payment.collectedAt,
       });
-      await onReload();
+      await onReload().catch(() => undefined);
       onNotify(
         `Collected ${formatPkr(json.payment.amountMinor)} (${
           json.payment.receiptNo
         }).`
       );
-    } catch {
-      onEnqueueOffline({
-        url: "/api/tenant/fees/payments",
-        method: "POST",
-        payload,
-        idempotencyKey,
-        label: `Fee payment ${payChallan.challanNo} (${payAmountPkr} PKR)`,
-      });
-      setPayChallan(null);
-      onNotify("Offline: fee collection queued safely in tenant outbox.");
     } finally {
       setSaving(false);
     }
@@ -524,13 +547,15 @@ export default function FeesView({
           frequency: structFreq,
         }),
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to save fee structure.");
+        onNotify(json.error || `Failed to save fee structure (HTTP ${res.status}).`);
         return;
       }
       await onReload();
       onNotify("Class fee structure saved.");
+    } catch {
+      onNotify("Network error while saving fee structure. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -544,14 +569,16 @@ export default function FeesView({
         `/api/tenant/fees/structures/${deletingStructureId}`,
         { method: "DELETE" }
       );
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to delete fee structure.");
+        onNotify(json.error || `Failed to delete fee structure (HTTP ${res.status}).`);
         return;
       }
       setDeletingStructureId(null);
       await onReload();
       onNotify("Fee structure removed.");
+    } catch {
+      onNotify("Network error while deleting fee structure. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -574,9 +601,9 @@ export default function FeesView({
             }),
           }
         );
-        const json = await res.json();
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) {
-          onNotify(json.error || "Failed to update discount.");
+          onNotify(json.error || `Failed to update discount (HTTP ${res.status}).`);
           return;
         }
         setEditingDiscount(null);
@@ -594,14 +621,16 @@ export default function FeesView({
             reason: discReason,
           }),
         });
-        const json = await res.json();
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) {
-          onNotify(json.error || "Failed to assign scholarship/discount.");
+          onNotify(json.error || `Failed to assign scholarship/discount (HTTP ${res.status}).`);
           return;
         }
         await onReload();
         onNotify("Scholarship / discount saved for future challans.");
       }
+    } catch {
+      onNotify("Network error while saving scholarship/discount. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -615,14 +644,16 @@ export default function FeesView({
         `/api/tenant/fees/discounts/${deletingDiscountId}`,
         { method: "DELETE" }
       );
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to remove discount.");
+        onNotify(json.error || `Failed to remove discount (HTTP ${res.status}).`);
         return;
       }
       setDeletingDiscountId(null);
       await onReload();
       onNotify("Scholarship / discount deleted.");
+    } catch {
+      onNotify("Network error while deleting discount. Please try again.");
     } finally {
       setSaving(false);
     }

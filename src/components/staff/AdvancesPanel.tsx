@@ -28,16 +28,23 @@ export default function AdvancesPanel({
   onNotify: (msg: string) => void;
 }) {
   const [advances, setAdvances] = useState<StaffAdvance[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [form, setForm] = useState({ staffId: "", amount: "", installment: "", issuedOn: todayIso(), mode: "CASH" as PaymentMode, notes: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
     try {
       setAdvances((await staffApi<{ advances: StaffAdvance[] }>("/api/tenant/payroll/advances")).advances);
     } catch (e) {
-      onNotify((e as Error).message);
-      setAdvances([]);
+      const msg = (e as Error).message || "Could not load advances.";
+      setLoadError(msg);
+      onNotify(msg);
+    } finally {
+      setLoading(false);
     }
   }, [onNotify]);
 
@@ -142,9 +149,18 @@ export default function AdvancesPanel({
 
       <Card className="space-y-3">
         <h3 className="text-base font-semibold">Advances & loans</h3>
-        {advances === null ? (
+        {loading && advances === null ? (
           <p className="text-sm text-md-on-surface-variant">Loading…</p>
-        ) : advances.length === 0 ? (
+        ) : loadError && advances === null ? (
+          <div className="space-y-2.5">
+            <p className="text-sm font-medium text-md-error" role="alert">
+              {loadError}
+            </p>
+            <Button variant="tonal" size="sm" onClick={() => void load()}>
+              Retry
+            </Button>
+          </div>
+        ) : !advances || advances.length === 0 ? (
           <EmptyState title="No advances" subtitle="Salary advances and staff loans will be listed here." />
         ) : (
           <div className="overflow-x-auto">

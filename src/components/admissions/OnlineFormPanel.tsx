@@ -13,16 +13,24 @@ interface Settings {
 
 export default function OnlineFormPanel({ onNotify }: { onNotify: (m: string) => void }) {
   const [s, setS] = useState<Settings | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [draft, setDraft] = useState({ enabled: false, note: "" });
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
     try {
       const res = await admApi<Settings>("/api/tenant/admissions/settings");
       setS(res);
       setDraft({ enabled: res.onlineAdmissionEnabled, note: res.onlineAdmissionNote });
     } catch (e) {
-      onNotify((e as Error).message);
+      const msg = (e as Error).message || "Could not load online admission form settings.";
+      setLoadError(msg);
+      onNotify(msg);
+    } finally {
+      setLoading(false);
     }
   }, [onNotify]);
   useEffect(() => {
@@ -53,7 +61,19 @@ export default function OnlineFormPanel({ onNotify }: { onNotify: (m: string) =>
     }
   }
 
-  if (!s) return <Card><p className="text-sm text-md-on-surface-variant">Loading…</p></Card>;
+  if (loading && !s) return <Card><p className="text-sm text-md-on-surface-variant">Loading…</p></Card>;
+  if (!s) {
+    return (
+      <Card className="space-y-2.5">
+        <p className="text-sm text-md-error font-medium" role="alert">
+          {loadError || "Could not load online admission form settings."}
+        </p>
+        <Button variant="tonal" size="sm" onClick={() => void load()}>
+          Retry
+        </Button>
+      </Card>
+    );
+  }
   const dirty = draft.enabled !== s.onlineAdmissionEnabled || draft.note !== s.onlineAdmissionNote;
   const message = `Admissions are open at ${link}`;
 

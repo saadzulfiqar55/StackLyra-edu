@@ -35,23 +35,39 @@ export default function StaffAttendancePanel({
 }) {
   const [date, setDate] = useState(todayIso());
   const [rows, setRows] = useState<DayRow[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
+  const abortRef = React.useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setLoading(true);
+    setLoadError("");
     setRows(null);
+    setDirty(false);
     try {
-      const res = await staffApi<{ rows: DayRow[] }>(`/api/tenant/staff/attendance?date=${date}`);
+      const res = await staffApi<{ rows: DayRow[] }>(`/api/tenant/staff/attendance?date=${date}`, {
+        signal: ctrl.signal,
+      });
       setRows(res.rows);
       setDirty(false);
     } catch (e) {
-      onNotify((e as Error).message);
-      setRows([]);
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      const msg = (e as Error).message || "Could not load staff attendance.";
+      setLoadError(msg);
+      onNotify(msg);
+    } finally {
+      if (!ctrl.signal.aborted) setLoading(false);
     }
   }, [date, onNotify]);
 
   useEffect(() => {
     void load();
+    return () => abortRef.current?.abort();
   }, [load]);
 
   const set = (id: string, patch: Partial<DayRow>) => {
@@ -139,9 +155,18 @@ export default function StaffAttendancePanel({
         </div>
       </div>
 
-      {rows === null ? (
+      {loading && rows === null ? (
         <p className="text-sm text-md-on-surface-variant">Loading…</p>
-      ) : rows.length === 0 ? (
+      ) : loadError && rows === null ? (
+        <div className="space-y-2.5">
+          <p className="text-sm font-medium text-md-error" role="alert">
+            {loadError}
+          </p>
+          <Button variant="tonal" size="sm" onClick={() => void load()}>
+            Retry
+          </Button>
+        </div>
+      ) : !rows || rows.length === 0 ? (
         <EmptyState title="No staff on this date" subtitle="Add staff profiles under the Staff tab first." />
       ) : (
         <div className="overflow-x-auto">

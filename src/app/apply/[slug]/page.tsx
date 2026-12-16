@@ -199,6 +199,7 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const stopCamera = useCallback(() => {
+    cameraWantedRef.current = false;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -210,8 +211,12 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
     setCameraError("");
   }, []);
 
+  const cameraWantedRef = useRef(false);
+  const [reloadTick, setReloadTick] = useState(0);
+
   useEffect(() => {
     return () => {
+      cameraWantedRef.current = false;
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
       }
@@ -219,7 +224,12 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
   }, []);
 
   useEffect(() => {
-    fetch(`/api/public/admissions/${encodeURIComponent(slug)}`, { cache: "no-store" })
+    const ctrl = new AbortController();
+    setLoadError("");
+    fetch(`/api/public/admissions/${encodeURIComponent(slug)}`, {
+      cache: "no-store",
+      signal: ctrl.signal,
+    })
       .then(async (r) => {
         const body = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(body.error || "This admission form isn't available.");
@@ -227,8 +237,12 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
         setInfo(loaded);
         document.title = `Online Admission Form — ${loaded.schoolName}`;
       })
-      .catch((e) => setLoadError((e as Error).message));
-  }, [slug]);
+      .catch((e) => {
+        if (e instanceof DOMException && e.name === "AbortError") return;
+        setLoadError((e as Error).message || "Could not load admission form.");
+      });
+    return () => ctrl.abort();
+  }, [slug, reloadTick]);
 
   async function startCamera() {
     setCameraError("");
@@ -237,19 +251,26 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
       setCameraOpen(true);
       return;
     }
+    cameraWantedRef.current = true;
     setCameraOpen(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 480 }, height: { ideal: 480 } },
         audio: false,
       });
+      if (!cameraWantedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play().catch(() => undefined);
       }
     } catch {
-      setCameraError("Could not access the camera. Check browser permissions or upload a photo.");
+      if (cameraWantedRef.current) {
+        setCameraError("Could not access the camera. Check browser permissions or upload a photo.");
+      }
     }
   }
 
@@ -449,11 +470,16 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
     <main className="min-h-screen m3-expressive-canvas text-md-on-surface px-3 sm:px-6 py-6 sm:py-10">
       <div className="max-w-6xl mx-auto space-y-5">
         {loadError ? (
-          <Card className="max-w-lg mx-auto text-center space-y-2">
+          <Card className="max-w-lg mx-auto text-center space-y-3">
             <h1 className="font-display text-xl font-bold">Admission Form Unavailable</h1>
-            <p className="text-sm text-md-on-surface-variant">
+            <p className="text-sm text-md-on-surface-variant" role="alert">
               {loadError} Please contact the school office directly.
             </p>
+            <div className="pt-1">
+              <Button variant="tonal" size="sm" onClick={() => setReloadTick((t) => t + 1)}>
+                Try Again
+              </Button>
+            </div>
           </Card>
         ) : !info ? (
           <div className="flex flex-col items-center justify-center py-20 gap-3">

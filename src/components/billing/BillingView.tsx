@@ -36,20 +36,38 @@ export default function BillingView({
     accountTitle: string;
     iban: string;
   } | null>(null);
+  const [ibftLoading, setIbftLoading] = useState(true);
+  const [ibftError, setIbftError] = useState("");
+  const [ibftRetryTick, setIbftRetryTick] = useState(0);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     let active = true;
+    setIbftLoading(true);
+    setIbftError("");
     fetch("/api/tenant/billing", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
-        if (active && json?.ibftAccount) setIbftAccount(json.ibftAccount);
+      .then(async (r) => {
+        const json = (await r.json().catch(() => null)) as {
+          error?: string;
+          ibftAccount?: { bankName: string; accountTitle: string; iban: string };
+        } | null;
+        if (!active) return;
+        if (!r.ok) {
+          setIbftError(json?.error || `Could not load IBFT bank instructions (HTTP ${r.status}).`);
+          return;
+        }
+        if (json?.ibftAccount) setIbftAccount(json.ibftAccount);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setIbftError("Could not load IBFT bank instructions. Check your connection.");
+      })
+      .finally(() => {
+        if (active) setIbftLoading(false);
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [ibftRetryTick]);
 
   const activeStudents = data.students.filter((s) => s.status === "ACTIVE").length;
 
@@ -239,7 +257,7 @@ export default function BillingView({
             disabled={submitting}
             onClick={handleGenerateProforma}
           >
-            Generate IBFT Proforma Invoice
+            {submitting ? "Generating…" : "Generate IBFT Proforma Invoice"}
           </Button>
         </div>
 
@@ -248,7 +266,20 @@ export default function BillingView({
             <Building2 className="w-4 h-4 text-md-primary shrink-0" />
             StackLyra IBFT / Raast Bank Instructions
           </div>
-          {ibftAccount ? (
+          {ibftLoading && !ibftAccount ? (
+            <div className="text-md-on-surface-variant">Loading bank transfer details…</div>
+          ) : ibftError && !ibftAccount ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-md-error">
+              <span>{ibftError}</span>
+              <Button
+                variant="text"
+                size="sm"
+                onClick={() => setIbftRetryTick((t) => t + 1)}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : ibftAccount ? (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-md-on-surface">
               <div>
                 <span className="text-md-on-surface-variant block">Bank</span>

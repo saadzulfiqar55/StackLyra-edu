@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Printer, Save } from "lucide-react";
 import { Button, Card, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
-import { examApi, inputClass, type ExamPaper, type ExamTerm, type MarksSheet } from "./exam-api";
+import { examApi, inputClass, isAbortError, type ExamPaper, type ExamTerm, type MarksSheet } from "./exam-api";
 
 type Entry = { obtained: string; isAbsent: boolean; remarks: string };
 
@@ -22,31 +22,62 @@ export default function MarksPanel({
 }) {
   const [papers, setPapers] = useState<ExamPaper[]>([]);
   const [papersLoading, setPapersLoading] = useState(false);
+  const [papersError, setPapersError] = useState("");
   const [paperId, setPaperId] = useState("");
   const [sectionId, setSectionId] = useState("");
   const [sheet, setSheet] = useState<MarksSheet | null>(null);
+  const [sheetLoading, setSheetLoading] = useState(false);
+  const [sheetError, setSheetError] = useState("");
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
+  const sheetAbortRef = React.useRef<AbortController | null>(null);
 
   useEffect(() => {
+    const ctrl = new AbortController();
     setPaperId("");
     setSheet(null);
+    setSheetError("");
     setPapers([]);
+    setPapersError("");
     if (!termId) return;
     // Teachers only ever get their own papers here; principals see every paper.
     setPapersLoading(true);
-    examApi<{ papers: ExamPaper[] }>(`/api/tenant/exams/${termId}/papers${canManage ? "" : "?mine=1"}`)
+    examApi<{ papers: ExamPaper[] }>(
+      `/api/tenant/exams/${termId}/papers${canManage ? "" : "?mine=1"}`,
+      { signal: ctrl.signal }
+    )
       .then((res) => setPapers(res.papers))
-      .catch((e) => onNotify((e as Error).message))
-      .finally(() => setPapersLoading(false));
+      .catch((e) => {
+        if (isAbortError(e)) return;
+        const msg = (e as Error).message || "Could not load papers.";
+        setPapersError(msg);
+        onNotify(msg);
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setPapersLoading(false);
+      });
+    return () => ctrl.abort();
   }, [termId, canManage, onNotify]);
 
   const loadSheet = useCallback(async () => {
-    if (!paperId) return setSheet(null);
+    sheetAbortRef.current?.abort();
+    if (!paperId) {
+      setSheet(null);
+      setSheetError("");
+      setSheetLoading(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    sheetAbortRef.current = ctrl;
+    setSheetLoading(true);
+    setSheetError("");
+    setSheet(null);
+    setDirty(false);
     try {
       const res = await examApi<MarksSheet>(
-        `/api/tenant/exams/papers/${paperId}/marks${sectionId ? `?sectionId=${sectionId}` : ""}`
+        `/api/tenant/exams/papers/${paperId}/marks${sectionId ? `?sectionId=${sectionId}` : ""}`,
+        { signal: ctrl.signal }
       );
       setSheet(res);
       setEntries(
@@ -59,12 +90,18 @@ export default function MarksPanel({
       );
       setDirty(false);
     } catch (e) {
-      onNotify((e as Error).message);
+      if (isAbortError(e)) return;
+      const msg = (e as Error).message || "Could not load marks sheet.";
+      setSheetError(msg);
+      onNotify(msg);
+    } finally {
+      if (!ctrl.signal.aborted) setSheetLoading(false);
     }
   }, [paperId, sectionId, onNotify]);
 
   useEffect(() => {
     void loadSheet();
+    return () => sheetAbortRef.current?.abort();
   }, [loadSheet]);
 
   const paperOptions = useMemo(
@@ -157,14 +194,32 @@ export default function MarksPanel({
             />
           </div>
         </div>
-        {!canManage && termId && !papersLoading && papers.length === 0 && (
+        {papersError && (
+          <p className="text-xs text-md-error font-medium" role="alert">
+            {papersError}
+          </p>
+        )}
+        {!canManage && termId && !papersLoading && !papersError && papers.length === 0 && (
           <p className="text-xs text-md-on-surface-variant">
             No papers in this term are assigned to you. Ask the principal to assign you as the teacher for your subjects.
           </p>
         )}
       </Card>
 
-      {!sheet ? (
+      {sheetLoading && !sheet ? (
+        <Card>
+          <p className="text-sm text-md-on-surface-variant">Loading marks sheet…</p>
+        </Card>
+      ) : sheetError && !sheet ? (
+        <Card className="space-y-2.5">
+          <p className="text-sm font-medium text-md-error" role="alert">
+            {sheetError}
+          </p>
+          <Button variant="tonal" size="sm" onClick={() => void loadSheet()}>
+            Retry
+          </Button>
+        </Card>
+      ) : !sheet ? (
         <Card>
           <EmptyState title="Choose a paper" subtitle="Pick an exam term and a paper to enter or review marks." />
         </Card>

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { FileDown, Plus, Search, UserPlus } from "lucide-react";
+import { FileDown, Plus, Search, UserPlus, X } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
@@ -30,16 +30,24 @@ type Filter = "OPEN" | "DUE" | "ALL" | InquiryStatus;
 export default function InquiriesPanel({ data, onReload, onNotify }: { data: WorkspaceBootstrapData; onReload: () => Promise<void>; onNotify: (m: string) => void }) {
   const canAdmit = hasTenantPermission(data.actor.role, "sis:students:write");
   const [res, setRes] = useState<ListResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [filter, setFilter] = useState<Filter>("OPEN");
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<Inquiry | "new" | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
     try {
       setRes(await admApi<ListResponse>("/api/tenant/admissions/inquiries"));
     } catch (e) {
-      onNotify((e as Error).message);
+      const msg = (e as Error).message || "Could not load inquiries.";
+      setLoadError(msg);
+      onNotify(msg);
+    } finally {
+      setLoading(false);
     }
   }, [onNotify]);
   useEffect(() => {
@@ -115,8 +123,17 @@ export default function InquiriesPanel({ data, onReload, onNotify }: { data: Wor
           </Button>
         </div>
 
-        {!res ? (
+        {loading && !res ? (
           <p className="text-sm text-md-on-surface-variant">Loading…</p>
+        ) : !res ? (
+          <div className="space-y-2.5">
+            <p className="text-sm text-md-error font-medium" role="alert">
+              {loadError || "Could not load inquiries."}
+            </p>
+            <Button variant="tonal" size="sm" onClick={() => void load()}>
+              Retry
+            </Button>
+          </div>
         ) : shown.length === 0 ? (
           <EmptyState title="No inquiries" subtitle="Record walk-ins and phone calls here, or switch on the online admission form." />
         ) : (
@@ -364,14 +381,19 @@ function InquiryDetail({
   const [status, setStatus] = useState<InquiryStatus | "">("");
   const [admitting, setAdmitting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
     try {
       setD(await admApi<DetailResponse>(`/api/tenant/admissions/inquiries/${id}`));
     } catch (e) {
-      setError((e as Error).message);
+      setError((e as Error).message || "Could not load inquiry details.");
+    } finally {
+      setLoading(false);
     }
   }, [id]);
   useEffect(() => {
@@ -416,10 +438,41 @@ function InquiryDetail({
   const closed = i ? ["ADMITTED", "CLOSED"].includes(i.status) : false;
 
   return (
-    <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
+    <div
+      className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4">
         {!i ? (
-          <p className="text-sm text-md-on-surface-variant">{error || "Loading…"}</p>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-semibold">Admission Inquiry</h3>
+              <Button variant="icon" aria-label="Close" onClick={onClose}>
+                <X className="w-4 h-4" />
+              </Button>
+            </div>
+            {loading ? (
+              <p className="text-sm text-md-on-surface-variant">Loading…</p>
+            ) : (
+              <div className="space-y-2.5">
+                <p className="text-sm text-md-error font-medium" role="alert">
+                  {error || "Could not load inquiry details."}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button variant="tonal" size="sm" onClick={() => void load()}>
+                    Retry
+                  </Button>
+                  <Button variant="text" size="sm" onClick={onClose}>
+                    Close
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
         ) : admitting ? (
           <AdmitForm
             inquiry={i}

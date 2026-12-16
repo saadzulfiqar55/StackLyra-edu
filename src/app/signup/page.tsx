@@ -38,16 +38,18 @@ function SignupWizardInner() {
   const [ownerPassword, setOwnerPassword] = useState("");
   const [campusName, setCampusName] = useState("Main Campus");
   const [submitting, setSubmitting] = useState(false);
+  const [checkingSlug, setCheckingSlug] = useState(false);
   const [error, setError] = useState("");
   const [signupEnabled, setSignupEnabled] = useState<boolean | null>(null);
+  const slugCheckReqRef = React.useRef(0);
 
   useEffect(() => {
     let active = true;
     fetch("/api/saas/plans")
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => (r.ok ? r.json().catch(() => null) : null))
       .then((json) => {
-        if (!active || !json) return;
-        setSignupEnabled(json.publicSignupEnabled !== false);
+        if (!active) return;
+        setSignupEnabled(json ? json.publicSignupEnabled !== false : true);
       })
       .catch(() => {
         if (active) setSignupEnabled(true);
@@ -74,12 +76,19 @@ function SignupWizardInner() {
   }
 
   async function checkSlugAvailability() {
-    if (slug.trim().length < 3) return;
+    const candidate = slug.trim();
+    if (candidate.length < 3) return;
+    const reqId = ++slugCheckReqRef.current;
+    setCheckingSlug(true);
     try {
       const res = await fetch(
-        `/api/saas/check-slug?slug=${encodeURIComponent(slug.trim())}`
+        `/api/saas/check-slug?slug=${encodeURIComponent(candidate)}`
       );
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        available?: boolean;
+      };
+      if (reqId !== slugCheckReqRef.current) return;
       if (!res.ok) {
         setSlugStatus(json.error || "Invalid slug");
       } else {
@@ -88,7 +97,11 @@ function SignupWizardInner() {
         );
       }
     } catch {
-      setSlugStatus("");
+      if (reqId === slugCheckReqRef.current) {
+        setSlugStatus("Could not verify slug right now");
+      }
+    } finally {
+      if (reqId === slugCheckReqRef.current) setCheckingSlug(false);
     }
   }
 
@@ -113,9 +126,9 @@ function SignupWizardInner() {
           campusName,
         }),
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setError(json.error || "Failed to provision workspace.");
+        setError(json.error || `Failed to provision workspace (HTTP ${res.status}).`);
         return;
       }
       router.push("/workspace");
@@ -167,7 +180,12 @@ function SignupWizardInner() {
           />
         </div>
 
-        {signupEnabled === false ? (
+        {signupEnabled === null ? (
+          <Card className="py-12 flex items-center justify-center gap-2 text-sm text-md-on-surface-variant">
+            <Loader2 className="w-4 h-4 animate-spin text-md-primary" />
+            <span>Checking workspace availability…</span>
+          </Card>
+        ) : signupEnabled === false ? (
           <Card className="space-y-5">
             <div className="flex items-start gap-3.5">
               <div className="w-11 h-11 rounded-[16px] bg-md-primary-container text-md-on-primary-container flex items-center justify-center shrink-0">
@@ -243,9 +261,10 @@ function SignupWizardInner() {
                   <Button
                     variant="tonal"
                     size="sm"
+                    disabled={checkingSlug || slug.trim().length < 3}
                     onClick={checkSlugAvailability}
                   >
-                    Verify Slug
+                    {checkingSlug ? "Checking…" : "Verify Slug"}
                   </Button>
                 </div>
               </div>
@@ -369,7 +388,13 @@ function SignupWizardInner() {
 
 export default function SignupPage() {
   return (
-    <Suspense>
+    <Suspense
+      fallback={
+        <div className="min-h-screen m3-expressive-canvas flex items-center justify-center">
+          <Loader2 className="w-6 h-6 animate-spin text-md-primary" />
+        </div>
+      }
+    >
       <SignupWizardInner />
     </Suspense>
   );

@@ -118,9 +118,9 @@ export default function StaffUsersView({
             ...(password.trim() ? { password } : {}),
           }),
         });
-        const json = await res.json();
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) {
-          onNotify(json.error || "Failed to update faculty profile.");
+          onNotify(json.error || `Failed to update faculty profile (HTTP ${res.status}).`);
           return;
         }
         setModalOpen(false);
@@ -139,15 +139,17 @@ export default function StaffUsersView({
             password,
           }),
         });
-        const json = await res.json();
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) {
-          onNotify(json.error || "Failed to create profile.");
+          onNotify(json.error || `Failed to create profile (HTTP ${res.status}).`);
           return;
         }
         setModalOpen(false);
         await onReload();
         onNotify("Teacher / faculty profile created.");
       }
+    } catch {
+      onNotify("Network error while saving faculty profile. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -160,14 +162,16 @@ export default function StaffUsersView({
       const res = await fetch(`/api/tenant/users/${deletingUser.id}`, {
         method: "DELETE",
       });
-      const json = await res.json();
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || "Failed to delete user.");
+        onNotify(json.error || `Failed to delete user (HTTP ${res.status}).`);
         return;
       }
       setDeletingUser(null);
       await onReload();
       onNotify(`Deleted "${deletingUser.username}".`);
+    } catch {
+      onNotify("Network error while deleting user. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -383,8 +387,13 @@ export default function StaffUsersView({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ rows }),
           });
-          const json = await res.json();
-          if (!res.ok) throw new Error(json.error || "Faculty import failed.");
+          const json = (await res.json().catch(() => ({}))) as {
+            error?: string;
+            imported?: number;
+            skipped?: number;
+            errors?: string[];
+          };
+          if (!res.ok) throw new Error(json.error || `Faculty import failed (HTTP ${res.status}).`);
           await onReload();
           return {
             summaryText: `Imported ${json.imported} faculty/staff accounts (${json.skipped} skipped).`,

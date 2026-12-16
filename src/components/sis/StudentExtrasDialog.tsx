@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Button, Card, M3Select } from "@/components/ui/m3";
-import { examApi, inputClass } from "@/components/exams/exam-api";
+import { examApi, inputClass, isAbortError } from "@/components/exams/exam-api";
 
 interface Extras {
   fields: Array<{ id: string; label: string; fieldType: "TEXT" | "NUMBER" | "DATE" | "SELECT"; options: string[] }>;
@@ -26,17 +26,34 @@ export default function StudentExtrasDialog({
 }) {
   const [d, setD] = useState<Extras | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    examApi<Extras>(`/api/tenant/students/${student.id}/extras`)
-      .then((res) => {
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setError("");
+      try {
+        const res = await examApi<Extras>(`/api/tenant/students/${student.id}/extras`, { signal });
         setD(res);
         setValues(res.values);
-      })
-      .catch((e) => setError((e as Error).message));
-  }, [student.id]);
+      } catch (e) {
+        if (isAbortError(e)) return;
+        setError((e as Error).message || "Could not load student details.");
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [student.id]
+  );
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setD(null);
+    void load(ctrl.signal);
+    return () => ctrl.abort();
+  }, [load]);
 
   async function save() {
     setBusy(true);
@@ -67,8 +84,17 @@ export default function StudentExtrasDialog({
             <X className="w-4 h-4" />
           </Button>
         </div>
-        {!d ? (
-          <p className="text-sm text-md-on-surface-variant">{error || "Loading…"}</p>
+        {loading && !d ? (
+          <p className="text-sm text-md-on-surface-variant">Loading…</p>
+        ) : !d ? (
+          <div className="space-y-2.5">
+            <p className="text-sm text-md-error font-medium" role="alert">
+              {error || "Could not load extra details."}
+            </p>
+            <Button variant="tonal" size="sm" onClick={() => void load()}>
+              Try Again
+            </Button>
+          </div>
         ) : (
           <>
             <div className="rounded-xl bg-md-surface-container-low p-3 text-sm space-y-1">
