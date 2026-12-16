@@ -9,7 +9,6 @@ import {
   CreditCard,
   Loader2,
   Lock,
-  LogIn,
   LogOut,
   Pencil,
   Plus,
@@ -20,6 +19,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { PlatformAuthFlow, PlatformSecurityModal } from "./PlatformAuthFlow";
 import {
   Button,
   Card,
@@ -36,7 +36,6 @@ import { StackLyraLogo } from "@/components/ui/StackLyraLogo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { formatPkr } from "@/core/money";
 import type { BillingCycle, PlanCode } from "@/db/schema/platform";
-import { EDU_VERSION_TAG } from "@/lib/version";
 
 const ROOT_DOMAIN =
   process.env.NEXT_PUBLIC_ROOT_DOMAIN || "edu.stacklyra.com";
@@ -173,11 +172,9 @@ export default function PlatformAdminShell() {
   const [needsAuth, setNeedsAuth] = useState(false);
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [data, setData] = useState<PlatformOverviewPayload | null>(null);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [authError, setAuthError] = useState("");
   const [busy, setBusy] = useState(false);
   const [snackbar, setSnackbar] = useState("");
+  const [securityModalOpen, setSecurityModalOpen] = useState(false);
 
   // Provision School Modal
   const [showProvisionModal, setShowProvisionModal] = useState(false);
@@ -301,30 +298,6 @@ export default function PlatformAdminShell() {
       `${t.name} ${t.slug} ${t.planName} ${t.status}`.toLowerCase().includes(q)
     );
   }, [data, search]);
-
-  async function handleLogin(e: React.FormEvent) {
-    e.preventDefault();
-    setAuthError("");
-    setBusy(true);
-    try {
-      const res = await fetch("/api/auth/platform/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
-      });
-      const json = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        setAuthError(json.error || `Sign in failed (HTTP ${res.status}).`);
-        return;
-      }
-      setPassword("");
-      await loadOverview();
-    } catch {
-      setAuthError("Network error while signing in. Please try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function handleLogout() {
     await fetch("/api/auth/platform/login", { method: "DELETE" }).catch(() => undefined);
@@ -549,71 +522,19 @@ export default function PlatformAdminShell() {
 
   if (needsAuth || !data) {
     return (
-      <div className="min-h-screen m3-expressive-canvas text-md-on-surface flex items-center justify-center p-4 relative">
-        <div className="absolute top-4 right-4">
-          <ThemeToggle />
-        </div>
-        <Card className="w-full max-w-md space-y-5 shadow-(--md-elevation-3) rounded-[32px] md-anim-rise">
-          <div className="flex items-center gap-3.5">
-            <StackLyraLogo size={48} className="shrink-0 drop-shadow-xs" />
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-display text-xl font-extrabold tracking-tight">
-                  Platform Control Plane
-                </h1>
-                <StatusChip label={EDU_VERSION_TAG} variant="primary" />
-              </div>
-              <p className="text-xs text-md-on-surface-variant">
-                Restricted to StackLyra platform operators. School staff sign in at /login.
-              </p>
-            </div>
-          </div>
-
-          {authError && (
-            <div className="p-3 rounded-xl bg-md-error-container text-md-on-error-container text-xs">
-              {authError}
-            </div>
-          )}
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            <OutlinedTextField
-              label="Platform Operator Username"
-              name="username"
-              autoComplete="username"
-              mono
-              required
-              value={username}
-              onChange={setUsername}
-            />
-            <OutlinedTextField
-              label="Password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={setPassword}
-            />
-            <Button
-              type="submit"
-              variant="filled"
-              size="lg"
-              className="w-full"
-              disabled={busy}
-              icon={<LogIn className="w-4 h-4" />}
-            >
-              Sign In to Control Plane
-            </Button>
-          </form>
-        </Card>
-      </div>
+      <PlatformAuthFlow
+        onAuthenticated={async (notice) => {
+          await loadOverview();
+          if (notice) setSnackbar(notice);
+        }}
+      />
     );
   }
 
   return (
     <div className="min-h-screen bg-md-surface text-md-on-surface">
       <header className="sticky top-0 z-30 h-16 border-b border-md-divider bg-md-surface/90 backdrop-blur-md">
-        <div className="max-w-7xl w-full mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-2">
+        <div className="w-full h-full px-4 sm:px-6 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <StackLyraLogo size={36} className="shrink-0" />
             <div className="min-w-0">
@@ -629,6 +550,14 @@ export default function PlatformAdminShell() {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <ThemeToggle className="shrink-0" />
             <Button
+              variant="tonal"
+              size="sm"
+              icon={<ShieldCheck className="w-4 h-4" />}
+              onClick={() => setSecurityModalOpen(true)}
+            >
+              Security &amp; 2FA
+            </Button>
+            <Button
               variant="outlined"
               size="sm"
               icon={<LogOut className="w-4 h-4" />}
@@ -640,7 +569,7 @@ export default function PlatformAdminShell() {
         </div>
       </header>
 
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-5 space-y-6">
+      <main className="w-full px-4 sm:px-6 py-4 sm:py-5 space-y-6">
         <PageHeader
           title="SaaS Platform Overview"
           subtitle="Provision schools, track MRR & quotas, approve IBFT payments, and manage tenants"
@@ -1260,6 +1189,18 @@ export default function PlatformAdminShell() {
         confirmLabel="Permanently Delete School"
         onCancel={() => setDeletingTenant(null)}
         onConfirm={handleDeleteTenant}
+      />
+
+      <PlatformSecurityModal
+        open={securityModalOpen}
+        onClose={() => setSecurityModalOpen(false)}
+        onNotify={setSnackbar}
+        onSignedOutAll={() => {
+          setNeedsAuth(true);
+          setOverviewError(null);
+          setData(null);
+          setSnackbar("Signed out of all devices.");
+        }}
       />
 
       <Snackbar message={snackbar} onClose={() => setSnackbar("")} />

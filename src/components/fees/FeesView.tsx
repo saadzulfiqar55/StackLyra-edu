@@ -854,7 +854,7 @@ export default function FeesView({
       )}
 
       {subTab === "CHALLANS" && (
-        <Card className="max-w-2xl space-y-4">
+        <Card className="space-y-4">
           <div className="flex items-start gap-2.5">
             <Receipt className="w-5 h-5 text-md-primary shrink-0 mt-0.5" />
             <div className="min-w-0">

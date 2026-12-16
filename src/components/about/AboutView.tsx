@@ -56,7 +56,7 @@ const STACK_TAGS = [
 
 export default function AboutView() {
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="space-y-6">
       <PageHeader
         title="About StackLyra Edu"
         subtitle="Multi-tenant SaaS school platform release status, engineering stack, and creator links"
@@ -221,7 +221,7 @@ export default function AboutView() {
                   {rel.summary}
                 </span>
               </div>
-              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              <ul className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2 pt-1">
                 {rel.highlights.map((item) => (
                   <li
                     key={item}

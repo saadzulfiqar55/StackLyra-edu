@@ -37,7 +37,7 @@ export default function LedgerView({
           title="Double-Entry General Ledger"
           subtitle="Available on Growth & Enterprise plans"
         />
-        <Card className="max-w-xl space-y-4">
+        <Card className="space-y-4">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-md-warning-container text-md-on-warning-container flex items-center justify-center shrink-0">
               <ShieldAlert className="w-5 h-5 shrink-0" />

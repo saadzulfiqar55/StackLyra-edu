@@ -190,7 +190,7 @@ export function PageHeader({
           {title}
         </h1>
         {subtitle && (
-          <p className="text-xs sm:text-sm text-md-on-surface-variant mt-1 max-w-2xl">
+          <p className="text-xs sm:text-sm text-md-on-surface-variant mt-1">
             {subtitle}
           </p>
         )}

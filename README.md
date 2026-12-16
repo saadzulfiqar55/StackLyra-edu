@@ -22,7 +22,7 @@ Designed for K-12 schools with strict tenant isolation, integer-paisa double-ent
 
 - **Strict Multi-Tenant Isolation:** Every tenant query runs inside `withTenantDb()`, dropping to the non-bypass `stacklyra_app` role with transaction-local `app.current_tenant` (`FORCE ROW LEVEL SECURITY` across tenant tables).
 - **Financial Integrity:** All monetary values are stored in integer minor units (paisa). Deferred DB triggers and `CHECK` constraints guarantee balanced, non-negative double-entry postings.
-- **Authentication & Sessions:** HttpOnly `SameSite=Lax` signed JWT cookies with server-side revocation (`token_version` + `revoked_sessions`), per-IP and per-account DB-backed rate limiting, and anti-enumeration login handling.
+- **Authentication & Sessions:** HttpOnly `SameSite=Lax` signed JWT cookies with server-side revocation (`token_version` + `revoked_sessions`), mandatory **Authenticator App 2FA (RFC 6238 TOTP + AES-256-GCM encrypted secrets + 10 one-time recovery codes + replay protection)** for Platform Control Plane operators, per-IP and per-account DB-backed rate limiting, and anti-enumeration login handling.
 - **Web Security:** Middleware enforces same-host `Origin` CSRF validation on mutating API calls, strict CSP (no `unsafe-eval`), HSTS, `X-Frame-Options: DENY`, `nosniff`, `Cache-Control: no-store` on API responses, UUID validation on print routes, and CSV formula-injection neutralization.
 - **School Timezone:** Date calculations default to `Asia/Karachi` (`PKT`, UTC+5) via `src/core/time`.
 
@@ -58,7 +58,7 @@ Designed for K-12 schools with strict tenant isolation, integer-paisa double-ent
    ```bash
    npm run db:migrate
    ```
-   Migrations (`drizzle/0000_*.sql` through `0016_*.sql`) run under a PostgreSQL advisory lock with SHA-256 checksum tracking.
+   Migrations (`drizzle/0000_*.sql` through `0017_*.sql`) run under a PostgreSQL advisory lock with SHA-256 checksum tracking.
 
 4. **Start the development server:**
    ```bash

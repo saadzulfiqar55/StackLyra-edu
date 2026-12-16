@@ -765,9 +765,9 @@ export default function EduWorkspaceShell({
       {/*    Matches AlbarkaMaterial3ERP.tsx 1:1                              */}
       {/* =================================================================== */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Bar (matches <main> max-w-[1600px] px-4 sm:px-6 container 1:1 on every screen width) */}
+        {/* Top Bar (matches <main> full-width px-4 sm:px-6 container 1:1 on every screen width) */}
         <header className="sticky top-0 z-20 bg-md-surface/90 backdrop-blur-md border-b border-md-divider">
-          <div className="max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="w-full px-4 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
             <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-2xl">
               <Button
                 variant="icon"
@@ -897,8 +897,8 @@ export default function EduWorkspaceShell({
           </div>
         </header>
 
-        {/* Page Container (matches <header> max-w-[1600px] px-4 sm:px-6, compact vertical rhythm) */}
-        <main className="max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-5 flex-1">
+        {/* Page Container (matches <header> full-width px-4 sm:px-6, compact vertical rhythm) */}
+        <main className="w-full px-4 sm:px-6 py-4 sm:py-5 flex-1">
           <BillingBanner
             status={data.tenant.status}
             trialEndsAt={data.tenant.trialEndsAt}

@@ -178,7 +178,7 @@ export default function BrandingSettingsView({
   }
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="space-y-6">
       <PageHeader
         title="School Branding"
         subtitle="Display your school's own name and logo in place of StackLyra Edu across the workspace, sign-in screen, and online admission form."

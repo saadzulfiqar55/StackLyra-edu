@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   index,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export type PlanCode = "STARTER" | "GROWTH" | "ENTERPRISE";
 export type TenantStatus =
@@ -154,6 +155,13 @@ export const platformUsers = pgTable(
       .default("PLATFORM_SUPER_ADMIN"),
     isActive: boolean("is_active").notNull().default(true),
     tokenVersion: integer("token_version").notNull().default(1),
+    totpEnabled: boolean("totp_enabled").notNull().default(false),
+    totpSecretEnc: text("totp_secret_enc"),
+    totpLastStep: bigint("totp_last_step", { mode: "number" }),
+    recoveryCodes: text("recovery_codes")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
