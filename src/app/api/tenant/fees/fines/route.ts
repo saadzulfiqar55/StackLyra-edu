@@ -1,13 +1,14 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { readJson, tenantRoute } from "@/core/http/tenant-route";
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date.");
+import { isValidIsoDate, schoolTodayIso } from "@/core/time";
 import { FeeExtrasService } from "@/modules/fees/fee-extras.service";
 
+const isoDate = z.string().refine(isValidIsoDate, "Use a valid calendar date.");
 const Body = z.object({ asOf: isoDate, challanIds: z.array(z.string().uuid()).max(2000).optional() });
 
 export async function GET(req: NextRequest) {
-  const asOf = req.nextUrl.searchParams.get("asOf") || new Date().toISOString().slice(0, 10);
+  const asOf = req.nextUrl.searchParams.get("asOf") || schoolTodayIso();
   return tenantRoute("fees:challan:view", "read", ({ tx, actor }) => FeeExtrasService.listOverdue(tx, actor.tenantId, isoDate.parse(asOf)));
 }
 

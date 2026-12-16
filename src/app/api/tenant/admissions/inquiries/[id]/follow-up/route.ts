@@ -1,8 +1,10 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { readJson, tenantRoute } from "@/core/http/tenant-route";
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date.");
+import { isValidIsoDate } from "@/core/time";
 import { AdmissionsService } from "@/modules/admissions/admissions.service";
+
+const isoDate = z.string().refine(isValidIsoDate, "Use a valid calendar date.");
 
 type Ctx = { params: Promise<{ id: string }> };
 const Body = z.object({

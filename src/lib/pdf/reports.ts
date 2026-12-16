@@ -394,6 +394,120 @@ export function downloadExamResultsPdf(
   );
 }
 
+/** Multi-Term Combined / Consolidated Result Gazette PDF. */
+export function downloadCombinedResultsPdf(
+  school: PdfSchoolInfo,
+  res: {
+    combinedTitle: string;
+    className: string;
+    classSize: number;
+    summary: {
+      students: number;
+      complete: number;
+      passed: number;
+      failed: number;
+      averagePercent: number | null;
+    };
+    subjects: Array<{ key: string; subjectName: string; totalMarks: number }>;
+    results: Array<{
+      rollNumber: string;
+      name: string;
+      sectionName: string;
+      obtainedMarks: number;
+      totalMarks: number;
+      percent: number;
+      grade: string;
+      status: string;
+      classPosition: number | null;
+      subjects: Array<{
+        key: string;
+        obtained: number | null;
+        isAbsent: boolean;
+        pending: boolean;
+      }>;
+    }>;
+  }
+): void {
+  const { doc, cursorY, margin } = createBrandedPdf({
+    orientation: "landscape",
+    school,
+    title: `Combined Result Gazette · ${res.className} · ${res.combinedTitle}`,
+    subtitle: `Class Strength: ${res.classSize}  |  Subjects: ${res.subjects.length}`,
+  });
+
+  let y = drawKpiStrip(doc, cursorY, margin, [
+    { label: "Students", value: String(res.summary.students), accent: "navy" },
+    { label: "Passed", value: String(res.summary.passed), accent: "mint" },
+    { label: "Failed", value: String(res.summary.failed), accent: res.summary.failed ? "red" : "mint" },
+    {
+      label: "Class Average",
+      value: res.summary.averagePercent !== null ? `${res.summary.averagePercent}%` : "—",
+      accent: "orange",
+    },
+  ]);
+
+  const head = [
+    "Roll",
+    "Student",
+    "Sec",
+    ...res.subjects.map((s) => `${s.subjectName}\n(${s.totalMarks})`),
+    "Total",
+    "%",
+    "Grade",
+    "Pos",
+    "Result",
+  ];
+
+  const body = res.results.map((r) => {
+    const subMap = new Map(r.subjects.map((s) => [s.key, s]));
+    return [
+      r.rollNumber || "—",
+      r.name,
+      r.sectionName || "—",
+      ...res.subjects.map((col) => {
+        const entry = subMap.get(col.key);
+        if (!entry) return "—";
+        if (entry.isAbsent) return "ABS";
+        if (entry.pending) return "…";
+        return entry.obtained !== null ? String(entry.obtained) : "—";
+      }),
+      `${r.obtainedMarks}/${r.totalMarks}`,
+      `${r.percent}%`,
+      r.grade,
+      r.classPosition ? `#${r.classPosition}` : "—",
+      r.status,
+    ];
+  });
+
+  y = addBrandedTable(doc, y, margin, {
+    head: [head],
+    body,
+    styles: { fontSize: res.subjects.length > 7 ? 6.5 : 7.5 },
+    didParseCell: (data) => {
+      if (data.section === "body" && data.column.index === head.length - 1) {
+        const v = String(data.cell.raw || "");
+        data.cell.styles.halign = "center";
+        data.cell.styles.fontStyle = "bold";
+        if (v === "PASS") {
+          data.cell.styles.textColor = PDF_COLORS.mint;
+          data.cell.styles.fillColor = PDF_COLORS.mintBg;
+        } else if (v === "FAIL") {
+          data.cell.styles.textColor = PDF_COLORS.red;
+          data.cell.styles.fillColor = PDF_COLORS.redBg;
+        }
+      }
+    },
+  });
+
+  drawSignatureBlock(doc, y, margin, ["Exam Controller", "Class Teacher", "Principal"]);
+  saveBrandedPdf(
+    doc,
+    `Combined-Results-${res.className}-${res.combinedTitle.replace(/\s+/g, "-")}.pdf`,
+    school.name,
+    "Consolidated Examination Result Gazette"
+  );
+}
+
 /** Monthly Salary Sheet PDF (A4 Landscape). */
 export function downloadSalarySheetPdf(
   school: PdfSchoolInfo,

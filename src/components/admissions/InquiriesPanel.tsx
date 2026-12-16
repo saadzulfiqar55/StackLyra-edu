@@ -2,7 +2,13 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FileDown, Plus, Search, UserPlus, X } from "lucide-react";
-import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
+import { Button, Card, Checkbox, ConfirmDialog, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
+import AdmissionFeePackageFields, {
+  buildAdmissionPackagePayload,
+  computeAdmissionPackageTotalPkr,
+  defaultAdmissionPackageState,
+  type AdmissionFeePackageFormState,
+} from "@/components/fees/AdmissionFeePackageFields";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
@@ -677,15 +683,29 @@ function AdmitForm({
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const canIssueAdmissionFees = hasTenantPermission(data.actor.role, "fees:challan:generate");
+  const [enableFees, setEnableFees] = useState(false);
+  const [feePkg, setFeePkg] = useState<AdmissionFeePackageFormState>(() =>
+    defaultAdmissionPackageState()
+  );
   const sections = data.sections.filter((s) => s.classId === f.classId);
 
   async function admit() {
     if (!f.firstName.trim() || !f.lastName.trim()) return setError("Enter the first and last name.");
     if (!f.classId || !f.sectionId) return setError("Choose the class and section.");
+    const includePkg =
+      canIssueAdmissionFees && enableFees && computeAdmissionPackageTotalPkr(feePkg) > 0;
+    if (includePkg && feePkg.issueFirstVoucherNow && !feePkg.dueDate) {
+      return setError("Select a due date for the admission fee voucher.");
+    }
     setBusy(true);
     setError("");
     try {
-      const res = await admApi<{ admissionNo: string; familyCode: string }>(`/api/tenant/admissions/inquiries/${inquiry.id}/admit`, {
+      const res = await admApi<{
+        admissionNo: string;
+        familyCode: string;
+        feePackage?: { challan?: { challanNo?: string; dueDate?: string } | null } | null;
+      }>(`/api/tenant/admissions/inquiries/${inquiry.id}/admit`, {
         method: "POST",
         json: {
           classId: f.classId,
@@ -695,9 +715,17 @@ function AdmitForm({
           gender: f.gender || undefined,
           dateOfBirth: f.dateOfBirth || undefined,
           existingGuardianId: f.family || undefined,
+          ...(includePkg
+            ? { admissionFeePackage: buildAdmissionPackagePayload(feePkg) }
+            : {}),
         },
       });
-      await onAdmitted(`${f.firstName} admitted as ${res.admissionNo} (family ${res.familyCode}).`);
+      const ch = res.feePackage?.challan;
+      await onAdmitted(
+        ch?.challanNo
+          ? `${f.firstName} admitted as ${res.admissionNo} (family ${res.familyCode}) · voucher ${ch.challanNo} due ${ch.dueDate}.`
+          : `${f.firstName} admitted as ${res.admissionNo} (family ${res.familyCode}).`
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -709,7 +737,7 @@ function AdmitForm({
     <div className="space-y-4">
       <div>
         <h3 className="text-base font-semibold">Admit {inquiry.studentName}</h3>
-        <p className="text-xs text-md-on-surface-variant">Creates the student record and closes the inquiry. Schedule the admission fee afterwards under Fees → Student account.</p>
+        <p className="text-xs text-md-on-surface-variant">Creates the student record, closes the inquiry, and optionally schedules admission fees &amp; issues Voucher #1.</p>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="First name">
@@ -739,6 +767,21 @@ function AdmitForm({
           New family: {inquiry.guardianName}, {inquiry.guardianPhone}
         </label>
       </div>
+      {canIssueAdmissionFees && (
+        <div className="border-t border-md-divider pt-3 space-y-3">
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-md-on-surface cursor-pointer select-none">
+            <Checkbox
+              checked={enableFees}
+              onChange={setEnableFees}
+              ariaLabel="Configure admission fee package and voucher"
+            />
+            <span>Add Admission Fee Package (1–3 Installments &amp; Custom Due Date)</span>
+          </label>
+          {enableFees && (
+            <AdmissionFeePackageFields compact value={feePkg} onChange={setFeePkg} />
+          )}
+        </div>
+      )}
       {error && <p className="text-sm text-md-error font-medium" role="alert">{error}</p>}
       <div className="flex justify-end gap-2">
         <Button variant="text" size="sm" disabled={busy} onClick={onCancel}>

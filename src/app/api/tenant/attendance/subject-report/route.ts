@@ -1,13 +1,14 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { tenantRoute } from "@/core/http/tenant-route";
+import { isValidIsoDate } from "@/core/time";
 import { LectureAttendanceService } from "@/modules/timetable/lecture-attendance.service";
 
 const Query = z
   .object({
     sectionId: z.string().uuid({ message: "Choose a section." }),
-    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid start date."),
-    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid end date."),
+    from: z.string().refine(isValidIsoDate, "Use a valid start date."),
+    to: z.string().refine(isValidIsoDate, "Use a valid end date."),
   })
   .refine((q) => q.from <= q.to, { message: "The start date must be before the end date." });
 

@@ -38,6 +38,12 @@ import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData, WorkspaceTab } from "@/lib/workspace-types";
 import StudentExtrasDialog from "./StudentExtrasDialog";
 import StudentProfileModal from "./StudentProfileModal";
+import AdmissionFeePackageFields, {
+  buildAdmissionPackagePayload,
+  computeAdmissionPackageTotalPkr,
+  defaultAdmissionPackageState,
+  type AdmissionFeePackageFormState,
+} from "@/components/fees/AdmissionFeePackageFields";
 
 interface BulkClassRow {
   name: string;
@@ -92,6 +98,7 @@ export default function StudentsView({
   const canManageAcademics = hasTenantPermission(role, "sis:academics:manage");
   const canWriteStudents = hasTenantPermission(role, "sis:students:write");
   const canTransferStudents = hasTenantPermission(role, "sis:students:transfer");
+  const canIssueAdmissionFees = hasTenantPermission(role, "fees:challan:generate");
 
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("ALL");
@@ -147,6 +154,10 @@ export default function StudentsView({
   // Sibling check on admission: families that already use this phone number.
   const [familyMatches, setFamilyMatches] = useState<Array<{ guardianId: string; familyCode: string; fullName: string; children: string[] }>>([]);
   const [joinFamilyId, setJoinFamilyId] = useState("");
+  const [enableAdmissionFees, setEnableAdmissionFees] = useState(false);
+  const [admissionFeePkg, setAdmissionFeePkg] = useState<AdmissionFeePackageFormState>(() =>
+    defaultAdmissionPackageState()
+  );
 
   // Transfer form
   const [transferStatus, setTransferStatus] = useState<
@@ -210,6 +221,8 @@ export default function StudentsView({
     setGuardianAddress("");
     setFamilyMatches([]);
     setJoinFamilyId("");
+    setEnableAdmissionFees(false);
+    setAdmissionFeePkg(defaultAdmissionPackageState());
     setShowAdmitModal(true);
   }
 
@@ -362,6 +375,10 @@ export default function StudentsView({
         await onReload();
         onNotify("Student record updated.");
       } else {
+        const includePkg =
+          canIssueAdmissionFees &&
+          enableAdmissionFees &&
+          computeAdmissionPackageTotalPkr(admissionFeePkg) > 0;
         const res = await fetch("/api/tenant/students", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -380,11 +397,18 @@ export default function StudentsView({
               address: guardianAddress,
               relationship: "FATHER",
             },
+            ...(includePkg
+              ? { admissionFeePackage: buildAdmissionPackagePayload(admissionFeePkg) }
+              : {}),
           }),
         });
         const json = (await res.json().catch(() => ({}))) as {
           error?: string;
           student?: { admissionNo?: string };
+          feePackage?: {
+            installments?: number;
+            challan?: { challanNo?: string; dueDate?: string } | null;
+          } | null;
         };
         if (res.status === 402) {
           setQuotaBanner(json.error || "Student plan quota reached.");
@@ -397,7 +421,12 @@ export default function StudentsView({
         }
         setShowAdmitModal(false);
         await onReload();
-        onNotify(`Admitted student (${json.student?.admissionNo}).`);
+        const ch = json.feePackage?.challan;
+        onNotify(
+          ch?.challanNo
+            ? `Admitted student (${json.student?.admissionNo}) & issued voucher ${ch.challanNo} (due ${ch.dueDate}).`
+            : `Admitted student (${json.student?.admissionNo}).`
+        );
       }
     } catch {
       onNotify("Network error while saving student. Please try again.");
@@ -1194,6 +1223,27 @@ export default function StudentsView({
                   onChange={setGuardianAddress}
                 />
               </div>
+              {!editingStudent && canIssueAdmissionFees && (
+                <div className="border-t border-md-divider pt-3 space-y-3">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-md-on-surface cursor-pointer select-none">
+                    <Checkbox
+                      checked={enableAdmissionFees}
+                      onChange={setEnableAdmissionFees}
+                      ariaLabel="Configure admission fee package and voucher"
+                    />
+                    <span>
+                      Configure Admission Fee Package (Admission, Registration, Annual Dues, AC, Security · 1–3 Installments)
+                    </span>
+                  </label>
+                  {enableAdmissionFees && (
+                    <AdmissionFeePackageFields
+                      compact
+                      value={admissionFeePkg}
+                      onChange={setAdmissionFeePkg}
+                    />
+                  )}
+                </div>
+              )}
               <div className="flex justify-end gap-2">
                 <Button variant="text" onClick={() => setShowAdmitModal(false)}>
                   Cancel

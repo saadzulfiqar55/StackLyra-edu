@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { isValidIsoDate } from "@/core/time";
 
 const time = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, "Use a time like 08:30.");
 const day = z.number().int().min(1).max(7);
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date.");
+const isoDate = z.string().refine(isValidIsoDate, "Use a valid calendar date.");
 
 export const TimetableBody = z.object({
   name: z.string().trim().min(1, "Give the timetable a name.").max(80),

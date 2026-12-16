@@ -2,13 +2,15 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { DomainError } from "@/core/db/http-errors";
 import { readJson, tenantRoute } from "@/core/http/tenant-route";
-import { schoolTodayIso } from "@/core/time";
+import { isValidIsoDate, schoolTodayIso } from "@/core/time";
 import { AttendanceService } from "@/modules/attendance/attendance.service";
 import { assertSectionInScope, teacherSectionScope } from "@/modules/timetable/teacher-scope";
 
+const isoDate = z.string().refine(isValidIsoDate, "Use a valid calendar date.");
+
 const SubmitAttendanceSchema = z.object({
   sectionId: z.string().uuid(),
-  attendanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  attendanceDate: isoDate,
   records: z
     .array(
       z.object({
@@ -34,7 +36,7 @@ export async function GET(req: NextRequest) {
       );
     }
     const sectionId = z.string().uuid().parse(rawSectionId);
-    const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(rawDate);
+    const date = isoDate.parse(rawDate);
 
     assertSectionInScope(await teacherSectionScope(tx, actor.tenantId, actor), sectionId);
     return AttendanceService.getSectionAttendance(tx, actor.tenantId, sectionId, date);

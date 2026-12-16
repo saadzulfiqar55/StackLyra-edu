@@ -1,13 +1,19 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { CalendarPlus, FileDown, HandCoins, Trash2, Undo2 } from "lucide-react";
+import { CalendarPlus, FileDown, HandCoins, Receipt, Trash2, Undo2 } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { schoolTodayIso } from "@/core/time";
 import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import { isAbortError } from "@/components/exams/exam-api";
+import AdmissionFeePackageFields, {
+  buildAdmissionPackagePayload,
+  computeAdmissionPackageTotalPkr,
+  defaultAdmissionPackageState,
+  type AdmissionFeePackageFormState,
+} from "./AdmissionFeePackageFields";
 import StudentPicker from "./StudentPicker";
 import {
   COUNTER_MODES,
@@ -42,6 +48,9 @@ export default function StudentAccountPanel({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [charge, setCharge] = useState({ headId: "", amount: "", start: thisMonth(), instalments: "1", description: "" });
+  const [admPkg, setAdmPkg] = useState<AdmissionFeePackageFormState>(() =>
+    defaultAdmissionPackageState()
+  );
   const [adv, setAdv] = useState({ amount: "", mode: "CASH", note: "" });
   const [refund, setRefund] = useState({ kind: "ADVANCE", amount: "", mode: "CASH", note: "" });
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -95,6 +104,35 @@ export default function StudentAccountPanel({
     } finally {
       setBusy(false);
     }
+  }
+
+  function submitAdmissionPackage() {
+    const totalPkr = computeAdmissionPackageTotalPkr(admPkg);
+    if (totalPkr <= 0) {
+      return setErrors({ admPkg: "Enter at least one admission fee amount." });
+    }
+    if (admPkg.issueFirstVoucherNow && !admPkg.dueDate) {
+      return setErrors({ admPkg: "Select a due date for the fee voucher." });
+    }
+    void run("admPkg", async () => {
+      const res = await feeApi<{
+        totalMinor: number;
+        installments: number;
+        challan: { challanNo: string; dueDate: string } | null;
+        skippedExisting: boolean;
+      }>(`/api/tenant/fees/students/${studentId}/admission-package`, {
+        method: "POST",
+        json: buildAdmissionPackagePayload(admPkg),
+      });
+      setAdmPkg(defaultAdmissionPackageState());
+      if (res.challan) {
+        return `Admission package (${pkr(res.totalMinor)} in ${res.installments} inst.) created · issued ${res.challan.challanNo} (due ${res.challan.dueDate}).`;
+      }
+      if (res.skippedExisting) {
+        return `Admission package scheduled (${pkr(res.totalMinor)} in ${res.installments} inst.). A challan already existed for that month — void it or generate next month's challan.`;
+      }
+      return `Admission package scheduled (${pkr(res.totalMinor)} across ${res.installments} instalment(s)).`;
+    });
   }
 
   function addCharge() {
@@ -199,6 +237,36 @@ export default function StudentAccountPanel({
 
       {acct && (
         <>
+          {canSchedule && (
+            <Card className="space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-semibold">Admission Fee Package &amp; Voucher</h3>
+                  <p className="text-xs text-md-on-surface-variant">
+                    Configure Admission Fee, Registration Fee, Annual Dues, AC Charges, and Refundable Security Fee — split into 1, 2, or 3 instalments with a custom voucher due date.
+                  </p>
+                </div>
+              </div>
+              <AdmissionFeePackageFields value={admPkg} onChange={setAdmPkg} />
+              {err("admPkg")}
+              <div className="flex justify-end">
+                <Button
+                  variant="filled"
+                  size="sm"
+                  disabled={busy || computeAdmissionPackageTotalPkr(admPkg) <= 0}
+                  onClick={submitAdmissionPackage}
+                  icon={<Receipt className="w-4 h-4" />}
+                >
+                  {busy
+                    ? "Saving…"
+                    : admPkg.issueFirstVoucherNow
+                    ? "Schedule Package & Issue Voucher #1"
+                    : "Schedule Admission Package"}
+                </Button>
+              </div>
+            </Card>
+          )}
+
           <Card className="space-y-3">
             <h3 className="text-base font-semibold">Scheduled charges</h3>
             <p className="text-xs text-md-on-surface-variant">

@@ -451,6 +451,190 @@ export const FeeExtrasService = {
     return rows;
   },
 
+  /**
+   * Schedules a structured Admission Fee Package (Admission Fee, Registration Fee,
+   * Annual Dues, AC Charges, Refundable Security Fee) split into 1, 2, or 3 monthly
+   * instalments, and optionally issues Voucher #1 immediately with a custom due date.
+   */
+  async createAdmissionFeePackage(
+    tx: DbTransaction,
+    tenantId: string,
+    input: {
+      studentId: string;
+      admissionFeeMinor?: number;
+      registrationFeeMinor?: number;
+      annualDuesMinor?: number;
+      acChargesMinor?: number;
+      securityFeeMinor?: number;
+      installments: number; // 1, 2, or 3
+      startMonth: string; // YYYY-MM
+      dueDate?: string; // YYYY-MM-DD (required when issueFirstVoucherNow is true)
+      issueFirstVoucherNow?: boolean;
+      includeMonthlyTuition?: boolean;
+    },
+    actor: AuthenticatedTenantActor
+  ) {
+    const [stu] = await tx
+      .select({
+        id: students.id,
+        name: sql<string>`${students.firstName} || ' ' || ${students.lastName}`,
+      })
+      .from(students)
+      .where(and(eq(students.tenantId, tenantId), eq(students.id, input.studentId)))
+      .limit(1);
+    if (!stu) throw new DomainError("STUDENT_NOT_FOUND", 404, "Student not found.");
+
+    const n = Math.round(input.installments);
+    if (n < 1 || n > 3) {
+      throw new DomainError(
+        "INVALID_INSTALMENTS",
+        400,
+        "Admission fee package instalments must be 1, 2, or 3."
+      );
+    }
+
+    const headSpecs = [
+      { code: "ADMISSION", name: "Admission Fee", accountCode: "4020", minor: Math.max(0, Math.round(input.admissionFeeMinor ?? 0)) },
+      { code: "REGISTRATION", name: "Registration Fee", accountCode: "4020", minor: Math.max(0, Math.round(input.registrationFeeMinor ?? 0)) },
+      { code: "ANNUAL_DUES", name: "Annual Dues", accountCode: "4030", minor: Math.max(0, Math.round(input.annualDuesMinor ?? 0)) },
+      { code: "AC_CHARGES", name: "AC Charges", accountCode: "4030", minor: Math.max(0, Math.round(input.acChargesMinor ?? 0)) },
+      { code: "SECURITY", name: "Security Deposit (refundable)", accountCode: "2030", minor: Math.max(0, Math.round(input.securityFeeMinor ?? 0)) },
+    ].filter((h) => h.minor > 0);
+
+    if (headSpecs.length === 0) {
+      throw new DomainError(
+        "EMPTY_ADMISSION_PACKAGE",
+        400,
+        "Enter at least one non-zero admission fee component."
+      );
+    }
+
+    for (const spec of headSpecs) {
+      if (spec.minor < n * 100) {
+        throw new DomainError(
+          "INVALID_AMOUNT",
+          400,
+          `${spec.name} is too small to split into ${n} instalments.`
+        );
+      }
+    }
+
+    const existingHeads = await tx
+      .select()
+      .from(feeHeads)
+      .where(and(eq(feeHeads.tenantId, tenantId), eq(feeHeads.isActive, true)));
+    const headByCode = new Map(existingHeads.map((h) => [h.code, h]));
+
+    // Ensure all needed standard fee heads exist even on older tenants
+    const missingSpecs = headSpecs.filter((s) => !headByCode.has(s.code));
+    if (missingSpecs.length > 0) {
+      const accMap = await AccountingService.getAccountMap(tx, tenantId);
+      const fallbackAcc = accMap.get("4030") ?? accMap.get("4020") ?? accMap.get("4010");
+      if (!fallbackAcc) {
+        throw new DomainError("MISSING_COA", 500, "School chart of accounts is missing revenue accounts.");
+      }
+      for (const spec of missingSpecs) {
+        const revAcc = accMap.get(spec.accountCode) ?? fallbackAcc;
+        const [inserted] = await tx
+          .insert(feeHeads)
+          .values({
+            tenantId,
+            code: spec.code,
+            name: spec.name,
+            revenueAccountId: revAcc.id,
+            isRecurring: false,
+            defaultAmountMinor: 0,
+          })
+          .onConflictDoNothing()
+          .returning();
+        if (inserted) {
+          headByCode.set(spec.code, inserted);
+        } else {
+          const [refetched] = await tx
+            .select()
+            .from(feeHeads)
+            .where(and(eq(feeHeads.tenantId, tenantId), eq(feeHeads.code, spec.code)))
+            .limit(1);
+          if (refetched) headByCode.set(spec.code, refetched);
+        }
+      }
+    }
+
+    const toInsert: Array<{
+      tenantId: string;
+      studentId: string;
+      feeHeadId: string;
+      billingMonth: string;
+      amountMinor: number;
+      description: string;
+      createdByUserId: string;
+    }> = [];
+
+    let totalMinor = 0;
+    for (const spec of headSpecs) {
+      const head = headByCode.get(spec.code);
+      if (!head) {
+        throw new DomainError("FEE_HEAD_NOT_FOUND", 500, `Fee head ${spec.code} is unavailable.`);
+      }
+      totalMinor += spec.minor;
+      const parts = splitInstalments(spec.minor, n);
+      for (let i = 0; i < parts.length; i++) {
+        toInsert.push({
+          tenantId,
+          studentId: stu.id,
+          feeHeadId: head.id,
+          billingMonth: addMonths(input.startMonth, i),
+          amountMinor: parts[i],
+          description: n > 1 ? `${spec.name} (instalment ${i + 1} of ${n})` : spec.name,
+          createdByUserId: actor.id,
+        });
+      }
+    }
+
+    const createdItems = await tx.insert(studentFeeItems).values(toInsert).returning();
+
+    let challan: typeof feeChallans.$inferSelect | null = null;
+    let skippedExisting = false;
+
+    if (input.issueFirstVoucherNow) {
+      const dueDate = input.dueDate || `${input.startMonth}-10`;
+      const gen = await FeesService.generateChallans(
+        tx,
+        tenantId,
+        {
+          billingMonth: input.startMonth,
+          dueDate,
+          studentId: stu.id,
+          onlyScheduledItems: !input.includeMonthlyTuition,
+        },
+        actor
+      );
+      challan = gen.generated[0] ?? null;
+      skippedExisting = gen.skippedExisting > 0 && !challan;
+    }
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "FEES",
+      action: "CREATE_ADMISSION_PACKAGE",
+      entityType: "Student",
+      entityId: stu.id,
+      summary: `Created admission fee package for ${stu.name}: ${totalMinor} paisa across ${n} instalment(s) from ${input.startMonth}${challan ? ` · issued ${challan.challanNo} (due ${challan.dueDate})` : ""}.`,
+    });
+
+    return {
+      scheduledCount: createdItems.length,
+      totalMinor,
+      installments: n,
+      startMonth: input.startMonth,
+      challan,
+      skippedExisting,
+    };
+  },
+
   async deleteStudentItem(tx: DbTransaction, tenantId: string, itemId: string) {
     const [item] = await tx.select().from(studentFeeItems).where(and(eq(studentFeeItems.tenantId, tenantId), eq(studentFeeItems.id, itemId))).limit(1);
     if (!item) throw new DomainError("ITEM_NOT_FOUND", 404, "Charge not found.");

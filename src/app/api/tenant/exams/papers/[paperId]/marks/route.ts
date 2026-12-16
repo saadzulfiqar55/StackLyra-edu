@@ -8,7 +8,7 @@ const Body = z.object({
     .array(
       z.object({
         studentId: z.string().uuid(),
-        obtained: z.number().min(0).max(1000).nullable(),
+        obtained: z.number().finite().min(0).max(1000).nullable(),
         isAbsent: z.boolean().default(false),
         remarks: z.string().max(200).optional(),
       })

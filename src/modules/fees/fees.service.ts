@@ -21,6 +21,7 @@ import {
 } from "@/core/db/idempotency";
 import { nextDocumentNumber } from "@/core/db/sequences";
 import { addMinor, multiplyMinorByRate, subtractMinor, toMinorUnits } from "@/core/money";
+import { schoolTodayIso } from "@/core/time";
 import { AccountingService } from "@/modules/accounting/accounting.service";
 import { SisService } from "@/modules/sis/sis.service";
 import { journalEntries } from "@/db/schema/finance";
@@ -221,10 +222,11 @@ export const FeesService = {
       classId?: string;
       studentId?: string;
       includeAnnual?: boolean;
+      onlyScheduledItems?: boolean;
     },
     actor: AuthenticatedTenantActor
   ) {
-    const issueDate = new Date().toISOString().slice(0, 10);
+    const issueDate = schoolTodayIso();
     await AccountingService.assertFiscalPeriodOpen(tx, tenantId, issueDate);
 
     const ay = await SisService.getCurrentAcademicYear(tx, tenantId);
@@ -381,8 +383,9 @@ export const FeesService = {
       const classLines = structuresByClass.get(enr.classId) ?? [];
 
       // Fallback to class.monthlyTuitionMinor if no explicit fee structure row exists yet
-      const candidateLines =
-        classLines.length > 0
+      const candidateLines = input.onlyScheduledItems
+        ? []
+        : classLines.length > 0
           ? classLines.map((s) => ({
               feeHeadId: s.feeHeadId,
               description: `${headMap.get(s.feeHeadId)?.name || "Fee"} (${input.billingMonth})`,

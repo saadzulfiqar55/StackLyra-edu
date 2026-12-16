@@ -96,7 +96,7 @@ export default function ExamsView({
         />
       )}
       {tab === "MARKS" && (
-        <MarksPanel terms={terms} termId={termId} onSelectTerm={setTermId} canManage={canManage} onNotify={onNotify} />
+        <MarksPanel data={data} terms={terms} termId={termId} onSelectTerm={setTermId} canManage={canManage} onNotify={onNotify} />
       )}
       {(tab === "EXAMS" || tab === "STUDIO" || tab === "SETUP") && !overview && (
         <Card className="space-y-2.5">

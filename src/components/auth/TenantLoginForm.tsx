@@ -6,34 +6,20 @@ import {
   ArrowUpRight,
   Eye,
   EyeOff,
+  FileCheck2,
+  LockKeyhole,
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
-import {
-  Button,
-  Card,
-  FilterChip,
-  StatusChip,
-  ThemeToggle,
-} from "@/components/ui/m3";
+import { Button, ThemeToggle } from "@/components/ui/m3";
 import { BrandLogo } from "@/components/ui/BrandLogo";
-import { hasTenantPermission } from "@/core/auth/permissions";
 import { resolveBrandDisplay, type TenantBranding } from "@/core/branding";
-import type { TenantRole } from "@/db/schema/tenant";
 import { EDU_VERSION_TAG } from "@/lib/version";
 
 const MARKETING_SITE_URL =
   process.env.NEXT_PUBLIC_MARKETING_SITE_URL || "https://stacklyra.com";
 const ROOT_DOMAIN =
   process.env.NEXT_PUBLIC_ROOT_DOMAIN || "edu.stacklyra.com";
-
-const PREVIEW_ROLES: TenantRole[] = [
-  "TENANT_OWNER",
-  "PRINCIPAL",
-  "ACCOUNTANT",
-  "TEACHER",
-  "PARENT",
-];
 
 export default function TenantLoginForm({
   boundSlug,
@@ -45,7 +31,6 @@ export default function TenantLoginForm({
   onSuccess?: () => void;
 }) {
   const router = useRouter();
-  const [previewRole, setPreviewRole] = useState<TenantRole>("TENANT_OWNER");
 
   const brand = resolveBrandDisplay({
     branding: hostBranding?.branding,
@@ -93,132 +78,86 @@ export default function TenantLoginForm({
   }
 
   return (
-    <div className="min-h-screen m3-expressive-canvas flex items-center justify-center p-4 sm:p-8">
-      <div className="max-w-5xl w-full bg-md-surface-container-lowest border-0 shadow-(--md-elevation-3) rounded-[32px] overflow-hidden grid grid-cols-1 lg:grid-cols-12 md-anim-rise">
-        {/* Left 7 Cols (below Sign-In on mobile so phone users can log in immediately) */}
-        <div className="order-last lg:order-first lg:col-span-7 p-5 sm:p-10 flex flex-col justify-between lg:border-r border-md-divider">
-          <div>
-            {/* Brand Row */}
-            <div className="flex items-start justify-between gap-4 mb-6">
-              <div className="flex items-center gap-4 min-w-0">
-                <BrandLogo
-                  logoUrl={brand.logoUrl}
-                  alt={brand.displayName}
-                  size={52}
-                  className="shrink-0 drop-shadow-xs"
-                />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <h1 className="font-display text-[26px] leading-[30px] font-extrabold text-md-on-surface tracking-tight">
-                      {brand.displayName}
-                    </h1>
-                    {!brand.isCustom && (
-                      <StatusChip label="Material 3 Expressive" variant="primary" />
-                    )}
-                    <StatusChip label={EDU_VERSION_TAG} variant="neutral" />
-                  </div>
-                  <p className="text-sm text-md-on-surface-variant mt-0.5">
-                    {brand.isCustom
-                      ? "School Portal · Role-Based Access · Isolated Workspace"
-                      : "School Operating System · Role-Based Access · Isolated Workspaces"}
-                  </p>
+    <div className="min-h-screen m3-expressive-canvas flex items-center justify-center p-4 sm:p-6">
+      <div className="max-w-4xl w-full bg-md-surface-container-lowest border-0 shadow-(--md-elevation-3) rounded-[28px] sm:rounded-[32px] overflow-hidden grid grid-cols-1 lg:grid-cols-12 md-anim-rise">
+        {/* Left 6 Cols (below Sign-In on mobile so phone users can log in immediately) */}
+        <div className="order-last lg:order-first lg:col-span-6 p-6 sm:p-9 flex flex-col justify-between gap-8 lg:border-r border-md-divider">
+          {/* Top Brand Bar */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <BrandLogo
+                logoUrl={brand.logoUrl}
+                alt={brand.displayName}
+                size={44}
+                className="shrink-0 drop-shadow-xs"
+              />
+              <div className="min-w-0">
+                <div className="font-display text-lg font-extrabold text-md-on-surface tracking-tight truncate">
+                  {brand.displayName}
+                </div>
+                <div className="text-xs text-md-on-surface-variant truncate">
+                  {brand.isCustom ? "School Workspace Portal" : "School Operating System"}
                 </div>
               </div>
-              <ThemeToggle className="shrink-0" />
             </div>
-
-              <div className="space-y-4">
-                <Card variant="tonal" className="space-y-3">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div className="flex items-center flex-wrap gap-2">
-                      <StatusChip label="ISOLATED SCHOOL WORKSPACE" variant="primary" />
-                      <span className="text-xs font-medium text-md-on-surface-variant whitespace-nowrap">
-                        Role-Based Security
-                      </span>
-                    </div>
-                    <a
-                      href={MARKETING_SITE_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-md-primary hover:underline whitespace-nowrap"
-                    >
-                      <span>Get a Plan on stacklyra.com</span>
-                      <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-                    </a>
-                  </div>
-                  <p className="text-sm text-md-on-surface leading-relaxed">
-                    Every school workspace is strictly isolated with dedicated tenant boundaries,
-                    audited financial records, and role-based permissions for owners, principals,
-                    accountants, and teachers.
-                  </p>
-                </Card>
-
-                <div>
-                  <h2 className="text-xs font-medium uppercase tracking-wider text-md-on-surface-variant mb-2.5">
-                    Preview School Hierarchy Roles
-                  </h2>
-                  <div className="flex flex-wrap items-center gap-1.5 py-1.5 px-0.5">
-                    {PREVIEW_ROLES.map((r) => (
-                      <FilterChip
-                        key={r}
-                        label={r === "TENANT_OWNER" ? "OWNER" : r}
-                        selected={previewRole === r}
-                        onClick={() => setPreviewRole(r)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
+            <ThemeToggle className="shrink-0" />
           </div>
 
-          {/* Role Capabilities Box (Matches StackLyra ERP AuthScreen bottom box) */}
-          <Card variant="tonal" className="mt-6 p-4! space-y-1.5">
-            <div className="text-sm font-medium text-md-on-surface flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-md-primary shrink-0" strokeWidth={1.8} />
-              {previewRole === "TENANT_OWNER" ? "OWNER" : previewRole}{" "}
-              RBAC Hierarchy Permissions:
+          {/* Minimal Center Statement */}
+          <div className="space-y-5">
+            <div className="space-y-2">
+              <h1 className="font-display text-2xl sm:text-[28px] leading-tight font-extrabold text-md-on-surface tracking-[-0.025em]">
+                {brand.isCustom
+                  ? `Welcome to ${brand.displayName}`
+                  : "Everything your school runs on, in one place."}
+              </h1>
+              <p className="text-sm text-md-on-surface-variant leading-relaxed">
+                Admissions, attendance, exams, fee billing, payroll, and student 360° reports —
+                in one dedicated workspace.
+              </p>
             </div>
-              <div className="grid grid-cols-2 gap-1.5 text-xs text-md-on-surface-variant pt-1">
-                <span>
-                  • Ledger, Faculty &amp; Billing:{" "}
-                  <strong className="text-md-on-surface">
-                    {hasTenantPermission(previewRole, "accounting:ledger:view")
-                      ? "Allowed"
-                      : "Restricted"}
-                  </strong>
+
+            <ul className="space-y-2.5 text-xs text-md-on-surface-variant">
+              <li className="flex items-center gap-2.5">
+                <span className="w-7 h-7 rounded-lg bg-md-primary-container text-md-on-primary-container flex items-center justify-center shrink-0">
+                  <LockKeyhole className="w-3.5 h-3.5" strokeWidth={2} />
                 </span>
-                <span>
-                  • Scholarships &amp; Discounts:{" "}
-                  <strong className="text-md-on-surface">
-                    {hasTenantPermission(previewRole, "fees:discount:manage")
-                      ? "Owner / Principal"
-                      : "Restricted"}
-                  </strong>
+                <span>Strictly isolated school data &amp; audited ledger</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <span className="w-7 h-7 rounded-lg bg-md-secondary-container text-md-on-secondary-container flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-3.5 h-3.5" strokeWidth={2} />
                 </span>
-                <span>
-                  • Admissions &amp; Bulk Import:{" "}
-                  <strong className="text-md-on-surface">
-                    {hasTenantPermission(previewRole, "sis:students:write")
-                      ? "Add / Edit / Import"
-                      : "View Only"}
-                  </strong>
+                <span>Role-based access for owners, principals, accounts &amp; teachers</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <span className="w-7 h-7 rounded-lg bg-md-success-container text-md-on-success-container flex items-center justify-center shrink-0">
+                  <FileCheck2 className="w-3.5 h-3.5" strokeWidth={2} />
                 </span>
-                <span>
-                  • Fee POS &amp; Attendance:{" "}
-                  <strong className="text-md-on-surface">
-                    {hasTenantPermission(previewRole, "fees:payment:collect")
-                      ? "Fee Counter POS"
-                      : hasTenantPermission(previewRole, "attendance:mark")
-                      ? "Daily Roll Call"
-                      : "Read-Only"}
-                  </strong>
-                </span>
-              </div>
-          </Card>
+                <span>Instant hard-copy PDFs for challans, registers &amp; dossiers</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* Subtle Footer */}
+          <div className="flex items-center justify-between gap-3 pt-4 border-t border-md-divider text-xs text-md-on-surface-variant">
+            <span className="font-mono">{EDU_VERSION_TAG}</span>
+            {!brand.isCustom && (
+              <a
+                href={MARKETING_SITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-md-primary hover:underline whitespace-nowrap"
+              >
+                <span>stacklyra.com</span>
+                <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+              </a>
+            )}
+          </div>
         </div>
 
-        {/* Right 5 Cols (first on mobile): Sign-In Form */}
-        <div className="order-first lg:order-last lg:col-span-5 bg-md-surface-container-low p-5 sm:p-10 flex flex-col justify-center border-b lg:border-b-0 border-md-divider">
+        {/* Right 6 Cols (first on mobile): Sign-In Form */}
+        <div className="order-first lg:order-last lg:col-span-6 bg-md-surface-container-low p-6 sm:p-9 flex flex-col justify-center border-b lg:border-b-0 border-md-divider">
           <form
             onSubmit={handleLogin}
             className="space-y-5 max-w-sm mx-auto w-full"
@@ -227,9 +166,9 @@ export default function TenantLoginForm({
               <div className="w-12 h-12 rounded-[16px] bg-md-primary text-md-on-primary shadow-[0_2px_6px_rgba(255,91,31,0.28)] flex items-center justify-center mx-auto mb-3">
                 <UserCheck className="w-5 h-5" strokeWidth={2} />
               </div>
-              <h3 className="font-display text-[24px] leading-[30px] font-bold text-md-on-surface">
+              <h2 className="font-display text-2xl leading-tight font-bold text-md-on-surface">
                 School Sign-In
-              </h3>
+              </h2>
               <p className="text-sm text-md-on-surface-variant mt-1">
                 {boundSlug
                   ? `Workspace: ${boundSlug}.${ROOT_DOMAIN}`
@@ -238,7 +177,10 @@ export default function TenantLoginForm({
             </div>
 
             {error && (
-              <div className="p-3 rounded-xl bg-md-error-container text-md-on-error-container text-xs text-center font-medium leading-relaxed">
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-md-error-container text-md-on-error-container text-xs text-center font-medium leading-relaxed"
+              >
                 {error}
               </div>
             )}

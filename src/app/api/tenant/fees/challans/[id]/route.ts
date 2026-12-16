@@ -1,10 +1,11 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { readJson, tenantRoute } from "@/core/http/tenant-route";
+import { isValidIsoDate } from "@/core/time";
 import { FeesService } from "@/modules/fees/fees.service";
 
 const PatchChallanSchema = z.object({
-  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  dueDate: z.string().refine(isValidIsoDate, "Due date must be a valid calendar date."),
 });
 
 export async function PATCH(

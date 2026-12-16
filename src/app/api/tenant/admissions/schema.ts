@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidIsoDate } from "@/core/time";
 
 const phone = z.string().trim().min(7, "Enter a valid phone number.").max(30).regex(/^[0-9+\-\s()]+$/, "Enter a valid phone number.");
 const optionalPhone = z
@@ -7,7 +8,7 @@ const optionalPhone = z
   .max(30)
   .refine((v) => v === "" || (v.replace(/\D/g, "").length >= 7 && /^[0-9+\-\s()]+$/.test(v)), "Enter a valid contact number.")
   .optional();
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date.");
+const isoDate = z.string().refine(isValidIsoDate, "Use a valid calendar date.");
 const SAFE_PHOTO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 const optionalPhoto = z
   .string()

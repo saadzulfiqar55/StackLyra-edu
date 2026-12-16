@@ -1,14 +1,15 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { readJson, tenantRoute } from "@/core/http/tenant-route";
+import { isValidIsoDate } from "@/core/time";
 import { ExamsService } from "@/modules/exams/exams.service";
 
 const Body = z.object({
-  totalMarks: z.number().min(1).max(1000).optional(),
-  passMarks: z.number().min(0).max(1000).optional(),
-  examDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date.").nullable().optional(),
-  startTime: z.string().regex(/^\d{2}:\d{2}$/, "Use HH:MM time.").nullable().optional(),
-  endTime: z.string().regex(/^\d{2}:\d{2}$/, "Use HH:MM time.").nullable().optional(),
+  totalMarks: z.number().finite().min(1).max(1000).optional(),
+  passMarks: z.number().finite().min(0).max(1000).optional(),
+  examDate: z.string().refine(isValidIsoDate, "Use a valid calendar date.").nullable().optional(),
+  startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM time.").nullable().optional(),
+  endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM time.").nullable().optional(),
   teacherUserId: z.string().uuid().nullable().optional(),
   syllabus: z.string().max(4000).optional(),
 });

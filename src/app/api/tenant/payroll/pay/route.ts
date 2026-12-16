@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { resolveIdempotencyKey, runIdempotent } from "@/core/db/idempotency";
 import { readJson, tenantRoute } from "@/core/http/tenant-route";
+import { isValidIsoDate } from "@/core/time";
 import { PayrollService } from "@/modules/payroll/payroll.service";
 
 const Body = z.object({
@@ -10,7 +11,7 @@ const Body = z.object({
     .min(1, "Choose at least one payslip.")
     .max(1000),
   paymentMode: z.enum(["CASH", "BANK_TRANSFER"]),
-  paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date."),
+  paidOn: z.string().refine(isValidIsoDate, "Use a valid calendar date."),
   referenceNo: z.string().trim().max(60).optional(),
   idempotencyKey: z.string().max(120).optional(),
 });

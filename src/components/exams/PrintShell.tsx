@@ -145,18 +145,40 @@ export function PrintShell({
 export function SchoolHeader({
   school,
   subtitle,
+  accentColor,
 }: {
-  school: { name: string; address: string; phone: string } | null;
+  school: { name: string; address: string; phone: string; logoUrl?: string } | null;
   subtitle: string;
+  accentColor?: string;
 }) {
   return (
-    <div className="text-center border-b-2 border-black pb-2 mb-4">
-      <div className="text-xl font-bold uppercase tracking-wide">{school?.name ?? ""}</div>
-      {(school?.address || school?.phone) && (
-        <div className="text-xs">
-          {[school?.address, school?.phone].filter(Boolean).join(" · ")}
+    <div
+      className="text-center border-b-2 pb-2.5 mb-4"
+      style={{ borderColor: accentColor || "#000000" }}
+    >
+      <div className="flex items-center justify-center gap-3">
+        {school?.logoUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={school.logoUrl}
+            alt=""
+            className="w-12 h-12 object-contain shrink-0"
+          />
+        )}
+        <div>
+          <div
+            className="text-xl font-bold uppercase tracking-wide"
+            style={accentColor ? { color: accentColor } : undefined}
+          >
+            {school?.name ?? ""}
+          </div>
+          {(school?.address || school?.phone) && (
+            <div className="text-xs text-gray-700">
+              {[school?.address, school?.phone].filter(Boolean).join(" · ")}
+            </div>
+          )}
         </div>
-      )}
+      </div>
       <div className="text-sm font-semibold mt-1">{subtitle}</div>
     </div>
   );

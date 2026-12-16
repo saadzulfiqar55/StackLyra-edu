@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { isValidIsoDate } from "@/core/time";
+
+const isoDate = z.string().refine(isValidIsoDate, "Use a valid calendar date.");
 
 export const StaffBody = z.object({
   employeeCode: z.string().trim().max(30).optional(),
@@ -10,8 +13,8 @@ export const StaffBody = z.object({
   address: z.string().trim().max(300).optional(),
   designation: z.string().trim().max(80).optional(),
   department: z.string().trim().max(80).optional(),
-  joinDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date.").nullable().optional(),
-  leaveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date.").nullable().optional(),
+  joinDate: isoDate.nullable().optional(),
+  leaveDate: isoDate.nullable().optional(),
   status: z.enum(["ACTIVE", "LEFT"]).optional(),
   userId: z.string().uuid().nullable().optional(),
   notes: z.string().trim().max(500).optional(),

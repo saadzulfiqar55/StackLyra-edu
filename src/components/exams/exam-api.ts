@@ -98,8 +98,18 @@ export interface ExamPaper {
   marksEntered: number;
 }
 
+export interface SchoolPrintHeader {
+  name: string;
+  address: string;
+  phone: string;
+  principalName: string;
+  logoUrl?: string;
+}
+
+export type ResultCardTheme = "classic" | "modern" | "prestige";
+
 export interface MarksSheet {
-  school: { name: string; address: string; phone: string; principalName: string } | null;
+  school: SchoolPrintHeader | null;
   term: { id: string; name: string; marksLocked: boolean; status: string };
   paper: {
     id: string;
@@ -121,6 +131,39 @@ export interface MarksSheet {
     obtained: number | null;
     isAbsent: boolean;
     remarks: string;
+  }>;
+}
+
+export interface ClassMarksSheet {
+  term: { id: string; name: string; status: string; marksLocked: boolean };
+  classId: string;
+  className: string;
+  sections: Array<{ id: string; name: string }>;
+  gradeBands: GradeBand[];
+  papers: Array<{
+    id: string;
+    subjectId: string;
+    subjectName: string;
+    studyGroupId: string | null;
+    totalMarks: number;
+    passMarks: number;
+    teacherName: string | null;
+    canEdit: boolean;
+  }>;
+  roster: Array<{
+    studentId: string;
+    name: string;
+    admissionNo: string;
+    rollNumber: string;
+    sectionId: string;
+    sectionName: string;
+    studyGroupId: string | null;
+  }>;
+  marks: Array<{
+    paperId: string;
+    studentId: string;
+    obtained: number | null;
+    isAbsent: boolean;
   }>;
 }
 
@@ -151,6 +194,7 @@ export interface StudentResult {
   percent: number;
   grade: string;
   gradeRemark: string;
+  autoRemark: string;
   complete: boolean;
   failedSubjects: number;
   status: "PASS" | "FAIL" | "INCOMPLETE";
@@ -161,7 +205,7 @@ export interface StudentResult {
 }
 
 export interface ClassResults {
-  school: { name: string; address: string; phone: string; principalName: string };
+  school: SchoolPrintHeader;
   term: { id: string; name: string; status: string; marksLocked: boolean };
   className: string;
   classSize: number;
@@ -169,6 +213,78 @@ export interface ClassResults {
   papers: Array<{ id: string; subjectName: string; totalMarks: number; marksEntered: number }>;
   summary: { students: number; complete: number; passed: number; failed: number; averagePercent: number | null };
   results: StudentResult[];
+}
+
+export interface CombinedSubjectColumn {
+  key: string;
+  subjectId: string;
+  studyGroupId: string | null;
+  subjectName: string;
+  displayOrder: number;
+  totalMarks: number;
+  passMarks: number;
+  termTotals: Array<{ termId: string; totalMarks: number | null }>;
+}
+
+export interface CombinedSubjectTermBreakdown {
+  termId: string;
+  termName: string;
+  paperId: string | null;
+  totalMarks: number | null;
+  passMarks: number | null;
+  obtained: number | null;
+  isAbsent: boolean;
+  pending: boolean;
+}
+
+export interface CombinedSubjectResult {
+  key: string;
+  subjectId: string;
+  subjectName: string;
+  totalMarks: number;
+  passMarks: number;
+  obtained: number | null;
+  isAbsent: boolean;
+  pending: boolean;
+  percent: number | null;
+  grade: string | null;
+  passed: boolean | null;
+  termBreakdown: CombinedSubjectTermBreakdown[];
+}
+
+export interface CombinedStudentResult {
+  studentId: string;
+  name: string;
+  admissionNo: string;
+  rollNumber: string;
+  sectionId: string;
+  sectionName: string;
+  subjects: CombinedSubjectResult[];
+  totalMarks: number;
+  obtainedMarks: number;
+  percent: number;
+  grade: string;
+  gradeRemark: string;
+  autoRemark: string;
+  complete: boolean;
+  failedSubjects: number;
+  status: "PASS" | "FAIL" | "INCOMPLETE";
+  sectionPosition: number | null;
+  classPosition: number | null;
+  teacherRemarks: string;
+  principalRemarks: string;
+}
+
+export interface CombinedClassResults {
+  school: SchoolPrintHeader;
+  terms: Array<{ id: string; name: string; status: string; marksLocked: boolean }>;
+  combinedTitle: string;
+  className: string;
+  classSize: number;
+  gradeBands: GradeBand[];
+  subjects: CombinedSubjectColumn[];
+  summary: { students: number; complete: number; passed: number; failed: number; averagePercent: number | null };
+  results: CombinedStudentResult[];
 }
 
 export const inputClass =

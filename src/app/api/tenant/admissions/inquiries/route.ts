@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { readJson, tenantRoute } from "@/core/http/tenant-route";
+import { schoolTodayIso } from "@/core/time";
 import { AdmissionsService } from "@/modules/admissions/admissions.service";
 import { InquiryBody } from "../schema";
 
@@ -8,7 +9,7 @@ export async function GET() {
     const inquiries = await AdmissionsService.listInquiries(tx, actor.tenantId);
     return {
       inquiries,
-      summary: AdmissionsService.summarise(inquiries, new Date().toISOString().slice(0, 10)),
+      summary: AdmissionsService.summarise(inquiries, schoolTodayIso()),
       classes: await AdmissionsService.classesForForm(tx, actor.tenantId),
     };
   });

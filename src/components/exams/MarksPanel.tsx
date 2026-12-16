@@ -2,24 +2,30 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Printer, Save } from "lucide-react";
-import { Button, Card, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
+import { Button, Card, EmptyState, M3Select, SegmentedButton, StatusChip } from "@/components/ui/m3";
+import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
+import ClassMarksSheetPanel from "./ClassMarksSheetPanel";
 import { examApi, inputClass, isAbortError, type ExamPaper, type ExamTerm, type MarksSheet } from "./exam-api";
 
 type Entry = { obtained: string; isAbsent: boolean; remarks: string };
+type EntryMode = "SINGLE" | "CLASS_GRID";
 
 export default function MarksPanel({
+  data,
   terms,
   termId,
   onSelectTerm,
   canManage,
   onNotify,
 }: {
+  data: WorkspaceBootstrapData;
   terms: ExamTerm[];
   termId: string;
   onSelectTerm: (id: string) => void;
   canManage: boolean;
   onNotify: (msg: string) => void;
 }) {
+  const [mode, setMode] = useState<EntryMode>("CLASS_GRID");
   const [papers, setPapers] = useState<ExamPaper[]>([]);
   const [papersLoading, setPapersLoading] = useState(false);
   const [papersError, setPapersError] = useState("");
@@ -167,8 +173,30 @@ export default function MarksPanel({
   const enteredCount = sheet ? sheet.roster.filter((r) => entries[r.studentId]?.isAbsent || entries[r.studentId]?.obtained !== "").length : 0;
 
   return (
-    <div className="space-y-6">
-      <Card className="space-y-3">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedButton
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: "CLASS_GRID", label: "Class sheet (all subjects)" },
+            { value: "SINGLE", label: "Single paper + remarks" },
+          ]}
+        />
+      </div>
+
+      {mode === "CLASS_GRID" ? (
+        <ClassMarksSheetPanel
+          data={data}
+          terms={terms}
+          termId={termId}
+          onSelectTerm={onSelectTerm}
+          canManage={canManage}
+          onNotify={onNotify}
+        />
+      ) : (
+        <div className="space-y-6">
+          <Card className="space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <span className="block text-xs text-md-on-surface-variant mb-1">Exam term</span>
@@ -323,6 +351,8 @@ export default function MarksPanel({
             </div>
           )}
         </Card>
+      )}
+        </div>
       )}
     </div>
   );

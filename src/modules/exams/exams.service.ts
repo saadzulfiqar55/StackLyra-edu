@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import {
   classSubjects,
@@ -9,15 +9,22 @@ import {
   subjects,
   type ExamTermStatus,
 } from "@/db/schema/academics";
+import { schoolPreferences } from "@/db/schema/admissions";
 import { classes, enrollments, sections, students, studyGroups } from "@/db/schema/sis";
-import { users } from "@/db/schema/tenant";
+import { campuses, users } from "@/db/schema/tenant";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { hasTenantPermission } from "@/core/auth/permissions";
+import { isValidBrandLogoDataUri } from "@/core/branding";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
 import { AcademicsService } from "@/modules/academics/academics.service";
 import { SisService } from "@/modules/sis/sis.service";
-import { computeClassResults, type StudentResult } from "./results";
+import {
+  computeClassResults,
+  computeCombinedResults,
+  type CombinedStudentResult,
+  type StudentResult,
+} from "./results";
 
 const num = (v: string | number | null | undefined) => (v === null || v === undefined ? null : Number(v));
 
@@ -101,9 +108,38 @@ async function classRoster(
     );
 }
 
-function schoolHeader(tenant: { name: string; settings: unknown }) {
+async function resolveSchoolHeader(
+  tx: DbTransaction,
+  tenantId: string,
+  tenant: { name: string; settings: unknown }
+) {
   const s = (tenant.settings ?? {}) as { address?: string; phone?: string; principalName?: string };
-  return { name: tenant.name, address: s.address ?? "", phone: s.phone ?? "", principalName: s.principalName ?? "" };
+  const [prefs] = await tx
+    .select({
+      useCustomBranding: schoolPreferences.useCustomBranding,
+      brandName: schoolPreferences.brandName,
+      brandLogoUrl: schoolPreferences.brandLogoUrl,
+    })
+    .from(schoolPreferences)
+    .where(eq(schoolPreferences.tenantId, tenantId))
+    .limit(1);
+  const [campus] = await tx
+    .select({ address: campuses.address, phone: campuses.phone })
+    .from(campuses)
+    .where(eq(campuses.tenantId, tenantId))
+    .orderBy(desc(campuses.isPrimary), asc(campuses.createdAt))
+    .limit(1);
+  const useCustom = Boolean(prefs?.useCustomBranding);
+  const name = useCustom && prefs?.brandName?.trim() ? prefs.brandName.trim() : tenant.name;
+  const rawLogo = useCustom ? prefs?.brandLogoUrl?.trim() ?? "" : "";
+  const logoUrl = rawLogo && isValidBrandLogoDataUri(rawLogo) ? rawLogo : "";
+  return {
+    name,
+    address: campus?.address || s.address || "",
+    phone: campus?.phone || s.phone || "",
+    principalName: s.principalName ?? "",
+    logoUrl,
+  };
 }
 
 export const ExamsService = {
@@ -494,7 +530,7 @@ export const ExamsService = {
       .orderBy(asc(sections.name));
 
     return {
-      school: tenant ? schoolHeader(tenant) : null,
+      school: tenant ? await resolveSchoolHeader(tx, tenantId, tenant) : null,
       term: { id: term.id, name: term.name, marksLocked: term.marksLocked, status: term.status },
       paper: {
         id: paper.id,
@@ -691,8 +727,9 @@ export const ExamsService = {
       }));
 
     const complete = results.filter((r) => r.complete);
+    const school = await resolveSchoolHeader(tx, tenantId, tenant);
     return {
-      school: schoolHeader(tenant),
+      school,
       term: { id: term.id, name: term.name, status: term.status, marksLocked: term.marksLocked },
       className: cls.name,
       classSize: all.length,
@@ -791,8 +828,9 @@ export const ExamsService = {
   ) {
     const term = await getTerm(tx, tenantId, termId);
     const papers = await this.listPapers(tx, tenantId, termId, classId ? { classId } : {});
+    const school = await resolveSchoolHeader(tx, tenantId, tenant);
     return {
-      school: schoolHeader(tenant),
+      school,
       term: { id: term.id, name: term.name, startDate: term.startDate, endDate: term.endDate },
       papers: papers.map((p) => ({
         id: p.id,
@@ -804,6 +842,513 @@ export const ExamsService = {
         totalMarks: p.totalMarks,
         syllabus: p.syllabus,
       })),
+    };
+  },
+
+  // ----------------------------------------- bulk subject max/pass marks
+  async bulkUpdatePaperMaxMarks(
+    tx: DbTransaction,
+    tenantId: string,
+    termId: string,
+    classId: string,
+    updates: Array<{ paperId: string; totalMarks: number; passMarks: number }>,
+    actor: AuthenticatedTenantActor
+  ) {
+    const term = await getTerm(tx, tenantId, termId, { forUpdate: true });
+    if (term.marksLocked) {
+      throw new DomainError(
+        "MARKS_LOCKED",
+        409,
+        `Marks for "${term.name}" are locked. Unlock the term before updating max marks.`
+      );
+    }
+    const [cls] = await tx
+      .select({ id: classes.id, name: classes.name })
+      .from(classes)
+      .where(and(eq(classes.tenantId, tenantId), eq(classes.id, classId)))
+      .limit(1);
+    if (!cls) throw new DomainError("CLASS_NOT_FOUND", 404, "Class not found.");
+
+    const deduped = [...new Map(updates.map((u) => [u.paperId, u])).values()];
+    const targetIds = deduped.map((u) => u.paperId);
+    const existingPapers = await tx
+      .select({
+        id: examPapers.id,
+        subjectName: subjects.name,
+        totalMarks: examPapers.totalMarks,
+      })
+      .from(examPapers)
+      .innerJoin(subjects, eq(examPapers.subjectId, subjects.id))
+      .where(
+        and(
+          eq(examPapers.tenantId, tenantId),
+          eq(examPapers.termId, term.id),
+          eq(examPapers.classId, cls.id),
+          inArray(examPapers.id, targetIds)
+        )
+      );
+    if (existingPapers.length !== targetIds.length) {
+      throw new DomainError(
+        "EXAM_PAPER_NOT_FOUND",
+        404,
+        "One or more papers do not belong to this class and exam term."
+      );
+    }
+    const paperMeta = new Map(existingPapers.map((p) => [p.id, p]));
+
+    for (const u of deduped) {
+      if (u.totalMarks <= 0 || u.totalMarks > 1000) {
+        throw new DomainError("INVALID_MARKS", 400, "Total marks must be between 1 and 1000.");
+      }
+      if (u.passMarks < 0 || u.passMarks > u.totalMarks) {
+        throw new DomainError("INVALID_MARKS", 400, "Pass marks cannot exceed total marks.");
+      }
+    }
+
+    // Prevent lowering max marks below any already-entered student mark.
+    const maxEnteredRows = await tx
+      .select({
+        paperId: examMarks.paperId,
+        maxObtained: sql<string>`max(${examMarks.obtainedMarks})`,
+      })
+      .from(examMarks)
+      .where(
+        and(
+          eq(examMarks.tenantId, tenantId),
+          inArray(examMarks.paperId, targetIds),
+          sql`${examMarks.obtainedMarks} IS NOT NULL`
+        )
+      )
+      .groupBy(examMarks.paperId);
+    const maxByPaper = new Map(maxEnteredRows.map((r) => [r.paperId, Number(r.maxObtained)]));
+
+    for (const u of deduped) {
+      const highest = maxByPaper.get(u.paperId);
+      if (highest !== undefined && highest > u.totalMarks) {
+        const subjectLabel = paperMeta.get(u.paperId)?.subjectName ?? "a subject";
+        throw new DomainError(
+          "MARKS_EXCEED_TOTAL",
+          409,
+          `Cannot set ${subjectLabel} max marks to ${u.totalMarks} — a student already has ${highest} marks entered.`
+        );
+      }
+    }
+
+    for (const u of deduped) {
+      await tx
+        .update(examPapers)
+        .set({
+          totalMarks: String(u.totalMarks),
+          passMarks: String(u.passMarks),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(examPapers.tenantId, tenantId), eq(examPapers.id, u.paperId)));
+    }
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "EXAMS",
+      action: "BULK_UPDATE_MAX_MARKS",
+      entityType: "ExamTerm",
+      entityId: term.id,
+      summary: `Updated max/pass marks for ${deduped.length} paper(s) in ${cls.name} (${term.name}).`,
+    });
+
+    return { updated: deduped.length };
+  },
+
+  // ----------------------------------------- class-wide spreadsheet marks
+  async getClassMarksSheet(
+    tx: DbTransaction,
+    tenantId: string,
+    termId: string,
+    classId: string,
+    sectionId: string | null,
+    actor: AuthenticatedTenantActor,
+    sectionScope: Set<string> | null = null
+  ) {
+    const term = await getTerm(tx, tenantId, termId);
+    const [cls] = await tx
+      .select({ id: classes.id, name: classes.name })
+      .from(classes)
+      .where(and(eq(classes.tenantId, tenantId), eq(classes.id, classId)))
+      .limit(1);
+    if (!cls) throw new DomainError("CLASS_NOT_FOUND", 404, "Class not found.");
+
+    const canManage = hasTenantPermission(actor.role, "exams:manage");
+    const paperRows = await this.listPapers(tx, tenantId, termId, { classId });
+    const allSections = await tx
+      .select({ id: sections.id, name: sections.name })
+      .from(sections)
+      .where(and(eq(sections.tenantId, tenantId), eq(sections.classId, classId)))
+      .orderBy(asc(sections.name));
+    const visibleSections = sectionScope
+      ? allSections.filter((s) => sectionScope.has(s.id))
+      : allSections;
+
+    const fullRoster = await classRoster(tx, tenantId, term.academicYearId, classId, {
+      sectionId,
+    });
+    const roster = sectionScope
+      ? fullRoster.filter((r) => sectionScope.has(r.sectionId))
+      : fullRoster;
+
+    const paperIds = paperRows.map((p) => p.id);
+    const markRows = paperIds.length
+      ? await tx
+          .select({
+            paperId: examMarks.paperId,
+            studentId: examMarks.studentId,
+            obtainedMarks: examMarks.obtainedMarks,
+            isAbsent: examMarks.isAbsent,
+          })
+          .from(examMarks)
+          .where(and(eq(examMarks.tenantId, tenantId), inArray(examMarks.paperId, paperIds)))
+      : [];
+    const rosterIds = new Set(roster.map((r) => r.studentId));
+    const bands = await AcademicsService.getGradeBands(tx, tenantId);
+
+    return {
+      term: { id: term.id, name: term.name, status: term.status, marksLocked: term.marksLocked },
+      classId: cls.id,
+      className: cls.name,
+      sections: visibleSections,
+      gradeBands: bands,
+      papers: paperRows.map((p) => ({
+        id: p.id,
+        subjectId: p.subjectId,
+        subjectName: p.studyGroupName ? `${p.subjectName} (${p.studyGroupName})` : p.subjectName,
+        studyGroupId: p.studyGroupId,
+        totalMarks: p.totalMarks,
+        passMarks: p.passMarks,
+        teacherName: p.teacherName,
+        canEdit: canManage || (p.teacherUserId !== null && p.teacherUserId === actor.id),
+      })),
+      roster,
+      marks: markRows
+        .filter((m) => rosterIds.has(m.studentId))
+        .map((m) => ({
+          paperId: m.paperId,
+          studentId: m.studentId,
+          obtained: num(m.obtainedMarks),
+          isAbsent: m.isAbsent,
+        })),
+    };
+  },
+
+  async saveClassMarksBulk(
+    tx: DbTransaction,
+    tenantId: string,
+    termId: string,
+    classId: string,
+    entries: Array<{ paperId: string; studentId: string; obtained: number | null; isAbsent: boolean }>,
+    actor: AuthenticatedTenantActor,
+    sectionScope: Set<string> | null = null
+  ) {
+    const [term] = await tx
+      .select()
+      .from(examTerms)
+      .where(and(eq(examTerms.tenantId, tenantId), eq(examTerms.id, termId)))
+      .limit(1)
+      .for("share");
+    if (!term) throw new DomainError("EXAM_TERM_NOT_FOUND", 404, "Exam term not found.");
+    if (term.marksLocked) {
+      throw new DomainError(
+        "MARKS_LOCKED",
+        409,
+        `Marks for "${term.name}" are locked. Ask the principal to unlock them to make changes.`
+      );
+    }
+
+    const deduped = [
+      ...new Map(entries.map((e) => [`${e.paperId}:${e.studentId}`, e])).values(),
+    ];
+    const touchedPaperIds = [...new Set(deduped.map((e) => e.paperId))];
+
+    const paperRows = await tx
+      .select()
+      .from(examPapers)
+      .where(
+        and(
+          eq(examPapers.tenantId, tenantId),
+          eq(examPapers.termId, term.id),
+          eq(examPapers.classId, classId),
+          inArray(examPapers.id, touchedPaperIds)
+        )
+      )
+      .for("share");
+    if (paperRows.length !== touchedPaperIds.length) {
+      throw new DomainError(
+        "EXAM_PAPER_NOT_FOUND",
+        404,
+        "One or more papers do not belong to this class and exam term."
+      );
+    }
+    const paperMap = new Map(paperRows.map((p) => [p.id, p]));
+    for (const p of paperRows) {
+      assertCanEnterMarks(actor, p);
+    }
+
+    const roster = await classRoster(tx, tenantId, term.academicYearId, classId);
+    const studentMap = new Map(roster.map((r) => [r.studentId, r]));
+
+    for (const e of deduped) {
+      const paper = paperMap.get(e.paperId)!;
+      const stu = studentMap.get(e.studentId);
+      if (!stu) {
+        throw new DomainError(
+          "STUDENT_NOT_ON_PAPER",
+          400,
+          "One or more students are not enrolled in this class."
+        );
+      }
+      if (sectionScope && !sectionScope.has(stu.sectionId)) {
+        throw new DomainError(
+          "SECTION_NOT_ASSIGNED",
+          403,
+          "You can only enter marks for students in sections assigned to you."
+        );
+      }
+      if (paper.studyGroupId && stu.studyGroupId !== paper.studyGroupId) {
+        throw new DomainError(
+          "STUDENT_NOT_ON_PAPER",
+          400,
+          `${stu.name} is not enrolled in this paper's study group.`
+        );
+      }
+      const max = Number(paper.totalMarks);
+      if (!e.isAbsent && e.obtained !== null && (e.obtained < 0 || e.obtained > max)) {
+        throw new DomainError(
+          "INVALID_MARKS",
+          400,
+          `Marks for ${stu.name} must be between 0 and ${max}.`
+        );
+      }
+    }
+
+    const toClearByPaper = new Map<string, string[]>();
+    const toSave: typeof deduped = [];
+    for (const e of deduped) {
+      if (!e.isAbsent && e.obtained === null) {
+        const list = toClearByPaper.get(e.paperId) ?? [];
+        list.push(e.studentId);
+        toClearByPaper.set(e.paperId, list);
+      } else {
+        toSave.push(e);
+      }
+    }
+
+    let cleared = 0;
+    for (const [paperId, studentIds] of toClearByPaper.entries()) {
+      await tx.delete(examMarks).where(
+        and(
+          eq(examMarks.tenantId, tenantId),
+          eq(examMarks.paperId, paperId),
+          inArray(examMarks.studentId, studentIds)
+        )
+      );
+      cleared += studentIds.length;
+    }
+
+    // Batch upserts in chunks of 400 to stay well within PostgreSQL bind parameter limits.
+    const CHUNK = 400;
+    for (let i = 0; i < toSave.length; i += CHUNK) {
+      const slice = toSave.slice(i, i + CHUNK);
+      await tx
+        .insert(examMarks)
+        .values(
+          slice.map((e) => ({
+            tenantId,
+            paperId: e.paperId,
+            studentId: e.studentId,
+            obtainedMarks: e.isAbsent || e.obtained === null ? null : String(e.obtained),
+            isAbsent: e.isAbsent,
+            remarks: "",
+            enteredByUserId: actor.id,
+          }))
+        )
+        .onConflictDoUpdate({
+          target: [examMarks.tenantId, examMarks.paperId, examMarks.studentId],
+          set: {
+            obtainedMarks: sql`excluded.obtained_marks`,
+            isAbsent: sql`excluded.is_absent`,
+            enteredByUserId: sql`excluded.entered_by_user_id`,
+            updatedAt: new Date(),
+          },
+        });
+    }
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "EXAMS",
+      action: "BULK_SAVE_MARKS",
+      entityType: "ExamTerm",
+      entityId: term.id,
+      summary: `Saved ${toSave.length} mark cell(s)${cleared ? `, cleared ${cleared}` : ""} across ${touchedPaperIds.length} subject(s) in "${term.name}".`,
+    });
+
+    return { saved: toSave.length, cleared, papersTouched: touchedPaperIds.length };
+  },
+
+  // ----------------------------------------- multi-term combined results
+  async getCombinedResults(
+    tx: DbTransaction,
+    tenantId: string,
+    termIds: string[],
+    classId: string,
+    sectionId: string | null,
+    tenant: { name: string; settings: unknown },
+    sectionScope: Set<string> | null = null
+  ) {
+    const uniqueTermIds = [...new Set(termIds)];
+    if (uniqueTermIds.length < 2 || uniqueTermIds.length > 6) {
+      throw new DomainError(
+        "INVALID_TERM_SELECTION",
+        400,
+        "Select between 2 and 6 exam terms to build a combined result."
+      );
+    }
+
+    const termRows = await tx
+      .select()
+      .from(examTerms)
+      .where(and(eq(examTerms.tenantId, tenantId), inArray(examTerms.id, uniqueTermIds)));
+    if (termRows.length !== uniqueTermIds.length) {
+      throw new DomainError("EXAM_TERM_NOT_FOUND", 404, "One or more selected exam terms were not found.");
+    }
+    const termById = new Map(termRows.map((t) => [t.id, t]));
+    const orderedTerms = uniqueTermIds.map((id) => termById.get(id)!);
+    const academicYearId = orderedTerms[0].academicYearId;
+    if (orderedTerms.some((t) => t.academicYearId !== academicYearId)) {
+      throw new DomainError(
+        "MIXED_ACADEMIC_YEARS",
+        400,
+        "All selected exam terms must belong to the same academic session."
+      );
+    }
+
+    const [cls] = await tx
+      .select({ id: classes.id, name: classes.name })
+      .from(classes)
+      .where(and(eq(classes.tenantId, tenantId), eq(classes.id, classId)))
+      .limit(1);
+    if (!cls) throw new DomainError("CLASS_NOT_FOUND", 404, "Class not found.");
+
+    const paperRows = await tx
+      .select({
+        id: examPapers.id,
+        termId: examPapers.termId,
+        subjectId: examPapers.subjectId,
+        studyGroupId: examPapers.studyGroupId,
+        totalMarks: examPapers.totalMarks,
+        passMarks: examPapers.passMarks,
+        subjectName: subjects.name,
+        subjectOrder: subjects.displayOrder,
+        studyGroupName: studyGroups.name,
+      })
+      .from(examPapers)
+      .innerJoin(subjects, eq(examPapers.subjectId, subjects.id))
+      .leftJoin(studyGroups, eq(examPapers.studyGroupId, studyGroups.id))
+      .where(
+        and(
+          eq(examPapers.tenantId, tenantId),
+          inArray(examPapers.termId, uniqueTermIds),
+          eq(examPapers.classId, classId)
+        )
+      )
+      .orderBy(asc(subjects.displayOrder), asc(subjects.name));
+
+    const roster = await classRoster(tx, tenantId, academicYearId, classId);
+    const paperIds = paperRows.map((p) => p.id);
+    const markRows = paperIds.length
+      ? await tx
+          .select()
+          .from(examMarks)
+          .where(and(eq(examMarks.tenantId, tenantId), inArray(examMarks.paperId, paperIds)))
+      : [];
+    const bands = await AcademicsService.getGradeBands(tx, tenantId);
+
+    // Pull latest remarks from the final selected term as default card remarks.
+    const primaryTermId = orderedTerms[orderedTerms.length - 1].id;
+    const remarkRows = await tx
+      .select()
+      .from(examResultRemarks)
+      .where(
+        and(eq(examResultRemarks.tenantId, tenantId), eq(examResultRemarks.termId, primaryTermId))
+      );
+    const remarksByStudent = new Map(remarkRows.map((r) => [r.studentId, r]));
+
+    const computed = computeCombinedResults(
+      orderedTerms.map((t) => ({ id: t.id, name: t.name })),
+      paperRows.map((p) => ({
+        termId: p.termId,
+        paperId: p.id,
+        subjectId: p.subjectId,
+        subjectName: p.studyGroupName ? `${p.subjectName} (${p.studyGroupName})` : p.subjectName,
+        totalMarks: Number(p.totalMarks),
+        passMarks: Number(p.passMarks),
+        studyGroupId: p.studyGroupId,
+        displayOrder: p.subjectOrder,
+      })),
+      roster,
+      markRows.map((m) => ({
+        paperId: m.paperId,
+        studentId: m.studentId,
+        obtained: num(m.obtainedMarks),
+        isAbsent: m.isAbsent,
+        remarks: m.remarks,
+      })),
+      bands
+    );
+
+    const results: Array<
+      CombinedStudentResult & { teacherRemarks: string; principalRemarks: string }
+    > = computed.results
+      .filter(
+        (r) =>
+          (!sectionId || r.sectionId === sectionId) &&
+          (!sectionScope || sectionScope.has(r.sectionId))
+      )
+      .map((r) => ({
+        ...r,
+        teacherRemarks: remarksByStudent.get(r.studentId)?.teacherRemarks ?? "",
+        principalRemarks: remarksByStudent.get(r.studentId)?.principalRemarks ?? "",
+      }));
+
+    const complete = results.filter((r) => r.complete);
+    const school = await resolveSchoolHeader(tx, tenantId, tenant);
+
+    return {
+      school,
+      terms: orderedTerms.map((t) => ({
+        id: t.id,
+        name: t.name,
+        status: t.status,
+        marksLocked: t.marksLocked,
+      })),
+      combinedTitle: orderedTerms.map((t) => t.name).join(" + "),
+      className: cls.name,
+      classSize: computed.results.length,
+      gradeBands: bands,
+      subjects: computed.subjects,
+      summary: {
+        students: results.length,
+        complete: complete.length,
+        passed: complete.filter((r) => r.status === "PASS").length,
+        failed: complete.filter((r) => r.status === "FAIL").length,
+        averagePercent: complete.length
+          ? Math.round(
+              (complete.reduce((s, r) => s + r.percent, 0) / complete.length) * 100
+            ) / 100
+          : null,
+      },
+      results,
     };
   },
 };
