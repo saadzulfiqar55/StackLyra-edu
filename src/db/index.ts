@@ -34,7 +34,13 @@ export function shouldUseSsl(connectionString: string): boolean {
   } catch (err) {
     if (err instanceof Error && err.message.includes("sslmode=disable")) throw err;
     const lower = connectionString.toLowerCase();
-    return !lower.includes("sslmode=disable");
+    if (lower.includes("sslmode=disable")) {
+      if (process.env.NODE_ENV === "production") {
+        throw new Error("PostgreSQL sslmode=disable is not permitted in production.");
+      }
+      return false;
+    }
+    return true;
   }
 }
 

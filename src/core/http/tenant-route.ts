@@ -65,9 +65,64 @@ export async function tenantRoute<T>(
   }
 }
 
-/** Reads and parses a JSON body; empty body becomes `{}`, malformed non-empty JSON throws 400. */
-export async function readJson(req: Request): Promise<unknown> {
-  const raw = await req.text();
+/**
+ * Reads a UTF-8 request body with a hard streaming byte cap so chunked or
+ * oversized payloads cannot exhaust server memory before parsing/validation.
+ */
+export async function readBoundedText(
+  req: Request,
+  maxBytes = 1024 * 1024
+): Promise<string> {
+  const declared = Number(req.headers.get("content-length") || "0");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new DomainError(
+      "PAYLOAD_TOO_LARGE",
+      413,
+      `Request body exceeds the maximum allowed size (${Math.round(maxBytes / 1024)} KB).`
+    );
+  }
+  const reader = req.body?.getReader();
+  if (!reader) {
+    const raw = await req.text();
+    if (Buffer.byteLength(raw, "utf8") > maxBytes) {
+      throw new DomainError(
+        "PAYLOAD_TOO_LARGE",
+        413,
+        `Request body exceeds the maximum allowed size (${Math.round(maxBytes / 1024)} KB).`
+      );
+    }
+    return raw;
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try {
+        await reader.cancel();
+      } catch {
+        // ignore cancel error
+      }
+      throw new DomainError(
+        "PAYLOAD_TOO_LARGE",
+        413,
+        `Request body exceeds the maximum allowed size (${Math.round(maxBytes / 1024)} KB).`
+      );
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks, total).toString("utf8");
+}
+
+/** Reads and parses a JSON body with a hard byte cap; empty body becomes `{}`. */
+export async function readJson(
+  req: Request,
+  maxBytes = 1024 * 1024
+): Promise<unknown> {
+  const raw = await readBoundedText(req, maxBytes);
   if (!raw.trim()) return {};
   try {
     return JSON.parse(raw);

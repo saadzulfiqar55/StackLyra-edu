@@ -564,14 +564,14 @@ export default function StudentProfileModal({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
           {loading && !profile ? (
             <div className="py-16 flex flex-col items-center justify-center gap-3 text-md-on-surface-variant">
               <Loader2 className="w-7 h-7 animate-spin text-md-primary" />
               <p className="text-sm">Assembling Student 360° Portfolio…</p>
             </div>
           ) : !profile ? (
-            <Card className="p-6 text-center space-y-3">
+            <Card className="text-center space-y-3">
               <p className="text-sm font-medium text-md-error" role="alert">
                 {error || "Student dossier could not be displayed."}
               </p>
@@ -1750,7 +1750,7 @@ export default function StudentProfileModal({
                       )}
                     </Card>
                   ) : (
-                    <Card className="p-4 flex items-center gap-3 text-xs text-md-on-surface-variant">
+                    <Card className="flex items-center gap-3 text-xs text-md-on-surface-variant">
                       <ShieldCheck className="w-4 h-4 shrink-0 text-md-primary" />
                       <span>
                         Financial / fee account details are restricted to finance-authorized roles.

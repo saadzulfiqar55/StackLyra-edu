@@ -41,8 +41,12 @@ export class PaddleBillingProvider implements BillingProvider {
       if (idx === -1) continue;
       const k = part.slice(0, idx).trim();
       const v = part.slice(idx + 1).trim();
-      if (k === "ts") ts = v;
-      else if (k === "h1" && v) signatures.push(v);
+      if (k === "ts") {
+        if (ts) {
+          throw new DomainError("INVALID_WEBHOOK_SIGNATURE", 400, "Duplicate timestamp in Paddle-Signature.");
+        }
+        ts = v;
+      } else if (k === "h1" && v) signatures.push(v);
     }
     if (!/^\d+$/.test(ts) || signatures.length === 0) {
       throw new DomainError("INVALID_WEBHOOK_SIGNATURE", 400, "Invalid Paddle-Signature format.");
@@ -100,6 +104,13 @@ export class PaddleBillingProvider implements BillingProvider {
           ? data.subscription_id
           : undefined,
       providerInvoiceId: typeof data.id === "string" ? data.id : undefined,
+      amountMinor: (() => {
+        const totals = (data.details as { totals?: { grand_total?: string } } | undefined)?.totals;
+        const parsed = totals?.grand_total !== undefined ? Number(totals.grand_total) : NaN;
+        return Number.isFinite(parsed) ? parsed : undefined;
+      })(),
+      currency:
+        typeof data.currency_code === "string" ? data.currency_code.toUpperCase() : undefined,
       rawPayload: event as unknown as Record<string, unknown>,
     };
   }

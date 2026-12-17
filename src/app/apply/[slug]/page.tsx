@@ -487,7 +487,7 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
             <p className="text-sm text-md-on-surface-variant">Loading admission form…</p>
           </div>
         ) : done !== null ? (
-          <Card className="max-w-xl mx-auto text-center space-y-5 md-anim-rise">
+          <Card className="print-root max-w-xl mx-auto text-center space-y-5 md-anim-rise">
             <div className="w-14 h-14 mx-auto rounded-2xl bg-md-success-container text-md-on-success-container flex items-center justify-center">
               <CheckCircle2 className="w-8 h-8" />
             </div>
@@ -544,7 +544,7 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
               </dl>
             </div>
 
-            <div className="flex items-center justify-center flex-wrap gap-2.5 pt-1 print:hidden">
+            <div className="flex items-center justify-center flex-wrap gap-2.5 pt-1 print:hidden no-print">
               <Button
                 variant="tonal"
                 size="sm"

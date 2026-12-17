@@ -178,7 +178,7 @@ export default function StaffUsersView({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Teachers, Faculty & Staff"
         subtitle="Bulk import teachers & staff from Excel/CSV, edit roles, or deactivate accounts"
@@ -405,15 +405,15 @@ export default function StaffUsersView({
 
       {/* Add / Edit User Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
-          <Card className="w-full max-w-md space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
+          <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">
                 {editingUser
                   ? `Edit ${editingUser.username}`
                   : "Add Teacher / Faculty Profile"}
               </h3>
-              <Button variant="icon" onClick={() => setModalOpen(false)}>
+              <Button variant="icon" aria-label="Close" onClick={() => setModalOpen(false)}>
                 <X className="w-4 h-4" />
               </Button>
             </div>

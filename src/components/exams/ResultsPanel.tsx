@@ -576,7 +576,7 @@ export default function ResultsPanel({
                     size="sm"
                     icon={<Printer className="w-4 h-4" />}
                     disabled={activeCount === 0}
-                    onClick={() => window.open(singlePrintUrl, "_blank")}
+                    onClick={() => window.open(singlePrintUrl, "_blank", "noopener,noreferrer")}
                   >
                     Print result cards
                   </Button>
@@ -588,7 +588,7 @@ export default function ResultsPanel({
                 </p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                  <table className="w-full text-sm md-table">
                     <thead>
                       <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
                         <th className="py-2 px-2 text-left font-medium">Roll</th>
@@ -720,7 +720,7 @@ export default function ResultsPanel({
                     size="sm"
                     icon={<Printer className="w-4 h-4" />}
                     disabled={activeCount === 0}
-                    onClick={() => window.open(combinedPrintUrl, "_blank")}
+                    onClick={() => window.open(combinedPrintUrl, "_blank", "noopener,noreferrer")}
                   >
                     Print combined cards
                   </Button>
@@ -733,7 +733,7 @@ export default function ResultsPanel({
                 </p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                  <table className="w-full text-sm md-table">
                     <thead>
                       <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
                         <th className="py-2 px-2 text-left font-medium">Roll</th>
@@ -827,7 +827,7 @@ export default function ResultsPanel({
           role="dialog"
           aria-modal="true"
         >
-          <Card className="w-full max-w-lg space-y-4">
+          <Card className="w-full max-w-lg space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
             <h3 className="text-base font-semibold">Result card remarks · {editing.name}</h3>
             <label className="block text-xs space-y-1">
               <span className="text-md-on-surface-variant">

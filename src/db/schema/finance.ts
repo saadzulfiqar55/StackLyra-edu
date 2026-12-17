@@ -154,7 +154,7 @@ export const studentFeeDiscounts = pgTable(
       onDelete: "set null",
     }),
     discountType: text("discount_type").$type<DiscountType>().notNull(),
-    value: integer("value").notNull(), // percent (0-100) or minor units (paisa)
+    value: bigint("value", { mode: "number" }).notNull(), // percent (0-100) or minor units (paisa)
     reason: text("reason").notNull().default(""),
     approvedByUserId: uuid("approved_by_user_id").references(() => users.id, {
       onDelete: "set null",

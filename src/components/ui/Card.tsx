@@ -5,7 +5,7 @@ import { StatusChip, StatusChipVariant } from "./Chip";
 
 /**
  * Material 3 Expressive Card
- * Responsive padding (`p-4 sm:p-6`), `min-w-0` to prevent grid blowout, and subtle unclipped hover lift.
+ * Uniform responsive padding (`p-4 sm:p-5`), `min-w-0` to prevent grid blowout, and subtle unclipped hover lift.
  */
 export function Card({
   children,
@@ -34,7 +34,7 @@ export function Card({
     ? "shadow-(--md-tonal-shadow)"
     : "shadow-(--md-card-shadow)";
   const radiusClass = hasCustomRadius ? "" : "rounded-[22px] sm:rounded-[26px]";
-  const paddingClass = hasCustomPadding ? "" : "p-4 sm:p-6";
+  const paddingClass = hasCustomPadding ? "" : "p-4 sm:p-5";
 
   const interactiveClass = interactive
     ? "hover:-translate-y-0.5 hover:shadow-(--md-card-shadow-hover) active:scale-[0.99]"

@@ -3,7 +3,7 @@ import { and, count, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { users } from "@/db/schema/tenant";
 import { hashPassword } from "@/core/auth/password";
-import { requireTenantSession } from "@/core/auth/session";
+import { withAuthenticatedTenantDb } from "@/core/auth/session";
 import { assertCanAssignRole, assertCanManageUser } from "@/core/auth/role-policy";
 import { sanitizeUserRow } from "@/core/auth/state-scoper";
 import type { DbTransaction } from "@/db";
@@ -14,7 +14,7 @@ import { readJson, tenantRoute } from "@/core/http/tenant-route";
 
 const UpdateUserSchema = z.object({
   fullName: z.string().min(2).max(100).optional(),
-  email: z.string().email().optional(),
+  email: z.string().email().max(120).optional(),
   phone: z.string().max(30).optional(),
   role: z.enum(["TENANT_OWNER", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "PARENT"]).optional(),
   isActive: z.boolean().optional(),
@@ -26,8 +26,8 @@ async function countOtherActiveOwners(
   tenantId: string,
   excludeUserId: string
 ): Promise<number> {
-  const [row] = await tx
-    .select({ total: count() })
+  const rows = await tx
+    .select({ id: users.id })
     .from(users)
     .where(
       and(
@@ -36,8 +36,9 @@ async function countOtherActiveOwners(
         eq(users.isActive, true),
         ne(users.id, excludeUserId)
       )
-    );
-  return Number(row?.total ?? 0);
+    )
+    .for("update");
+  return rows.length;
 }
 
 export async function PATCH(
@@ -45,9 +46,13 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const actor = await requireTenantSession("users:manage");
+    // Verify auth, permission, and write-lock BEFORE hashing password.
+    const actor = await withAuthenticatedTenantDb(
+      { requiredPermission: "users:manage", mode: "write" },
+      async ({ actor: a }) => a
+    );
     const id = z.string().uuid().parse((await context.params).id);
-    const body = await readJson(req);
+    const body = await readJson(req, 32 * 1024);
     const parsed = UpdateUserSchema.parse(body);
 
     // Hash password outside the DB transaction so we never hold a pool connection during scrypt.

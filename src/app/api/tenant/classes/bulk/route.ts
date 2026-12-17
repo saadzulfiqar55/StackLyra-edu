@@ -9,7 +9,7 @@ const BulkClassSchema = z.object({
     .array(
       z.object({
         name: z.string().min(1).max(60),
-        sections: z.array(z.string().min(1).max(20)).default(["A"]),
+        sections: z.array(z.string().min(1).max(20)).max(30).default(["A"]),
         monthlyTuitionPkr: z.number().min(0).max(5_000_000).default(0),
         displayOrder: z.number().int().min(1).max(200).optional(),
       })

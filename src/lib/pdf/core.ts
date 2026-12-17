@@ -151,12 +151,15 @@ export function tryEmbedLogo(
 ): boolean {
   if (!logoUrl) return false;
   const trimmed = logoUrl.trim();
+  if (trimmed.length > 420_000) return false;
   const match = /^data:image\/(png|jpeg|jpg|webp);base64,/i.exec(trimmed);
   if (!match) return false;
   const fmt = match[1].toUpperCase() === "PNG" ? "PNG" : "JPEG";
   if (match[1].toLowerCase() === "webp") return false;
+  // Pass deterministic alias so jsPDF deduplicates the image XObject across batch pages/copies.
+  const alias = `logo_${trimmed.length}_${trimmed.slice(30, 54)}`;
   try {
-    doc.addImage(trimmed, fmt, x, y, w, h, undefined, "FAST");
+    doc.addImage(trimmed, fmt, x, y, w, h, alias, "FAST");
     return true;
   } catch {
     return false;

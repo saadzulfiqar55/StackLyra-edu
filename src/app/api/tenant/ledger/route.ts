@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   let body: Record<string, unknown>;
   try {
-    body = (await readJson(req)) as Record<string, unknown>;
+    body = (await readJson(req, 64 * 1024)) as Record<string, unknown>;
   } catch (err) {
     return toApiErrorResponse(err);
   }

@@ -84,6 +84,7 @@ export default function CertificatesPanel({ data, onNotify }: { data: WorkspaceB
     if (!preview) return;
     // Open the window now (a click), then point it at the certificate once it's issued.
     const win = window.open("", "_blank");
+    if (win) win.opener = null;
     setBusy(true);
     setError("");
     try {
@@ -214,30 +215,30 @@ export default function CertificatesPanel({ data, onNotify }: { data: WorkspaceB
           <EmptyState title="None issued yet" subtitle="Every issued certificate gets a number and is listed here for reprinting." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm md-table">
               <thead>
                 <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                  <th className="py-2 px-2 text-left font-medium">No.</th>
-                  <th className="py-2 px-2 text-left font-medium">Certificate</th>
-                  <th className="py-2 px-2 text-left font-medium">Student</th>
-                  <th className="py-2 px-2 text-left font-medium">Issued</th>
-                  <th className="py-2 px-2" />
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">No.</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Certificate</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Student</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Issued</th>
+                  <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-md-divider/60">
                 {res.issued.map((c) => (
                   <tr key={c.id}>
-                    <td className="py-2 px-2 font-mono text-xs whitespace-nowrap">{c.certificateNo}</td>
-                    <td className="py-2 px-2">{c.title}</td>
-                    <td className="py-2 px-2">
+                    <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">{c.certificateNo}</td>
+                    <td className="py-2.5 px-3">{c.title}</td>
+                    <td className="py-2.5 px-3">
                       {c.studentName} <span className="text-xs text-md-on-surface-variant">{c.admissionNo}</span>
                     </td>
-                    <td className="py-2 px-2 text-xs whitespace-nowrap">
+                    <td className="py-2.5 px-3 text-xs whitespace-nowrap">
                       {new Date(c.issuedAt).toLocaleDateString("en-GB")}
                       {c.issuedBy ? ` · ${c.issuedBy}` : ""}
                     </td>
-                    <td className="py-2 px-2 text-right">
-                      <Button variant="icon" aria-label={`Reprint ${c.certificateNo}`} onClick={() => window.open(`/print/certificate?id=${c.id}`, "_blank")}>
+                    <td className="py-2.5 px-3 text-right">
+                      <Button variant="icon" aria-label={`Reprint ${c.certificateNo}`} onClick={() => window.open(`/print/certificate?id=${c.id}`, "_blank", "noopener,noreferrer")}>
                         <Printer className="w-4 h-4" />
                       </Button>
                     </td>
@@ -341,7 +342,7 @@ function TemplateEditor({
 
   return (
     <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      <Card className="w-full max-w-3xl max-h-[90vh] overflow-y-auto space-y-4">
+      <Card className="w-full max-w-3xl max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
         <h3 className="text-base font-semibold">{template ? `Edit ${template.name}` : "New certificate template"}</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="block text-xs space-y-1">

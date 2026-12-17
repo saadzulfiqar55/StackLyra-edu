@@ -17,12 +17,12 @@ const GenerateChallanSchema = z.object({
 /** Paginated challan listing for large schools (replaces relying solely on bootstrap's 250-row snapshot). */
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
-  const page = Math.max(1, Number(sp.get("page") || 1) || 1);
-  const limit = Math.min(200, Math.max(1, Number(sp.get("limit") || 50) || 50));
+  const page = Math.min(100_000, Math.max(1, Math.floor(Number(sp.get("page") || 1) || 1)));
+  const limit = Math.min(200, Math.max(1, Math.floor(Number(sp.get("limit") || 50) || 50)));
   const offset = (page - 1) * limit;
   const status = sp.get("status")?.trim().toUpperCase();
   const billingMonth = sp.get("billingMonth")?.trim();
-  const search = sp.get("search")?.trim();
+  const search = sp.get("search")?.trim().slice(0, 100);
 
   return tenantRoute("fees:challan:view", "read", async ({ tx, actor }) => {
     const filters = [eq(feeChallans.tenantId, actor.tenantId)];
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
       filters.push(eq(feeChallans.billingMonth, billingMonth));
     }
     if (search) {
-      const pattern = `%${search.replace(/[%_]/g, "")}%`;
+      const pattern = `%${search.replace(/[%_\\]/g, "\\$&")}%`;
       filters.push(or(ilike(feeChallans.challanNo, pattern), ilike(feeChallans.billingMonth, pattern))!);
     }
     const where = and(...filters);

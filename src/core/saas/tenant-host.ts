@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { getDb } from "@/db";
 import { tenants } from "@/db/schema/platform";
@@ -22,17 +22,51 @@ function getRootDomain(): string {
   );
 }
 
+/**
+ * Safely parses a raw Host header into a normalized lowercase hostname,
+ * rejecting comma-separated multi-hop headers / whitespace and handling IPv6 literals.
+ */
+export function normalizeHostname(rawHost: string | null): string {
+  if (!rawHost) return "";
+  const trimmed = rawHost.trim();
+  if (!trimmed || trimmed.includes(",") || /\s/.test(trimmed)) return "";
+  if (trimmed.startsWith("[")) {
+    const close = trimmed.indexOf("]");
+    return close > 1 ? trimmed.slice(1, close).toLowerCase() : "";
+  }
+  const colon = trimmed.indexOf(":");
+  const hostOnly = colon >= 0 ? trimmed.slice(0, colon) : trimmed;
+  return hostOnly.toLowerCase();
+}
+
+/**
+ * Prefers `host` over `x-forwarded-host` unless `TRUST_FORWARDED_HOST=true`
+ * is explicitly set for a reverse proxy guaranteed to overwrite `x-forwarded-host`.
+ */
+export function extractRequestHost(hdrs: { get(name: string): string | null }): string {
+  const trustForwarded = process.env.TRUST_FORWARDED_HOST?.trim() === "true";
+  const raw = trustForwarded
+    ? hdrs.get("x-forwarded-host") || hdrs.get("host")
+    : hdrs.get("host") || hdrs.get("x-forwarded-host");
+  return normalizeHostname(raw);
+}
+
 export function parseHostHeader(rawHost: string | null): HostContext {
-  const host = (rawHost || "").split(":")[0].trim().toLowerCase();
+  const host = normalizeHostname(rawHost);
   const rootDomain = getRootDomain();
+  const configuredAdminHost = process.env.PLATFORM_ADMIN_HOST?.trim().toLowerCase() || null;
 
   const isDev = process.env.NODE_ENV !== "production";
 
-  if (!host || host === "localhost" || host === "127.0.0.1" || host === rootDomain || host === `www.${rootDomain}`) {
+  if (!host || host === "localhost" || host === "127.0.0.1" || host === "::1" || host === rootDomain || host === `www.${rootDomain}`) {
     return { kind: "marketing", slug: null, customDomain: null, host };
   }
 
-  if (host === `admin.${rootDomain}` || (isDev && host === "admin.localhost")) {
+  if (
+    (configuredAdminHost && host === configuredAdminHost) ||
+    host === `admin.${rootDomain}` ||
+    (isDev && host === "admin.localhost")
+  ) {
     return { kind: "platform", slug: null, customDomain: null, host };
   }
 
@@ -63,8 +97,7 @@ export async function readRequestHostHint(): Promise<{
   customDomain: string | null;
 }> {
   const hdrs = await headers();
-  const rawHost = hdrs.get("x-forwarded-host") || hdrs.get("host");
-  const parsed = parseHostHeader(rawHost);
+  const parsed = parseHostHeader(extractRequestHost(hdrs));
 
   let slug = parsed.slug;
   const customDomain = parsed.customDomain;
@@ -109,7 +142,7 @@ export async function resolveRequestTenant(): Promise<
     const [tenant] = await db
       .select()
       .from(tenants)
-      .where(eq(tenants.customDomain, customDomain))
+      .where(sql`lower(${tenants.customDomain}) = ${customDomain}`)
       .limit(1);
     if (tenant && tenant.customDomainVerifiedAt) {
       return tenant;

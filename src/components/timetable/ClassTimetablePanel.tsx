@@ -104,10 +104,10 @@ export default function ClassTimetablePanel({
               </Button>
             </>
           )}
-          <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(printUrl(sectionId), "_blank")}>
+          <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(printUrl(sectionId), "_blank", "noopener,noreferrer")}>
             Print
           </Button>
-          <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(printUrl("all"), "_blank")}>
+          <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(printUrl("all"), "_blank", "noopener,noreferrer")}>
             Print all classes
           </Button>
         </div>
@@ -306,7 +306,7 @@ function SlotDialog({
   return (
     <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true" onClick={() => !busy && onClose()}>
       <div className="w-full max-w-md" onClick={(e) => e.stopPropagation()}>
-      <Card className="w-full max-h-[90vh] overflow-y-auto space-y-4">
+      <Card className="w-full max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
         <div>
           <h3 className="text-base font-semibold">
             {sectionLabel(section)} · {DAY_NAMES[day]}
@@ -436,7 +436,7 @@ function CopyDayDialog({
 
   return (
     <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4">
+      <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
         <div>
           <h3 className="text-base font-semibold">Copy a day · {sectionName}</h3>
           <p className="text-xs text-md-on-surface-variant">Repeat one day&apos;s classes on other days. Classes that would double-book a teacher or room are skipped.</p>

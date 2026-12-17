@@ -822,7 +822,7 @@ export const StudentPortfolioService = {
         firstName: student.firstName,
         lastName: student.lastName,
         fullName: `${student.firstName} ${student.lastName}`.trim(),
-        dateOfBirth: student.dateOfBirth,
+        dateOfBirth: includeSensitive ? student.dateOfBirth : null,
         gender: student.gender,
         bloodGroup: student.bloodGroup,
         bFormNo: includeSensitive ? student.bFormNo : "",
@@ -840,7 +840,15 @@ export const StudentPortfolioService = {
         academicYearName: activeEnrollment?.academicYearName ?? "",
         customFields: customFieldsList,
       },
-      guardians: guardianRows,
+      guardians: includeSensitive
+        ? guardianRows
+        : guardianRows.map((g) => ({
+            ...g,
+            phone: "",
+            whatsappPhone: "",
+            email: "",
+            address: "",
+          })),
       academics: {
         overallAveragePercent,
         bestPercent,
@@ -980,6 +988,13 @@ export const StudentPortfolioService = {
       )
       .limit(1);
     if (!existing) throw new DomainError("PTM_NOT_FOUND", 404, "PTM report not found.");
+    if (actor.role === "TEACHER" && existing.createdByUserId !== actor.id) {
+      throw new DomainError(
+        "FORBIDDEN",
+        403,
+        "Teachers can only edit PTM reports they created."
+      );
+    }
 
     const [updated] = await tx
       .update(studentPtmReports)
@@ -1032,6 +1047,32 @@ export const StudentPortfolioService = {
     }
     await loadStudentAndVerifyScope(tx, tenantId, studentId, sectionScope);
 
+    const [existing] = await tx
+      .select({
+        id: studentPtmReports.id,
+        meetingDate: studentPtmReports.meetingDate,
+        createdByUserId: studentPtmReports.createdByUserId,
+      })
+      .from(studentPtmReports)
+      .where(
+        and(
+          eq(studentPtmReports.tenantId, tenantId),
+          eq(studentPtmReports.studentId, studentId),
+          eq(studentPtmReports.id, ptmId)
+        )
+      )
+      .limit(1);
+    if (!existing) {
+      throw new DomainError("PTM_NOT_FOUND", 404, "PTM report not found.");
+    }
+    if (actor.role === "TEACHER" && existing.createdByUserId !== actor.id) {
+      throw new DomainError(
+        "FORBIDDEN",
+        403,
+        "Teachers can only delete PTM reports they created."
+      );
+    }
+
     const deleted = await tx
       .delete(studentPtmReports)
       .where(
@@ -1042,10 +1083,6 @@ export const StudentPortfolioService = {
         )
       )
       .returning({ id: studentPtmReports.id, meetingDate: studentPtmReports.meetingDate });
-
-    if (deleted.length === 0) {
-      throw new DomainError("PTM_NOT_FOUND", 404, "PTM report not found.");
-    }
 
     await appendTenantAuditLog(tx, {
       tenantId,
@@ -1140,6 +1177,13 @@ export const StudentPortfolioService = {
       )
       .limit(1);
     if (!existing) throw new DomainError("ACTIVITY_NOT_FOUND", 404, "Activity record not found.");
+    if (actor.role === "TEACHER" && existing.recordedByUserId !== actor.id) {
+      throw new DomainError(
+        "FORBIDDEN",
+        403,
+        "Teachers can only edit activity or conduct records they created."
+      );
+    }
 
     const [updated] = await tx
       .update(studentActivities)
@@ -1192,6 +1236,32 @@ export const StudentPortfolioService = {
     }
     await loadStudentAndVerifyScope(tx, tenantId, studentId, sectionScope);
 
+    const [existing] = await tx
+      .select({
+        id: studentActivities.id,
+        title: studentActivities.title,
+        recordedByUserId: studentActivities.recordedByUserId,
+      })
+      .from(studentActivities)
+      .where(
+        and(
+          eq(studentActivities.tenantId, tenantId),
+          eq(studentActivities.studentId, studentId),
+          eq(studentActivities.id, activityId)
+        )
+      )
+      .limit(1);
+    if (!existing) {
+      throw new DomainError("ACTIVITY_NOT_FOUND", 404, "Activity record not found.");
+    }
+    if (actor.role === "TEACHER" && existing.recordedByUserId !== actor.id) {
+      throw new DomainError(
+        "FORBIDDEN",
+        403,
+        "Teachers can only delete activity or conduct records they created."
+      );
+    }
+
     const deleted = await tx
       .delete(studentActivities)
       .where(
@@ -1202,10 +1272,6 @@ export const StudentPortfolioService = {
         )
       )
       .returning({ id: studentActivities.id, title: studentActivities.title });
-
-    if (deleted.length === 0) {
-      throw new DomainError("ACTIVITY_NOT_FOUND", 404, "Activity record not found.");
-    }
 
     await appendTenantAuditLog(tx, {
       tenantId,

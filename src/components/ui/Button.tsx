@@ -47,7 +47,7 @@ export function Button({
     outlined:
       "border border-md-outline-variant bg-md-surface-container-lowest text-md-on-surface font-semibold tracking-[0.005em] hover:bg-md-secondary-container hover:border-transparent hover:text-md-on-secondary-container active:scale-[0.975] disabled:opacity-40 disabled:pointer-events-none",
     text: "border-0 bg-transparent text-md-primary font-semibold tracking-[0.005em] hover:bg-md-primary-container/60 active:scale-[0.975] disabled:opacity-40 disabled:pointer-events-none",
-    icon: "border-0 bg-transparent text-md-on-surface-variant hover:bg-md-surface-container-high hover:text-md-on-surface active:scale-[0.93]",
+    icon: "border-0 bg-transparent text-md-on-surface-variant hover:bg-md-surface-container-high hover:text-md-on-surface active:scale-[0.93] disabled:opacity-35 disabled:pointer-events-none",
   }[variant];
 
   return (

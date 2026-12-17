@@ -93,11 +93,16 @@ export function BulkImportModal<T>({
       e.target.value = "";
       return;
     }
-    const text = await file.text();
-    setRawText(text);
-    setResult(null);
-    setServerError("");
-    e.target.value = "";
+    try {
+      const text = await file.text();
+      setRawText(text);
+      setResult(null);
+      setServerError("");
+    } catch {
+      setServerError("Could not read the selected file. Please check file permissions and try again.");
+    } finally {
+      e.target.value = "";
+    }
   }
 
   async function handleImportClick() {
@@ -126,7 +131,7 @@ export function BulkImportModal<T>({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl my-6 rounded-[32px] bg-md-surface-container-lowest shadow-(--md-elevation-3) p-6 space-y-5 md-anim-dialog"
+        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-[28px] bg-md-surface-container-lowest shadow-(--md-elevation-3) p-5 space-y-5 md-anim-dialog"
       >
         <div className="space-y-4">
           <div className="flex items-start justify-between gap-3">
@@ -141,7 +146,7 @@ export function BulkImportModal<T>({
                 <p className="text-xs text-md-on-surface-variant">{subtitle}</p>
               </div>
             </div>
-            <Button variant="icon" disabled={busy} onClick={onClose}>
+            <Button variant="icon" aria-label="Close bulk import" disabled={busy} onClick={onClose}>
               <X className="w-4 h-4" />
             </Button>
           </div>

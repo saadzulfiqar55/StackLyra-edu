@@ -54,7 +54,9 @@
   --md-on-surface: #0E1B3D;
   --md-surface-container-lowest: #FFFFFF;
   --md-surface-container-low: #F1EDE3;
+  --md-surface-container: #ECE6D9;
   --md-surface-container-high: #E8E2D4;
+  --md-on-error: #FFFFFF;
   --md-surface-variant: #E6E1D4;
   --md-on-surface-variant: #5B6479;
   --md-outline: #868FA3;
@@ -103,6 +105,7 @@
   --md-on-tertiary-container: #E7E0FF;
 
   --md-error: #FF5A67;
+  --md-on-error: #FFFFFF;
   --md-error-container: #330B10;
   --md-on-error-container: #FFD4D8;
 
@@ -118,6 +121,7 @@
   --md-on-surface: #FFFFFF;
   --md-surface-container-lowest: #0C0E14;
   --md-surface-container-low: #090B10;
+  --md-surface-container: #0F121B;
   --md-surface-container-high: #121622;
   --md-surface-variant: #161B29;
   --md-on-surface-variant: #A8B0C2;
@@ -155,6 +159,7 @@
   --color-md-tertiary-container: var(--md-tertiary-container);
   --color-md-on-tertiary-container: var(--md-on-tertiary-container);
   --color-md-error: var(--md-error);
+  --color-md-on-error: var(--md-on-error);
   --color-md-error-container: var(--md-error-container);
   --color-md-on-error-container: var(--md-on-error-container);
   --color-md-success: var(--md-success);
@@ -167,6 +172,7 @@
   --color-md-on-surface: var(--md-on-surface);
   --color-md-surface-container-lowest: var(--md-surface-container-lowest);
   --color-md-surface-container-low: var(--md-surface-container-low);
+  --color-md-surface-container: var(--md-surface-container);
   --color-md-surface-container-high: var(--md-surface-container-high);
   --color-md-surface-variant: var(--md-surface-variant);
   --color-md-on-surface-variant: var(--md-on-surface-variant);
@@ -423,18 +429,35 @@ html.theme-transitioning *::after {
   .md-anim-sheet { animation: md-dialog-in 320ms var(--md-spring-spatial) both; }
 }
 
-/* Data tables: warm tonal hover rows & sticky headers */
+/* Data tables: warm tonal hover rows & editorial rounded headers */
+.md-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
 .md-table tbody tr {
   transition: background-color 160ms var(--md-spring-expressive);
 }
 .md-table tbody tr:hover {
-  background-color: color-mix(in srgb, var(--md-primary) 6%, transparent);
+  background-color: color-mix(in srgb, var(--md-primary) 5%, transparent);
 }
 .md-table thead th {
   position: sticky;
   top: 0;
   z-index: 1;
   background: var(--md-surface-container-low);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--md-on-surface-variant);
+}
+.md-table thead th:first-child {
+  border-top-left-radius: 12px;
+  border-bottom-left-radius: 12px;
+}
+.md-table thead th:last-child {
+  border-top-right-radius: 12px;
+  border-bottom-right-radius: 12px;
 }
 
 /* Drop zone highlight for file uploads */

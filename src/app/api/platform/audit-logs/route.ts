@@ -12,8 +12,8 @@ export async function GET(req: NextRequest) {
     const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
     const limit =
       Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(100, Math.floor(rawLimit)) : 25;
-    const action = sp.get("action") || undefined;
-    const search = sp.get("search") || undefined;
+    const action = sp.get("action")?.slice(0, 60) || undefined;
+    const search = sp.get("search")?.slice(0, 120) || undefined;
 
     const data = await PlatformService.listAuditLogs({ page, limit, action, search });
     return NextResponse.json(data);

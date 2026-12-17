@@ -1,13 +1,21 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { CalendarCheck2, CheckCheck, FileDown, Save } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  CheckCheck,
+  ChevronLeft,
+  ChevronRight,
+  FileDown,
+  Save,
+  Search,
+  X,
+} from "lucide-react";
 import {
   Button,
   Card,
   CompactSelect,
   EmptyState,
-  OutlinedTextField,
+  FilterChip,
   PageHeader,
   SegmentedButton,
   StatusChip,
@@ -21,9 +29,13 @@ import {
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import type { AttendanceReportPayload } from "@/modules/attendance/attendance.service";
 import { schoolTodayIso } from "@/core/time";
+import { withPdfModule } from "@/lib/pdf/school-info";
 import AttendanceReportsPanel from "./AttendanceReportsPanel";
 import LectureAttendancePanel from "./LectureAttendancePanel";
 import SubjectReportPanel from "./SubjectReportPanel";
+import { QuickRollCallGrid, shiftIsoDate } from "./QuickRollCallGrid";
+
+type StatusFilter = "ALL" | AttendanceStatus;
 
 function DailyAttendance({
   data,
@@ -45,40 +57,22 @@ function DailyAttendance({
   const [sectionId, setSectionId] = useState(data.sections[0]?.id || "");
   const [date, setDate] = useState(() => schoolTodayIso());
   const [marks, setMarks] = useState<Record<string, AttendanceStatus>>({});
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [loadingSection, setLoadingSection] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
 
-  async function handleDownloadDailyPdf() {
-    if (!sectionId) return;
-    setExportingPdf(true);
-    try {
-      const res = await fetch(
-        `/api/tenant/attendance/reports?period=DAILY&date=${encodeURIComponent(
-          date
-        )}&sectionId=${encodeURIComponent(sectionId)}`
-      );
-      const json = (await res.json().catch(() => ({}))) as AttendanceReportPayload & { error?: string };
-      if (!res.ok) {
-        onNotify(json.error || `Failed to generate daily attendance PDF (HTTP ${res.status}).`);
-        return;
-      }
-      const { downloadAttendanceReportPdf } = await import("@/lib/pdf");
-      downloadAttendanceReportPdf(json);
-      onNotify(`Downloaded daily attendance PDF (${date}).`);
-    } catch {
-      onNotify("Could not generate PDF. Check your connection.");
-    } finally {
-      setExportingPdf(false);
-    }
-  }
+  const today = schoolTodayIso();
 
   const sectionStudents = useMemo(
     () =>
-      data.students.filter(
-        (s) => s.status === "ACTIVE" && s.sectionId === sectionId
-      ),
+      data.students
+        .filter((s) => s.status === "ACTIVE" && s.sectionId === sectionId)
+        .sort((a, b) =>
+          (a.rollNumber || "").localeCompare(b.rollNumber || "", undefined, { numeric: true })
+        ),
     [data.students, sectionId]
   );
 
@@ -98,7 +92,9 @@ function DailyAttendance({
         marks: Record<string, AttendanceStatus>;
       }>(data.tenant.id, attendanceDraftKey);
 
-      const hasMatchingDraft = Boolean(draft && draft.sectionId === sectionId && draft.date === date);
+      const hasMatchingDraft = Boolean(
+        draft && draft.sectionId === sectionId && draft.date === date
+      );
       if (active) {
         if (hasMatchingDraft && draft) {
           setMarks(draft.marks);
@@ -127,9 +123,7 @@ function DailyAttendance({
         }
         if (json?.records && json.records.length > 0) {
           const next: Record<string, AttendanceStatus> = {};
-          for (const r of json.records) {
-            next[r.studentId] = r.status;
-          }
+          for (const r of json.records) next[r.studentId] = r.status;
           setMarks(next);
         } else if (!hasMatchingDraft) {
           const init: Record<string, AttendanceStatus> = {};
@@ -157,16 +151,21 @@ function DailyAttendance({
     };
   }, [sectionId, date, data.tenant.id, sectionStudents]);
 
-  function updateStudentMark(studentId: string, status: AttendanceStatus) {
-    const next = { ...marks, [studentId]: status };
-    setMarks(next);
-    const { attendanceDraftKey } = tenantStorageKeys(data.tenant.id);
-    writeDurableTenantSnapshot(data.tenant.id, attendanceDraftKey, {
-      sectionId,
-      date,
-      marks: next,
-    });
-  }
+  const updateStudentMark = useCallback(
+    (studentId: string, status: AttendanceStatus) => {
+      setMarks((prev) => {
+        const next = { ...prev, [studentId]: status };
+        const { attendanceDraftKey } = tenantStorageKeys(data.tenant.id);
+        writeDurableTenantSnapshot(data.tenant.id, attendanceDraftKey, {
+          sectionId,
+          date,
+          marks: next,
+        });
+        return next;
+      });
+    },
+    [data.tenant.id, sectionId, date]
+  );
 
   function markAllPresent() {
     const next: Record<string, AttendanceStatus> = {};
@@ -180,8 +179,8 @@ function DailyAttendance({
     });
   }
 
-  async function handleSave() {
-    if (!sectionId || sectionStudents.length === 0) return;
+  const handleSave = useCallback(async () => {
+    if (!sectionId || sectionStudents.length === 0 || saving) return;
     const payload = {
       sectionId,
       attendanceDate: date,
@@ -222,6 +221,42 @@ function DailyAttendance({
     } finally {
       setSaving(false);
     }
+  }, [sectionId, sectionStudents, saving, date, marks, onEnqueueOffline, onNotify, onReload]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void handleSave();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleSave]);
+
+  async function handleDownloadDailyPdf() {
+    if (!sectionId) return;
+    setExportingPdf(true);
+    try {
+      const res = await fetch(
+        `/api/tenant/attendance/reports?period=DAILY&date=${encodeURIComponent(
+          date
+        )}&sectionId=${encodeURIComponent(sectionId)}`
+      );
+      const json = (await res.json().catch(() => ({}))) as AttendanceReportPayload & {
+        error?: string;
+      };
+      if (!res.ok) {
+        onNotify(json.error || `Failed to generate daily attendance PDF (HTTP ${res.status}).`);
+        return;
+      }
+      const ok = await withPdfModule((pdf) => pdf.downloadAttendanceReportPdf(json), onNotify);
+      if (ok) onNotify(`Downloaded daily attendance PDF (${date}).`);
+    } catch {
+      onNotify("Could not generate PDF. Check your connection.");
+    } finally {
+      setExportingPdf(false);
+    }
   }
 
   const sectionOptions = useMemo(() => {
@@ -232,18 +267,127 @@ function DailyAttendance({
     }));
   }, [data.classes, data.sections]);
 
+  const counts = useMemo(() => {
+    const c = { PRESENT: 0, ABSENT: 0, LATE: 0, EXCUSED: 0 };
+    for (const s of sectionStudents) {
+      const st = marks[s.id] || "PRESENT";
+      c[st] += 1;
+    }
+    return c;
+  }, [sectionStudents, marks]);
+
+  const visibleStudents = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return sectionStudents
+      .filter((s) => {
+        const st = marks[s.id] || "PRESENT";
+        if (statusFilter !== "ALL" && st !== statusFilter) return false;
+        if (q) {
+          const hay = `${s.firstName} ${s.lastName} ${s.rollNumber} ${s.admissionNo}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .map((s) => ({
+        id: s.id,
+        name: `${s.firstName} ${s.lastName}`.trim(),
+        rollNumber: s.rollNumber,
+        admissionNo: s.admissionNo,
+      }));
+  }, [sectionStudents, marks, statusFilter, search]);
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Daily Class Attendance"
-        subtitle="Fast roll call with automatic IndexedDB + localStorage crash-safe draft & offline outbox"
-        actions={
-          <div className="flex items-center gap-2.5 flex-wrap">
+    <div className="space-y-4">
+      {loadError && (
+        <div
+          className="rounded-2xl border border-md-warning/40 bg-md-warning-container/40 px-4 py-2 text-xs text-md-on-warning-container"
+          role="status"
+        >
+          {loadError}
+        </div>
+      )}
+
+      <Card className="space-y-4">
+        {/* Controls & Primary Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+            <CompactSelect
+              value={sectionId}
+              onChange={(v) => {
+                setSectionId(v);
+                setStatusFilter("ALL");
+                setSearch("");
+              }}
+              prefixLabel="Section"
+              options={sectionOptions}
+              placeholder="Select class section"
+            />
+
+            <div className="inline-flex items-center h-9 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 px-1 gap-0.5 shrink-0">
+              <button
+                type="button"
+                aria-label="Previous day"
+                onClick={() => setDate((d) => shiftIsoDate(d, -1))}
+                className="w-7 h-7 rounded-full hover:bg-md-surface-container-high flex items-center justify-center text-md-on-surface-variant hover:text-md-on-surface cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <input
+                type="date"
+                aria-label="Attendance date"
+                value={date}
+                onChange={(e) => e.target.value && setDate(e.target.value)}
+                className="bg-transparent text-xs font-mono font-medium text-md-on-surface outline-none px-1 cursor-pointer"
+              />
+              <button
+                type="button"
+                aria-label="Next day"
+                disabled={date >= today}
+                onClick={() => setDate((d) => shiftIsoDate(d, 1))}
+                className="w-7 h-7 rounded-full hover:bg-md-surface-container-high flex items-center justify-center text-md-on-surface-variant hover:text-md-on-surface cursor-pointer disabled:opacity-35"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              {date !== today && (
+                <button
+                  type="button"
+                  onClick={() => setDate(today)}
+                  className="px-2 h-6 rounded-full bg-md-primary-container text-md-on-primary-container text-[11px] font-semibold cursor-pointer"
+                >
+                  Today
+                </button>
+              )}
+            </div>
+
+            <div className="h-9 px-3 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 w-full sm:w-56 min-w-0">
+              <Search className="w-3.5 h-3.5 text-md-on-surface-variant shrink-0" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search student or roll…"
+                className="w-full min-w-0 bg-transparent text-xs outline-none text-md-on-surface"
+              />
+              {search && (
+                <button
+                  type="button"
+                  aria-label="Clear filter"
+                  onClick={() => setSearch("")}
+                  className="text-md-on-surface-variant hover:text-md-on-surface cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
             {loadingSection && (
-              <span className="text-xs text-md-on-surface-variant">Loading roll call…</span>
+              <StatusChip label="Syncing…" variant="neutral" />
             )}
             <Button
               variant="outlined"
+              size="sm"
               icon={<FileDown className="w-4 h-4" />}
               onClick={handleDownloadDailyPdf}
               disabled={exportingPdf || !sectionId}
@@ -252,6 +396,7 @@ function DailyAttendance({
             </Button>
             <Button
               variant="tonal"
+              size="sm"
               icon={<CheckCheck className="w-4 h-4" />}
               onClick={markAllPresent}
               disabled={sectionStudents.length === 0}
@@ -260,46 +405,54 @@ function DailyAttendance({
             </Button>
             <Button
               variant="filled"
+              size="sm"
               icon={<Save className="w-4 h-4" />}
-              onClick={handleSave}
+              onClick={() => void handleSave()}
               disabled={saving || sectionStudents.length === 0}
+              title="Submit roll call (Ctrl+S)"
             >
               {saving ? "Saving…" : "Submit Roll Call"}
             </Button>
           </div>
-        }
-      />
-
-      {loadError && (
-        <div
-          className="rounded-2xl border border-md-warning/40 bg-md-warning-container/40 px-4 py-2.5 text-xs text-md-on-warning-container"
-          role="status"
-        >
-          {loadError}
         </div>
-      )}
 
-      <Card className="space-y-4">
-        <div className="flex flex-wrap items-center gap-4">
-          <CompactSelect
-            value={sectionId}
-            onChange={setSectionId}
-            prefixLabel="Section"
-            options={sectionOptions}
-            placeholder="Select class section"
-          />
-          <div className="w-full sm:w-48">
-            <OutlinedTextField
-              label="Attendance Date"
-              type="date"
-              value={date}
-              onChange={setDate}
+        {/* Status Summary Filter Chips */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-md-divider/70">
+          <div className="flex items-center gap-2 overflow-x-auto max-w-full py-1 px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <FilterChip
+              label="All"
+              count={sectionStudents.length}
+              selected={statusFilter === "ALL"}
+              onClick={() => setStatusFilter("ALL")}
+            />
+            <FilterChip
+              label="Present"
+              count={counts.PRESENT}
+              selected={statusFilter === "PRESENT"}
+              onClick={() => setStatusFilter("PRESENT")}
+            />
+            <FilterChip
+              label="Absent"
+              count={counts.ABSENT}
+              selected={statusFilter === "ABSENT"}
+              onClick={() => setStatusFilter("ABSENT")}
+            />
+            <FilterChip
+              label="Late"
+              count={counts.LATE}
+              selected={statusFilter === "LATE"}
+              onClick={() => setStatusFilter("LATE")}
+            />
+            <FilterChip
+              label="Excused"
+              count={counts.EXCUSED}
+              selected={statusFilter === "EXCUSED"}
+              onClick={() => setStatusFilter("EXCUSED")}
             />
           </div>
-          <StatusChip
-            label={`${sectionStudents.length} active students`}
-            variant="primary"
-          />
+          <span className="text-xs text-md-on-surface-variant hidden md:inline">
+            Click a student to toggle Present / Absent · Ctrl+S to submit
+          </span>
         </div>
 
         {data.sections.length === 0 && data.actor.role === "TEACHER" ? (
@@ -310,73 +463,58 @@ function DailyAttendance({
         ) : sectionStudents.length === 0 ? (
           <EmptyState
             title="No students in this section yet"
-            subtitle="Create classes and admit students under Students & SIS first."
+            subtitle="Create classes and admit students under Classes & Students first."
           />
-        ) : (
-          <div className="divide-y divide-md-divider/60">
-            {sectionStudents.map((s) => {
-              const status = marks[s.id] || "PRESENT";
-              return (
-                <div
-                  key={s.id}
-                  className="py-3 flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-md-secondary-container text-md-on-secondary-container font-mono text-xs font-semibold flex items-center justify-center shrink-0">
-                      #{s.rollNumber}
-                    </span>
-                    <div>
-                      <div className="text-sm font-medium text-md-on-surface">
-                        {s.firstName} {s.lastName}
-                      </div>
-                      <div className="text-xs font-mono text-md-on-surface-variant">
-                        {s.admissionNo}
-                      </div>
-                    </div>
-                  </div>
-                  <SegmentedButton
-                    value={status}
-                    onChange={(next) => updateStudentMark(s.id, next)}
-                    options={[
-                      { value: "PRESENT", label: "Present" },
-                      { value: "ABSENT", label: "Absent" },
-                      { value: "LATE", label: "Late" },
-                      { value: "EXCUSED", label: "Excused" },
-                    ]}
-                  />
-                </div>
-              );
-            })}
+        ) : visibleStudents.length === 0 ? (
+          <div className="py-6 text-center space-y-2">
+            <p className="text-sm text-md-on-surface-variant">
+              No students match the current filter.
+            </p>
+            <Button
+              variant="text"
+              size="sm"
+              onClick={() => {
+                setStatusFilter("ALL");
+                setSearch("");
+              }}
+            >
+              Show all {sectionStudents.length} students
+            </Button>
           </div>
+        ) : (
+          <QuickRollCallGrid
+            students={visibleStudents}
+            marks={marks}
+            onChange={updateStudentMark}
+          />
         )}
       </Card>
-      <div className="text-xs text-md-on-surface-variant flex items-center gap-1.5">
-        <CalendarCheck2 className="w-3.5 h-3.5 text-md-primary shrink-0" />
-        <span>
-          Every tap is durably mirrored to{" "}
-          <code className="font-mono">stacklyra_{data.tenant.id}_db</code> before network sync.
-        </span>
-      </div>
     </div>
   );
 }
 
 type AttendanceMode = "DAILY" | "REPORTS" | "SUBJECT" | "REPORT";
 
-/** Attendance hub: daily class roll call, daily/weekly/monthly PDF reports, subject-wise roll call, and subject report. */
+/** Attendance hub: unified header + 2-column daily roll call, reports, subject-wise roll call, and subject report. */
 export default function AttendanceView(props: React.ComponentProps<typeof DailyAttendance>) {
   const [mode, setMode] = useState<AttendanceMode>("DAILY");
   return (
-    <div className="space-y-4">
-      <SegmentedButton
-        value={mode}
-        onChange={setMode}
-        options={[
-          { value: "DAILY", label: "Daily roll call" },
-          { value: "REPORTS", label: "Daily / Weekly / Monthly Reports" },
-          { value: "SUBJECT", label: "Subject-wise" },
-          { value: "REPORT", label: "Subject report" },
-        ]}
+    <div className="space-y-5">
+      <PageHeader
+        title="Attendance"
+        subtitle="Daily roll call, subject-wise attendance, and official PDF registers"
+        actions={
+          <SegmentedButton
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "DAILY", label: "Daily roll call" },
+              { value: "REPORTS", label: "Reports & PDF" },
+              { value: "SUBJECT", label: "Subject-wise" },
+              { value: "REPORT", label: "Subject report" },
+            ]}
+          />
+        }
       />
       {mode === "DAILY" && <DailyAttendance {...props} />}
       {mode === "REPORTS" && <AttendanceReportsPanel data={props.data} onNotify={props.onNotify} />}

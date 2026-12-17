@@ -211,8 +211,7 @@ export const SisService = {
     const ay = await this.getCurrentAcademicYear(tx, tenantId);
     const campusId = input.campusId || section.campusId;
     const admissionNo = await nextDocumentNumber(tx, tenantId, "ADM", "ADM");
-    const admissionDate =
-      input.admissionDate || new Date().toISOString().slice(0, 10);
+    const admissionDate = input.admissionDate || schoolTodayIso();
 
     const [student] = await tx
       .insert(students)
@@ -267,6 +266,14 @@ export const SisService = {
       isPrimary: true,
       isFeePayer: true,
     });
+
+    // Lock section row so concurrent admissions into the same section cannot collide on rollNumber.
+    await tx
+      .select({ id: sections.id })
+      .from(sections)
+      .where(and(eq(sections.tenantId, tenantId), eq(sections.id, section.id)))
+      .limit(1)
+      .for("update");
 
     const existingSectionEnrollments = await tx
       .select({ rollNumber: enrollments.rollNumber })
@@ -339,8 +346,7 @@ export const SisService = {
       throw new DomainError("STUDENT_NOT_FOUND", 404, "Student not found.");
     }
 
-    const leavingDate =
-      input.leavingDate || new Date().toISOString().slice(0, 10);
+    const leavingDate = input.leavingDate || schoolTodayIso();
 
     const [updated] = await tx
       .update(students)
@@ -360,7 +366,11 @@ export const SisService = {
           input.status === "TRANSFERRED" ? "TRANSFERRED_OUT" : "DROPPED",
       })
       .where(
-        and(eq(enrollments.tenantId, tenantId), eq(enrollments.studentId, studentId))
+        and(
+          eq(enrollments.tenantId, tenantId),
+          eq(enrollments.studentId, studentId),
+          eq(enrollments.status, "ENROLLED")
+        )
       );
 
     await appendTenantAuditLog(tx, {

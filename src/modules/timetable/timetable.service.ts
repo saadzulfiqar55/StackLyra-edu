@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import {
   timetablePeriods,
@@ -491,7 +491,7 @@ export const TimetableService = {
             and(
               eq(timetableSlots.tenantId, tenantId),
               eq(timetableSlots.periodId, p.id),
-              p.kind === "BREAK" ? undefined : sql`NOT (${timetableSlots.dayOfWeek} = ANY(${sql.raw(`ARRAY[${days.join(",")}]::smallint[]`)}))`
+              p.kind === "BREAK" ? undefined : notInArray(timetableSlots.dayOfWeek, days)
             )
           )
           .returning({ id: timetableSlots.id });
@@ -499,7 +499,7 @@ export const TimetableService = {
         await tx
           .update(timetablePeriods)
           .set({ label: p.label.trim(), kind: p.kind, startTime: p.startTime, endTime: p.endTime, days, sortOrder: i + 1 })
-          .where(eq(timetablePeriods.id, p.id));
+          .where(and(eq(timetablePeriods.tenantId, tenantId), eq(timetablePeriods.id, p.id)));
       } else {
         await tx.insert(timetablePeriods).values({
           tenantId,

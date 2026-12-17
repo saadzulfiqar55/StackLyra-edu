@@ -17,7 +17,9 @@ import { users } from "@/db/schema/tenant";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
+import { nextEmployeeCodes } from "@/core/db/sequences";
 import { assertStaffQuota } from "@/core/saas/entitlements";
+import { schoolTodayIso } from "@/core/time";
 import { AccountingService } from "@/modules/accounting/accounting.service";
 import { daysInMonth } from "./payslip-calc";
 
@@ -122,16 +124,8 @@ export async function assertStaff(tx: DbTransaction, tenantId: string, staffId: 
 }
 
 async function nextEmployeeCode(tx: DbTransaction, tenantId: string): Promise<string> {
-  const rows = await tx
-    .select({ code: staffMembers.employeeCode })
-    .from(staffMembers)
-    .where(and(eq(staffMembers.tenantId, tenantId), sql`upper(${staffMembers.employeeCode}) LIKE 'EMP-%'`));
-  let max = 0;
-  for (const r of rows) {
-    const m = /^EMP-(\d+)$/i.exec(r.code);
-    if (m) max = Math.max(max, Number(m[1]));
-  }
-  return `EMP-${String(max + 1).padStart(3, "0")}`;
+  const [code] = await nextEmployeeCodes(tx, tenantId, 1);
+  return code;
 }
 
 async function assertUserLinkable(
@@ -161,9 +155,14 @@ async function assertUserLinkable(
 }
 
 function mapUniqueViolation(err: unknown): never {
-  const code = (err as { code?: string; cause?: { code?: string } })?.code ??
-    (err as { cause?: { code?: string } })?.cause?.code;
-  if (code === "23505") {
+  const pg =
+    (err as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } })?.code
+      ? (err as { code?: string; constraint?: string })
+      : (err as { cause?: { code?: string; constraint?: string } })?.cause;
+  if (pg?.code === "23505") {
+    if (pg.constraint === "staff_members_tenant_user_uidx") {
+      throw new DomainError("USER_ALREADY_LINKED", 409, "That login account is already linked to another staff profile.");
+    }
     throw new DomainError("DUPLICATE_EMPLOYEE_CODE", 409, "Another staff member already uses that employee code.");
   }
   throw err;
@@ -552,10 +551,11 @@ export const StaffService = {
     entries: Array<{ staffId: string; status: StaffAttendanceStatus | null; remarks?: string }>,
     actor: AuthenticatedTenantActor
   ) {
-    if (date > new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10)) {
+    if (date > schoolTodayIso()) {
       throw new DomainError("FUTURE_DATE", 400, "Attendance can't be marked for a future date.");
     }
-    const ids = [...new Set(entries.map((e) => e.staffId))];
+    const deduped = [...new Map(entries.map((e) => [e.staffId, e])).values()];
+    const ids = deduped.map((e) => e.staffId);
     if (ids.length) {
       const owned = await tx
         .select({ id: staffMembers.id })
@@ -564,44 +564,51 @@ export const StaffService = {
       if (owned.length !== ids.length) throw new DomainError("STAFF_NOT_FOUND", 404, "Staff member not found.");
     }
     await assertPeriodNotFinalized(tx, tenantId, date.slice(0, 7));
-    let saved = 0;
+
+    const toClearIds = deduped.filter((e) => !e.status).map((e) => e.staffId);
+    const toSave = deduped.filter((e): e is { staffId: string; status: StaffAttendanceStatus; remarks?: string } => Boolean(e.status));
+
     let cleared = 0;
-    for (const e of entries) {
-      if (!e.status) {
-        const res = await tx
-          .delete(staffAttendance)
-          .where(
-            and(
-              eq(staffAttendance.tenantId, tenantId),
-              eq(staffAttendance.staffId, e.staffId),
-              eq(staffAttendance.attendanceDate, date)
-            )
+    if (toClearIds.length > 0) {
+      const res = await tx
+        .delete(staffAttendance)
+        .where(
+          and(
+            eq(staffAttendance.tenantId, tenantId),
+            eq(staffAttendance.attendanceDate, date),
+            inArray(staffAttendance.staffId, toClearIds)
           )
-          .returning({ id: staffAttendance.id });
-        cleared += res.length;
-        continue;
-      }
+        )
+        .returning({ id: staffAttendance.id });
+      cleared = res.length;
+    }
+
+    if (toSave.length > 0) {
+      const now = new Date();
       await tx
         .insert(staffAttendance)
-        .values({
-          tenantId,
-          staffId: e.staffId,
-          attendanceDate: date,
-          status: e.status,
-          remarks: e.remarks?.trim() ?? "",
-          markedByUserId: actor.id,
-        })
-        .onConflictDoUpdate({
-          target: [staffAttendance.tenantId, staffAttendance.staffId, staffAttendance.attendanceDate],
-          set: {
+        .values(
+          toSave.map((e) => ({
+            tenantId,
+            staffId: e.staffId,
+            attendanceDate: date,
             status: e.status,
             remarks: e.remarks?.trim() ?? "",
             markedByUserId: actor.id,
-            updatedAt: new Date(),
+          }))
+        )
+        .onConflictDoUpdate({
+          target: [staffAttendance.tenantId, staffAttendance.staffId, staffAttendance.attendanceDate],
+          set: {
+            status: sql`excluded.status`,
+            remarks: sql`excluded.remarks`,
+            markedByUserId: actor.id,
+            updatedAt: now,
           },
         });
-      saved++;
     }
+
+    const saved = toSave.length;
     await audit(tx, actor, "MARK_STAFF_ATTENDANCE", "StaffAttendance", null, `Marked staff attendance for ${date} (${saved} saved)`);
     return { saved, cleared };
   },
@@ -713,7 +720,7 @@ export const StaffService = {
 /** Attendance for a month that already has a finalised payroll run is frozen. */
 export async function assertPeriodNotFinalized(tx: DbTransaction, tenantId: string, periodKey: string) {
   const res = await tx.execute<{ status: string }>(sql`
-    SELECT status FROM payroll_runs WHERE tenant_id = ${tenantId} AND period_key = ${periodKey} LIMIT 1
+    SELECT status FROM payroll_runs WHERE tenant_id = ${tenantId} AND period_key = ${periodKey} LIMIT 1 FOR SHARE
   `);
   if (res.rows[0]?.status === "FINALIZED") {
     throw new DomainError(

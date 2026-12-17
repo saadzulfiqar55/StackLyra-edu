@@ -243,7 +243,7 @@ export default function ExamsPanel({
                 variant="outlined"
                 size="sm"
                 icon={<Printer className="w-4 h-4" />}
-                onClick={() => window.open(`/print/exams/date-sheet?termId=${term.id}`, "_blank")}
+                onClick={() => window.open(`/print/exams/date-sheet?termId=${term.id}`, "_blank", "noopener,noreferrer")}
               >
                 Date sheet
               </Button>
@@ -313,17 +313,17 @@ export default function ExamsPanel({
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-sm md-table">
                 <thead>
                   <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                    <th className="py-2 px-2 text-left font-medium">Subject</th>
-                    <th className="py-2 px-2 text-left font-medium">Date</th>
-                    <th className="py-2 px-2 text-left font-medium">Time</th>
-                    <th className="py-2 px-2 text-left font-medium">Total</th>
-                    <th className="py-2 px-2 text-left font-medium">Pass</th>
-                    <th className="py-2 px-2 text-left font-medium">Teacher</th>
-                    <th className="py-2 px-2 text-left font-medium">Marks</th>
-                    <th className="py-2 px-2" />
+                    <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Subject</th>
+                    <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Date</th>
+                    <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Time</th>
+                    <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Total</th>
+                    <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Pass</th>
+                    <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Teacher</th>
+                    <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Marks</th>
+                    <th className="py-2.5 px-3" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-md-divider/60">
@@ -332,29 +332,29 @@ export default function ExamsPanel({
                     const dirty = Boolean(drafts[p.id]);
                     return (
                       <tr key={p.id}>
-                        <td className="py-1.5 px-2 font-medium whitespace-nowrap">
+                        <td className="py-2 px-3 font-medium whitespace-nowrap">
                           {p.subjectName}
                           {p.studyGroupName && <span className="block text-[11px] text-md-on-surface-variant">{p.studyGroupName} only</span>}
                         </td>
-                        <td className="py-1.5 px-2">
+                        <td className="py-2 px-3">
                           <input type="date" className={inputClass} value={d.examDate ?? ""} aria-label={`${p.subjectName} date`} onChange={(e) => setDraft(p, { examDate: e.target.value || null })} />
                         </td>
-                        <td className="py-1.5 px-2 whitespace-nowrap">
+                        <td className="py-2 px-3 whitespace-nowrap">
                           <input type="time" className={`${inputClass} w-[104px]`} value={d.startTime ?? ""} aria-label={`${p.subjectName} start time`} onChange={(e) => setDraft(p, { startTime: e.target.value || null })} />
                           <span className="mx-1 text-md-on-surface-variant">–</span>
                           <input type="time" className={`${inputClass} w-[104px]`} value={d.endTime ?? ""} aria-label={`${p.subjectName} end time`} onChange={(e) => setDraft(p, { endTime: e.target.value || null })} />
                         </td>
-                        <td className="py-1.5 px-2">
+                        <td className="py-2 px-3">
                           <input type="number" min={1} className={`${inputClass} w-20 font-mono`} value={d.totalMarks} aria-label={`${p.subjectName} total marks`} onChange={(e) => setDraft(p, { totalMarks: Number(e.target.value) })} />
                         </td>
-                        <td className="py-1.5 px-2">
+                        <td className="py-2 px-3">
                           <input type="number" min={0} className={`${inputClass} w-20 font-mono`} value={d.passMarks} aria-label={`${p.subjectName} pass marks`} onChange={(e) => setDraft(p, { passMarks: Number(e.target.value) })} />
                         </td>
-                        <td className="py-1.5 px-2 min-w-[170px]">
+                        <td className="py-2 px-3 min-w-[170px]">
                           <M3Select ariaLabel={`${p.subjectName} teacher`} value={d.teacherUserId ?? ""} onChange={(v) => setDraft(p, { teacherUserId: v || null })} options={teacherOptions} />
                         </td>
-                        <td className="py-1.5 px-2 text-xs text-md-on-surface-variant whitespace-nowrap">{p.marksEntered} entered</td>
-                        <td className="py-1.5 px-2 whitespace-nowrap text-right">
+                        <td className="py-2 px-3 text-xs text-md-on-surface-variant whitespace-nowrap">{p.marksEntered} entered</td>
+                        <td className="py-2 px-3 whitespace-nowrap text-right">
                           <Button variant={dirty ? "filled" : "text"} size="sm" disabled={busy || !dirty} onClick={() => savePaper(p)} icon={<Save className="w-3.5 h-3.5" />}>
                             Save
                           </Button>

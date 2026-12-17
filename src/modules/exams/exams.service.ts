@@ -408,8 +408,22 @@ export const ExamsService = {
     },
     actor: AuthenticatedTenantActor
   ) {
-    const paper = await getPaper(tx, tenantId, paperId);
-    const term = await getTerm(tx, tenantId, paper.termId);
+    // Consistent lock hierarchy: exam_terms (FOR SHARE) -> exam_papers (FOR UPDATE)
+    const prePaper = await getPaper(tx, tenantId, paperId);
+    const [term] = await tx
+      .select()
+      .from(examTerms)
+      .where(and(eq(examTerms.tenantId, tenantId), eq(examTerms.id, prePaper.termId)))
+      .limit(1)
+      .for("share");
+    if (!term) throw new DomainError("TERM_NOT_FOUND", 404, "Exam term not found.");
+    const [paper] = await tx
+      .select()
+      .from(examPapers)
+      .where(and(eq(examPapers.tenantId, tenantId), eq(examPapers.id, paperId)))
+      .limit(1)
+      .for("update");
+    if (!paper) throw new DomainError("PAPER_NOT_FOUND", 404, "Exam paper not found.");
     if (term.marksLocked) {
       throw new DomainError("MARKS_LOCKED", 409, `Marks for "${term.name}" are locked. Unlock the term before modifying papers.`);
     }
@@ -435,9 +449,16 @@ export const ExamsService = {
       const [t] = await tx
         .select({ id: users.id })
         .from(users)
-        .where(and(eq(users.tenantId, tenantId), eq(users.id, input.teacherUserId)))
+        .where(
+          and(
+            eq(users.tenantId, tenantId),
+            eq(users.id, input.teacherUserId),
+            eq(users.isActive, true),
+            inArray(users.role, ["TEACHER", "PRINCIPAL", "TENANT_OWNER"])
+          )
+        )
         .limit(1);
-      if (!t) throw new DomainError("TEACHER_NOT_FOUND", 400, "Unknown teacher.");
+      if (!t) throw new DomainError("TEACHER_NOT_FOUND", 400, "Selected teacher must be an active teaching/admin user.");
     }
     const [row] = await tx
       .update(examPapers)
@@ -451,7 +472,7 @@ export const ExamsService = {
         ...(input.syllabus !== undefined ? { syllabus: input.syllabus } : {}),
         updatedAt: new Date(),
       })
-      .where(eq(examPapers.id, paper.id))
+      .where(and(eq(examPapers.tenantId, tenantId), eq(examPapers.id, paper.id)))
       .returning();
     await appendTenantAuditLog(tx, {
       tenantId,
@@ -468,8 +489,21 @@ export const ExamsService = {
   },
 
   async deletePaper(tx: DbTransaction, tenantId: string, paperId: string, actor: AuthenticatedTenantActor) {
-    const paper = await getPaper(tx, tenantId, paperId);
-    const term = await getTerm(tx, tenantId, paper.termId);
+    const prePaper = await getPaper(tx, tenantId, paperId);
+    const [term] = await tx
+      .select()
+      .from(examTerms)
+      .where(and(eq(examTerms.tenantId, tenantId), eq(examTerms.id, prePaper.termId)))
+      .limit(1)
+      .for("share");
+    if (!term) throw new DomainError("TERM_NOT_FOUND", 404, "Exam term not found.");
+    const [paper] = await tx
+      .select()
+      .from(examPapers)
+      .where(and(eq(examPapers.tenantId, tenantId), eq(examPapers.id, paperId)))
+      .limit(1)
+      .for("update");
+    if (!paper) throw new DomainError("PAPER_NOT_FOUND", 404, "Exam paper not found.");
     if (term.marksLocked) {
       throw new DomainError("MARKS_LOCKED", 409, `Marks for "${term.name}" are locked. Unlock the term before deleting papers.`);
     }
@@ -479,7 +513,7 @@ export const ExamsService = {
     if (Number(marks.rows[0]?.n ?? 0) > 0) {
       throw new DomainError("PAPER_HAS_MARKS", 409, "This paper already has marks and can't be deleted.");
     }
-    await tx.delete(examPapers).where(eq(examPapers.id, paper.id));
+    await tx.delete(examPapers).where(and(eq(examPapers.tenantId, tenantId), eq(examPapers.id, paper.id)));
     await appendTenantAuditLog(tx, {
       tenantId,
       actorUserId: actor.id,
@@ -561,6 +595,15 @@ export const ExamsService = {
     entries: Array<{ studentId: string; obtained: number | null; isAbsent: boolean; remarks?: string }>,
     actor: AuthenticatedTenantActor
   ) {
+    // Consistent lock order: exam_terms (FOR SHARE) -> exam_papers (FOR SHARE)
+    const prePaper = await getPaper(tx, tenantId, paperId);
+    const [term] = await tx
+      .select()
+      .from(examTerms)
+      .where(and(eq(examTerms.tenantId, tenantId), eq(examTerms.id, prePaper.termId)))
+      .limit(1)
+      .for("share");
+    if (!term) throw new DomainError("TERM_NOT_FOUND", 404, "Exam term not found.");
     const [paper] = await tx
       .select()
       .from(examPapers)
@@ -569,13 +612,6 @@ export const ExamsService = {
       .for("share");
     if (!paper) throw new DomainError("PAPER_NOT_FOUND", 404, "Exam paper not found.");
     assertCanEnterMarks(actor, paper);
-    const [term] = await tx
-      .select()
-      .from(examTerms)
-      .where(and(eq(examTerms.tenantId, tenantId), eq(examTerms.id, paper.termId)))
-      .limit(1)
-      .for("share");
-    if (!term) throw new DomainError("TERM_NOT_FOUND", 404, "Exam term not found.");
     if (term.marksLocked) {
       throw new DomainError(
         "MARKS_LOCKED",
@@ -691,10 +727,19 @@ export const ExamsService = {
           .where(and(eq(examMarks.tenantId, tenantId), inArray(examMarks.paperId, paperIds)))
       : [];
     const bands = await AcademicsService.getGradeBands(tx, tenantId);
-    const remarkRows = await tx
-      .select()
-      .from(examResultRemarks)
-      .where(and(eq(examResultRemarks.tenantId, tenantId), eq(examResultRemarks.termId, term.id)));
+    const rosterStudentIds = roster.map((r) => r.studentId);
+    const remarkRows = rosterStudentIds.length
+      ? await tx
+          .select()
+          .from(examResultRemarks)
+          .where(
+            and(
+              eq(examResultRemarks.tenantId, tenantId),
+              eq(examResultRemarks.termId, term.id),
+              inArray(examResultRemarks.studentId, rosterStudentIds)
+            )
+          )
+      : [];
     const remarksByStudent = new Map(remarkRows.map((r) => [r.studentId, r]));
     const subjectOrder = new Map(paperRows.map((p, i) => [p.id, i]));
 
@@ -979,7 +1024,11 @@ export const ExamsService = {
     if (!cls) throw new DomainError("CLASS_NOT_FOUND", 404, "Class not found.");
 
     const canManage = hasTenantPermission(actor.role, "exams:manage");
-    const paperRows = await this.listPapers(tx, tenantId, termId, { classId });
+    const allPaperRows = await this.listPapers(tx, tenantId, termId, { classId });
+    // Strict RBAC isolation: teachers without exams:manage only see their own assigned subject papers.
+    const paperRows = canManage
+      ? allPaperRows
+      : allPaperRows.filter((p) => p.teacherUserId !== null && p.teacherUserId === actor.id);
     const allSections = await tx
       .select({ id: sections.id, name: sections.name })
       .from(sections)
@@ -1274,14 +1323,21 @@ export const ExamsService = {
       : [];
     const bands = await AcademicsService.getGradeBands(tx, tenantId);
 
-    // Pull latest remarks from the final selected term as default card remarks.
+    // Pull latest remarks from the final selected term as default card remarks (roster-scoped).
     const primaryTermId = orderedTerms[orderedTerms.length - 1].id;
-    const remarkRows = await tx
-      .select()
-      .from(examResultRemarks)
-      .where(
-        and(eq(examResultRemarks.tenantId, tenantId), eq(examResultRemarks.termId, primaryTermId))
-      );
+    const rosterStudentIds = roster.map((r) => r.studentId);
+    const remarkRows = rosterStudentIds.length
+      ? await tx
+          .select()
+          .from(examResultRemarks)
+          .where(
+            and(
+              eq(examResultRemarks.tenantId, tenantId),
+              eq(examResultRemarks.termId, primaryTermId),
+              inArray(examResultRemarks.studentId, rosterStudentIds)
+            )
+          )
+      : [];
     const remarksByStudent = new Map(remarkRows.map((r) => [r.studentId, r]));
 
     const computed = computeCombinedResults(

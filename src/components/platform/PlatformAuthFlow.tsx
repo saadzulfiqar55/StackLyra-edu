@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import QRCode from "qrcode";
 import {
   ArrowLeft,
   Check,
@@ -34,12 +33,15 @@ function TotpQrCode({ uri }: { uri: string }) {
   const [dataUrl, setDataUrl] = useState("");
   useEffect(() => {
     let alive = true;
-    QRCode.toDataURL(uri, {
-      errorCorrectionLevel: "M",
-      margin: 2,
-      width: 208,
-      color: { dark: "#0E1B3D", light: "#FFFFFF" },
-    })
+    import("qrcode")
+      .then((mod) =>
+        mod.default.toDataURL(uri, {
+          errorCorrectionLevel: "M",
+          margin: 2,
+          width: 208,
+          color: { dark: "#0E1B3D", light: "#FFFFFF" },
+        })
+      )
       .then((url) => {
         if (alive) setDataUrl(url);
       })
@@ -676,11 +678,16 @@ export function PlatformSecurityModal({
     setError("");
     setBusy(true);
     try {
-      await fetch("/api/auth/platform/login", {
+      const res = await fetch("/api/auth/platform/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "LOGOUT_ALL" }),
       });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(json.error || `Failed to sign out all devices (HTTP ${res.status}).`);
+        return;
+      }
       resetAndClose();
       onSignedOutAll();
     } catch {

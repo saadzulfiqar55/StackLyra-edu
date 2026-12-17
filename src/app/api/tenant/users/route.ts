@@ -3,13 +3,14 @@ import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { users } from "@/db/schema/tenant";
 import { hashPassword } from "@/core/auth/password";
-import { requireTenantSession } from "@/core/auth/session";
+import { withAuthenticatedTenantDb } from "@/core/auth/session";
 import { assertCanAssignRole } from "@/core/auth/role-policy";
 import { sanitizeUserRow } from "@/core/auth/state-scoper";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
 import { withTenantDb } from "@/core/db/tenant-db";
 import { readJson, tenantRoute } from "@/core/http/tenant-route";
+import { assertStaffLoginQuota } from "@/core/saas/entitlements";
 import { SisService } from "@/modules/sis/sis.service";
 
 const CreateUserSchema = z.object({
@@ -18,7 +19,7 @@ const CreateUserSchema = z.object({
     .min(3)
     .max(40)
     .regex(/^[a-zA-Z0-9._-]+$/),
-  email: z.string().email(),
+  email: z.string().email().max(120),
   fullName: z.string().min(2).max(100),
   phone: z.string().max(30).optional(),
   role: z.enum(["PRINCIPAL", "ACCOUNTANT", "TEACHER", "PARENT"]),
@@ -38,8 +39,12 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const actor = await requireTenantSession("users:manage");
-    const body = await readJson(req);
+    // Verify auth, permission, and write-lock BEFORE hashing password.
+    const actor = await withAuthenticatedTenantDb(
+      { requiredPermission: "users:manage", mode: "write" },
+      async ({ actor: a }) => a
+    );
+    const body = await readJson(req, 32 * 1024);
     const parsed = CreateUserSchema.parse(body);
     assertCanAssignRole(actor.role, parsed.role);
 
@@ -49,6 +54,9 @@ export async function POST(req: NextRequest) {
     const created = await withTenantDb(
       actor.tenantId,
       async (tx) => {
+        if (parsed.role !== "PARENT") {
+          await assertStaffLoginQuota(tx, actor.tenantId, 1);
+        }
         const normalizedUsername = parsed.username.trim().toLowerCase();
         const [dup] = await tx
           .select({ id: users.id })

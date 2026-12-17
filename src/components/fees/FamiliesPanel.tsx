@@ -136,29 +136,29 @@ export default function FamiliesPanel({
           <EmptyState title="No families found" subtitle="Each student's parent is a family. Siblings admitted under the same parent appear together." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm md-table">
               <thead>
                 <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                  <th className="py-2 px-2 text-left font-medium">Family</th>
-                  <th className="py-2 px-2 text-left font-medium">Parent</th>
-                  <th className="py-2 px-2 text-left font-medium">Children</th>
-                  <th className="py-2 px-2 text-right font-medium">Due</th>
-                  <th className="py-2 px-2" />
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Family</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Parent</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Children</th>
+                  <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Due</th>
+                  <th className="py-2.5 px-3" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-md-divider/60">
                 {shown.slice(0, 300).map((f) => (
                   <tr key={f.guardianId}>
-                    <td className="py-2 px-2 font-mono text-xs whitespace-nowrap">{f.familyCode || "—"}</td>
-                    <td className="py-2 px-2">
+                    <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">{f.familyCode || "—"}</td>
+                    <td className="py-2.5 px-3">
                       <div className="font-medium">{f.guardianName}</div>
                       <div className="text-xs text-md-on-surface-variant">{f.phone}</div>
                     </td>
-                    <td className="py-2 px-2 text-xs">{f.children.map((c) => c.name).join(", ")}</td>
-                    <td className={`py-2 px-2 text-right font-mono text-xs whitespace-nowrap ${f.dueMinor > 0 ? "font-semibold" : "text-md-on-surface-variant"}`}>
+                    <td className="py-2.5 px-3 text-xs">{f.children.map((c) => c.name).join(", ")}</td>
+                    <td className={`py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap ${f.dueMinor > 0 ? "font-semibold" : "text-md-on-surface-variant"}`}>
                       {f.dueMinor > 0 ? pkr(f.dueMinor) : "Clear"}
                     </td>
-                    <td className="py-2 px-2 text-right">
+                    <td className="py-2.5 px-3 text-right">
                       <Button variant="outlined" size="sm" onClick={() => setOpenId(f.guardianId)}>
                         Open
                       </Button>
@@ -365,7 +365,7 @@ function FamilyDetailCard({
               size="sm"
               icon={<Printer className="w-4 h-4" />}
               disabled={d.challans.length === 0}
-              onClick={() => window.open(`/print/family-voucher?guardianId=${guardianId}`, "_blank")}
+              onClick={() => window.open(`/print/family-voucher?guardianId=${guardianId}`, "_blank", "noopener,noreferrer")}
             >
               Print family voucher
             </Button>
@@ -394,24 +394,24 @@ function FamilyDetailCard({
           <EmptyState title="Nothing due" subtitle="All of this family's challans are paid." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm md-table">
               <thead>
                 <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                  <th className="py-2 px-2 text-left font-medium">Challan</th>
-                  <th className="py-2 px-2 text-left font-medium">Child</th>
-                  <th className="py-2 px-2 text-left font-medium">Month</th>
-                  <th className="py-2 px-2 text-left font-medium">Due date</th>
-                  <th className="py-2 px-2 text-right font-medium">Balance</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Challan</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Child</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Month</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Due date</th>
+                  <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Balance</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-md-divider/60">
                 {d.challans.map((c) => (
                   <tr key={c.id}>
-                    <td className="py-2 px-2 font-mono text-xs">{c.challanNo}</td>
-                    <td className="py-2 px-2">{childName.get(c.studentId)}</td>
-                    <td className="py-2 px-2 text-xs">{monthLabel(c.billingMonth)}</td>
-                    <td className="py-2 px-2 text-xs">{c.dueDate}</td>
-                    <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">
+                    <td className="py-2.5 px-3 font-mono text-xs">{c.challanNo}</td>
+                    <td className="py-2.5 px-3">{childName.get(c.studentId)}</td>
+                    <td className="py-2.5 px-3 text-xs">{monthLabel(c.billingMonth)}</td>
+                    <td className="py-2.5 px-3 text-xs">{c.dueDate}</td>
+                    <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">
                       {pkr(c.balanceMinor)}
                       {c.lateFeeMinor > 0 && <div className="text-[10px] text-md-error">incl. fine {pkr(c.lateFeeMinor)}</div>}
                     </td>

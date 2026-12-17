@@ -28,9 +28,13 @@ function resolveTheme(pref: ThemePreference): ResolvedTheme {
 
 function readStoredPreference(): ThemePreference {
   if (typeof window === "undefined") return "light";
-  const stored = window.localStorage.getItem(STORAGE_KEY);
-  if (stored === "light" || stored === "dark" || stored === "system") {
-    return stored;
+  try {
+    const stored = window.localStorage.getItem(STORAGE_KEY);
+    if (stored === "light" || stored === "dark" || stored === "system") {
+      return stored;
+    }
+  } catch {
+    // Storage disabled/blocked in privacy mode
   }
   return "light";
 }
@@ -79,7 +83,11 @@ export function useThemePreference() {
   const updateTheme = (next: ThemePreference) => {
     const commitTheme = () => {
       if (typeof window !== "undefined") {
-        window.localStorage.setItem(STORAGE_KEY, next);
+        try {
+          window.localStorage.setItem(STORAGE_KEY, next);
+        } catch {
+          // Storage disabled/blocked
+        }
         applyThemeToDocument(next);
         window.dispatchEvent(new Event(THEME_EVENT));
       }
@@ -115,12 +123,14 @@ export function useThemePreference() {
           commitTheme();
         });
       });
-      transition.finished.finally(() => {
-        activeViewTransitions = Math.max(0, activeViewTransitions - 1);
-        if (activeViewTransitions === 0) {
-          root.classList.remove("theme-snap");
-        }
-      });
+      transition.finished
+        .catch(() => undefined)
+        .finally(() => {
+          activeViewTransitions = Math.max(0, activeViewTransitions - 1);
+          if (activeViewTransitions === 0) {
+            root.classList.remove("theme-snap");
+          }
+        });
       return;
     }
 

@@ -35,7 +35,7 @@ function DayToggles({ days, allowed, onChange }: { days: number[]; allowed: numb
             aria-pressed={on}
             aria-label={DAY_NAMES[d]}
             onClick={() => onChange(on ? days.filter((x) => x !== d) : [...days, d].sort((a, b) => a - b))}
-            className={`w-9 py-1 rounded-md text-[11px] font-medium border ${
+            className={`w-9 py-1 rounded-lg text-[11px] font-medium border ${
               on ? "bg-md-secondary-container border-transparent text-md-on-secondary-container" : "border-md-outline-variant text-md-on-surface-variant"
             }`}
           >

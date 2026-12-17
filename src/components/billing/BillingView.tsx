@@ -101,7 +101,11 @@ export default function BillingView({
   }
 
   async function handleSubmitIbft(invoiceId: string) {
-    const entry = ibftInputs[invoiceId] ?? { ref: "", bank: "Meezan Bank" };
+    const inv = data.billingInvoices.find((i) => i.id === invoiceId);
+    const entry = ibftInputs[invoiceId] ?? {
+      ref: inv?.ibftReferenceNo ?? "",
+      bank: inv?.ibftBankName ?? "Meezan Bank",
+    };
     if (!entry.ref.trim()) {
       onNotify("Enter your IBFT transaction reference number.");
       return;
@@ -138,7 +142,7 @@ export default function BillingView({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Subscription Plan & Pakistan IBFT Billing"
         subtitle="Manage student quotas, feature entitlements, and subscription renewals"

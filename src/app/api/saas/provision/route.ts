@@ -19,7 +19,7 @@ const ProvisionSchema = z.object({
     .min(3)
     .max(40)
     .regex(/^[a-zA-Z0-9._-]+$/, "Username may contain letters, numbers, ., _, -"),
-  ownerEmail: z.string().email(),
+  ownerEmail: z.string().email().max(120),
   ownerPassword: z.string().min(8).max(128),
   ownerPhone: z.string().max(30).optional(),
   campusName: z.string().max(80).optional(),
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
   try {
     assertPublicSignupEnabled();
     await enforceRateLimit(`provision:ip:${clientIp(req)}`, 3, 60 * 60, "signups from your network");
-    const body = await readJson(req);
+    const body = await readJson(req, 32 * 1024);
     const parsed = ProvisionSchema.parse(body);
 
     const result = await provisionSchoolTenant(parsed);

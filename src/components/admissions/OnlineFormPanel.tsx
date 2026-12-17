@@ -118,7 +118,7 @@ export default function OnlineFormPanel({ onNotify }: { onNotify: (m: string) =>
           <Button variant="outlined" size="sm" icon={<ClipboardCopy className="w-4 h-4" />} onClick={() => copy(message, "Message")}>
             Copy WhatsApp message
           </Button>
-          <Button variant="text" size="sm" icon={<ExternalLink className="w-4 h-4" />} disabled={!s.onlineAdmissionEnabled} onClick={() => window.open(link, "_blank")}>
+          <Button variant="text" size="sm" icon={<ExternalLink className="w-4 h-4" />} disabled={!s.onlineAdmissionEnabled} onClick={() => window.open(link, "_blank", "noopener,noreferrer")}>
             Open form
           </Button>
         </div>

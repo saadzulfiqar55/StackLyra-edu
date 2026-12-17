@@ -1,4 +1,4 @@
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, eq, ne, sql } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import {
   plans,
@@ -7,7 +7,7 @@ import {
   type PlanCode,
   type PlanFeatures,
 } from "@/db/schema/platform";
-import { campuses } from "@/db/schema/tenant";
+import { campuses, users } from "@/db/schema/tenant";
 import { students } from "@/db/schema/sis";
 import { staffMembers } from "@/db/schema/payroll";
 import { PlanLimitError } from "@/core/db/tenant-db";
@@ -167,6 +167,38 @@ export async function assertStaffQuota(
     .select({ total: count() })
     .from(staffMembers)
     .where(and(eq(staffMembers.tenantId, tenantId), eq(staffMembers.status, "ACTIVE")));
+
+  const current = Number(row?.total ?? 0);
+  if (current + additionalCount > ent.maxStaff) {
+    throw new PlanLimitError("PLAN_LIMIT_REACHED", {
+      metric: "active_staff",
+      current,
+      limit: ent.maxStaff,
+    });
+  }
+  return ent;
+}
+
+export async function assertStaffLoginQuota(
+  tx: DbTransaction,
+  tenantId: string,
+  additionalCount = 1
+): Promise<ResolvedEntitlements> {
+  if (additionalCount <= 0) return resolveTenantEntitlements(tx, tenantId);
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`quota:users:${tenantId}`}))`);
+  const ent = await resolveTenantEntitlements(tx, tenantId);
+  if (ent.maxStaff === null) return ent;
+
+  const [row] = await tx
+    .select({ total: count() })
+    .from(users)
+    .where(
+      and(
+        eq(users.tenantId, tenantId),
+        eq(users.isActive, true),
+        ne(users.role, "PARENT")
+      )
+    );
 
   const current = Number(row?.total ?? 0);
   if (current + additionalCount > ent.maxStaff) {

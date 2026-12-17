@@ -1,11 +1,15 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { readJson, tenantRoute } from "@/core/http/tenant-route";
+import { isValidIsoDate } from "@/core/time";
 import { SisService } from "@/modules/sis/sis.service";
 
 const TransferSchema = z.object({
   status: z.enum(["TRANSFERRED", "GRADUATED", "WITHDRAWN"]),
-  leavingDate: z.string().optional(),
+  leavingDate: z
+    .string()
+    .refine(isValidIsoDate, "Use valid YYYY-MM-DD calendar date")
+    .optional(),
   leavingReason: z.string().max(240).optional(),
 });
 

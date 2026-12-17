@@ -1,5 +1,7 @@
 /**
- * Shared CSV & Excel/Google-Sheets Tab-Separated Bulk Import Parser (`v0.5.1`)
+ * Shared CSV & Excel/Google-Sheets Tab-Separated Bulk Import Parser (`v0.9.5`)
+ * Hardened with size/row/column caps, RFC 4180 multiline quoted cell parsing,
+ * null-prototype records, and strict formula-injection neutralization.
  */
 
 export interface ParsedTabularData {
@@ -8,6 +10,10 @@ export interface ParsedTabularData {
   rows: Array<Record<string, string>>;
 }
 
+const MAX_CSV_CHARS = 5_000_000;
+const MAX_CSV_ROWS = 10_000;
+const MAX_CSV_COLS = 100;
+
 export function normalizeHeaderName(raw: string): string {
   return raw
     .trim()
@@ -15,60 +21,80 @@ export function normalizeHeaderName(raw: string): string {
     .replace(/[\s_-]+/g, "");
 }
 
-function splitDelimitedLine(line: string, delimiter: "," | "\t"): string[] {
-  if (delimiter === "\t") {
-    return line.split("\t").map((cell) => cell.trim());
-  }
-
-  const cells: string[] = [];
+function parseCsvRows(text: string, delimiter: "," | "\t"): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
   let current = "";
   let inQuotes = false;
 
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
+  const pushCell = () => {
+    if (row.length < MAX_CSV_COLS) {
+      row.push(current.trim());
+    }
+    current = "";
+  };
+
+  const pushRow = () => {
+    pushCell();
+    if (row.some((c) => c.length > 0)) {
+      rows.push(row);
+    }
+    row = [];
+  };
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (delimiter === "," && ch === '"') {
+      if (inQuotes && text[i + 1] === '"') {
         current += '"';
         i += 1;
       } else {
         inQuotes = !inQuotes;
       }
-    } else if (ch === "," && !inQuotes) {
-      cells.push(current.trim());
-      current = "";
+    } else if (ch === delimiter && !inQuotes) {
+      pushCell();
+    } else if (ch === "\n" && !inQuotes) {
+      pushRow();
+      if (rows.length > MAX_CSV_ROWS) break;
     } else {
       current += ch;
     }
   }
-  cells.push(current.trim());
-  return cells;
+  if (current.length > 0 || row.length > 0) {
+    pushRow();
+  }
+  return rows;
 }
 
 export function parseTabularText(rawText: string): ParsedTabularData {
+  if (rawText.length > MAX_CSV_CHARS) {
+    throw new Error("File is too large to parse (maximum 5 MB). Split it into smaller batches.");
+  }
   const cleaned = rawText.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  const lines = cleaned
-    .split("\n")
-    .map((l) => l.trimEnd())
-    .filter((l) => l.trim().length > 0);
-
-  if (lines.length === 0) {
+  const firstNewline = cleaned.indexOf("\n");
+  const firstLine = (firstNewline >= 0 ? cleaned.slice(0, firstNewline) : cleaned).trim();
+  if (!firstLine) {
     return { headers: [], normalizedHeaders: [], rows: [] };
   }
 
-  const headerLine = lines[0];
-  const tabCount = (headerLine.match(/\t/g) || []).length;
-  const commaCount = (headerLine.match(/,/g) || []).length;
+  const tabCount = (firstLine.match(/\t/g) || []).length;
+  const commaCount = (firstLine.match(/,/g) || []).length;
   const delimiter: "," | "\t" = tabCount >= commaCount && tabCount > 0 ? "\t" : ",";
 
-  const headers = splitDelimitedLine(headerLine, delimiter);
+  const matrix = parseCsvRows(cleaned, delimiter);
+  if (matrix.length === 0) {
+    return { headers: [], normalizedHeaders: [], rows: [] };
+  }
+
+  const headers = matrix[0];
   const normalizedHeaders = headers.map(normalizeHeaderName);
 
   const rows: Array<Record<string, string>> = [];
-  for (let r = 1; r < lines.length; r++) {
-    const values = splitDelimitedLine(lines[r], delimiter);
+  for (let r = 1; r < matrix.length; r++) {
+    const values = matrix[r];
     if (values.every((v) => !v)) continue;
 
-    const record: Record<string, string> = {};
+    const record: Record<string, string> = Object.create(null);
     for (let c = 0; c < normalizedHeaders.length; c++) {
       const key = normalizedHeaders[c];
       if (!key) continue;
@@ -95,10 +121,10 @@ export function pickField(
 
 /**
  * Escapes a CSV cell and neutralizes spreadsheet formula injection (CWE-1236)
- * by prefixing cells that begin with =, +, -, @, tab, or carriage return with a single quote.
+ * including leading whitespace/newline variants.
  */
 export function escapeCsvCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  const safe = /^(?:[\s]*[=+\-@]|[\t\r\n])/.test(value) ? `'${value}` : value;
   if (/[",\n\r]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
@@ -122,5 +148,5 @@ export function downloadCsvTemplate(
   document.body.appendChild(anchor);
   anchor.click();
   document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

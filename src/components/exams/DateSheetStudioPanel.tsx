@@ -586,6 +586,7 @@ export default function DateSheetStudioPanel({
 
   async function handleOpenFullPrint() {
     const win = window.open("", "_blank");
+    if (win) win.opener = null;
     const savedId = dirty || !activePlanId ? await savePlanToDb(true) : activePlanId;
     if (!savedId) {
       win?.close();
@@ -593,7 +594,7 @@ export default function DateSheetStudioPanel({
     }
     const url = `/print/exams/studio?planId=${encodeURIComponent(savedId)}`;
     if (win) win.location.href = url;
-    else window.open(url, "_blank");
+    else window.open(url, "_blank", "noopener,noreferrer");
   }
 
   function handleExportCsv() {
@@ -1147,22 +1148,22 @@ export default function DateSheetStudioPanel({
               />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full text-sm md-table">
                   <thead>
                     <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                      <th className="py-2 px-2 text-left font-medium w-16">Order</th>
-                      <th className="py-2 px-2 text-left font-medium min-w-[180px]">Subject</th>
-                      <th className="py-2 px-2 text-left font-medium w-24">Heavy</th>
-                      <th className="py-2 px-2 text-left font-medium w-24">Marks</th>
+                      <th className="py-2.5 px-3 text-left font-medium w-16 whitespace-nowrap">Order</th>
+                      <th className="py-2.5 px-3 text-left font-medium min-w-[180px] whitespace-nowrap">Subject</th>
+                      <th className="py-2.5 px-3 text-left font-medium w-24 whitespace-nowrap">Heavy</th>
+                      <th className="py-2.5 px-3 text-left font-medium w-24 whitespace-nowrap">Marks</th>
                       {config.mode !== "EXAM" && (
-                        <th className="py-2 px-2 text-left font-medium w-24">
+                        <th className="py-2.5 px-3 text-left font-medium w-24 whitespace-nowrap">
                           {config.mode === "TEST_SERIES" ? "Tests" : "Weight"}
                         </th>
                       )}
-                      <th className="py-2 px-2 text-left font-medium min-w-[280px]">
+                      <th className="py-2.5 px-3 text-left font-medium min-w-[280px] whitespace-nowrap">
                         School Syllabus (topics, lines, or range like &quot;Ch 1-12&quot;)
                       </th>
-                      <th className="py-2 px-2 w-12" />
+                      <th className="py-2.5 px-3 w-12" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-md-divider/60">
@@ -1467,18 +1468,18 @@ export default function DateSheetStudioPanel({
               />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full text-sm md-table">
                   <thead>
                     <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                      <th className="py-2 px-2 text-left font-medium w-16">#</th>
-                      <th className="py-2 px-2 text-left font-medium">Date &amp; Day</th>
-                      <th className="py-2 px-2 text-left font-medium">Timing</th>
-                      <th className="py-2 px-2 text-left font-medium">Subject</th>
-                      <th className="py-2 px-2 text-left font-medium w-20">Marks</th>
-                      <th className="py-2 px-2 text-left font-medium min-w-[200px]">Syllabus / Chapters</th>
-                      <th className="py-2 px-2 text-left font-medium w-28">Room / Hall</th>
-                      <th className="py-2 px-2 text-left font-medium w-36">Status</th>
-                      <th className="py-2 px-2 w-10" />
+                      <th className="py-2.5 px-3 text-left font-medium w-16 whitespace-nowrap">#</th>
+                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Date &amp; Day</th>
+                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Timing</th>
+                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Subject</th>
+                      <th className="py-2.5 px-3 text-left font-medium w-20 whitespace-nowrap">Marks</th>
+                      <th className="py-2.5 px-3 text-left font-medium min-w-[200px] whitespace-nowrap">Syllabus / Chapters</th>
+                      <th className="py-2.5 px-3 text-left font-medium w-28 whitespace-nowrap">Room / Hall</th>
+                      <th className="py-2.5 px-3 text-left font-medium w-36 whitespace-nowrap">Status</th>
+                      <th className="py-2.5 px-3 w-10" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-md-divider/60">
@@ -1625,10 +1626,10 @@ export default function DateSheetStudioPanel({
             <EmptyState title="No schedule data" subtitle="Generate a date sheet first to inspect monthly test load." />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-sm md-table">
                 <thead>
                   <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                    <th className="py-2.5 px-3 text-left font-medium">Subject</th>
+                    <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Subject</th>
                     {matrix.months.map((m) => (
                       <th key={m} className="py-2.5 px-3 text-center font-medium whitespace-nowrap">
                         {monthLabel(m)}

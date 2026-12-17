@@ -281,10 +281,16 @@ export const FeeExtrasService = {
     const acc = await accountIds(tx, tenantId);
     const entryDate = today();
     let total = 0;
+    let appliedCount = 0;
 
     for (const c of due) {
       // Lock and re-read so two cashiers can't fine the same challan twice.
-      const [locked] = await tx.select().from(feeChallans).where(eq(feeChallans.id, c.id)).limit(1).for("update");
+      const [locked] = await tx
+        .select()
+        .from(feeChallans)
+        .where(and(eq(feeChallans.tenantId, tenantId), eq(feeChallans.id, c.id)))
+        .limit(1)
+        .for("update");
       if (!locked || locked.balanceMinor <= 0 || locked.status === "VOID" || locked.status === "PAID") continue;
       const inc = computeLateFine(rule, locked.dueDate, input.asOf) - locked.lateFeeMinor - locked.lateFeeWaivedMinor;
       if (inc <= 0) continue;
@@ -313,9 +319,10 @@ export const FeeExtrasService = {
           balanceMinor: sql`${feeChallans.balanceMinor} + ${inc}`,
           updatedAt: new Date(),
         })
-        .where(eq(feeChallans.id, locked.id));
+        .where(and(eq(feeChallans.tenantId, tenantId), eq(feeChallans.id, locked.id)));
       await syncFineLine(tx, tenantId, locked.id, fine);
       total += inc;
+      appliedCount += 1;
     }
 
     await appendTenantAuditLog(tx, {
@@ -326,9 +333,9 @@ export const FeeExtrasService = {
       module: "FEES",
       action: "APPLY_LATE_FINES",
       entityType: "FeeChallan",
-      summary: `Applied late fines on ${due.length} challans as of ${input.asOf} (${total} paisa).`,
+      summary: `Applied late fines on ${appliedCount} challan${appliedCount === 1 ? "" : "s"} as of ${input.asOf} (${total} paisa).`,
     });
-    return { applied: due.length, totalMinor: total };
+    return { applied: appliedCount, totalMinor: total };
   },
 
   /** Removes the unpaid part of a challan's fine (Dr Late Fee Fines / Cr Fee Receivable). */
@@ -481,7 +488,8 @@ export const FeeExtrasService = {
       })
       .from(students)
       .where(and(eq(students.tenantId, tenantId), eq(students.id, input.studentId)))
-      .limit(1);
+      .limit(1)
+      .for("update");
     if (!stu) throw new DomainError("STUDENT_NOT_FOUND", 404, "Student not found.");
 
     const n = Math.round(input.installments);
@@ -636,10 +644,26 @@ export const FeeExtrasService = {
   },
 
   async deleteStudentItem(tx: DbTransaction, tenantId: string, itemId: string) {
-    const [item] = await tx.select().from(studentFeeItems).where(and(eq(studentFeeItems.tenantId, tenantId), eq(studentFeeItems.id, itemId))).limit(1);
-    if (!item) throw new DomainError("ITEM_NOT_FOUND", 404, "Charge not found.");
-    if (item.challanId) throw new DomainError("ITEM_BILLED", 409, "This charge is already on a challan. Void the challan first.");
-    await tx.delete(studentFeeItems).where(eq(studentFeeItems.id, item.id));
+    // Atomic guarded delete: never deletes an item that was concurrently attached to a challan.
+    const deleted = await tx
+      .delete(studentFeeItems)
+      .where(
+        and(
+          eq(studentFeeItems.tenantId, tenantId),
+          eq(studentFeeItems.id, itemId),
+          isNull(studentFeeItems.challanId)
+        )
+      )
+      .returning({ id: studentFeeItems.id });
+    if (deleted.length === 0) {
+      const [exists] = await tx
+        .select({ id: studentFeeItems.id, challanId: studentFeeItems.challanId })
+        .from(studentFeeItems)
+        .where(and(eq(studentFeeItems.tenantId, tenantId), eq(studentFeeItems.id, itemId)))
+        .limit(1);
+      if (!exists) throw new DomainError("ITEM_NOT_FOUND", 404, "Charge not found.");
+      throw new DomainError("ITEM_BILLED", 409, "This charge is already on a challan. Void the challan first.");
+    }
     return { ok: true };
   },
 
@@ -760,7 +784,8 @@ export const FeeExtrasService = {
     input: { studentId: string; amountMinor: number; paymentMode: FeePaymentMode; note?: string },
     actor: AuthenticatedTenantActor
   ) {
-    if (input.amountMinor <= 0) throw new DomainError("INVALID_AMOUNT", 400, "Enter the amount received.");
+    const amountMinor = Math.round(input.amountMinor);
+    if (!Number.isFinite(amountMinor) || amountMinor <= 0) throw new DomainError("INVALID_AMOUNT", 400, "Enter the amount received.");
     if (input.paymentMode === "ADVANCE") throw new DomainError("INVALID_MODE", 400, "Choose how the money was paid.");
     const stu = await lockStudent(tx, tenantId, input.studentId);
     const acc = await accountIds(tx, tenantId);
@@ -775,8 +800,8 @@ export const FeeExtrasService = {
         sourceType: "FEE_ADVANCE",
         sourceId: stu.id,
         lines: [
-          { accountId: cashOrBank(acc, input.paymentMode), debitMinor: input.amountMinor, creditMinor: 0, memo: `Advance ${receiptNo} (${input.paymentMode})` },
-          { accountId: acc.advances, debitMinor: 0, creditMinor: input.amountMinor, memo: `Advance held for ${stu.admissionNo}` },
+          { accountId: cashOrBank(acc, input.paymentMode), debitMinor: amountMinor, creditMinor: 0, memo: `Advance ${receiptNo} (${input.paymentMode})` },
+          { accountId: acc.advances, debitMinor: 0, creditMinor: amountMinor, memo: `Advance held for ${stu.admissionNo}` },
         ],
       },
       actor
@@ -785,7 +810,7 @@ export const FeeExtrasService = {
       tenantId,
       studentId: stu.id,
       kind: "ADVANCE_IN",
-      amountMinor: input.amountMinor,
+      amountMinor,
       paymentMode: input.paymentMode,
       journalEntryId: je.id,
       note: input.note?.trim() || receiptNo,
@@ -801,7 +826,7 @@ export const FeeExtrasService = {
       action: "RECEIVE_ADVANCE",
       entityType: "Student",
       entityId: stu.id,
-      summary: `Received advance ${receiptNo} of ${input.amountMinor} paisa; ${used.appliedMinor} used on open challans.`,
+      summary: `Received advance ${receiptNo} of ${amountMinor} paisa; ${used.appliedMinor} used on open challans.`,
     });
     return { receiptNo, appliedMinor: used.appliedMinor, receipts: used.receipts };
   },
@@ -1027,19 +1052,29 @@ export const FeeExtrasService = {
 
   /** Merges guardians entered separately for siblings into one family. */
   async mergeFamilies(tx: DbTransaction, tenantId: string, input: { keepGuardianId: string; mergeGuardianIds: string[] }, actor: AuthenticatedTenantActor) {
-    const ids = input.mergeGuardianIds.filter((id) => id !== input.keepGuardianId);
+    const ids = [...new Set(input.mergeGuardianIds.filter((id) => id !== input.keepGuardianId))];
     if (ids.length === 0) throw new DomainError("NOTHING_TO_MERGE", 400, "Choose at least one other family to merge.");
-    const all = await tx.select().from(guardians).where(and(eq(guardians.tenantId, tenantId), inArray(guardians.id, [input.keepGuardianId, ...ids])));
+    const allIds = [input.keepGuardianId, ...ids].sort();
+    const all = await tx
+      .select()
+      .from(guardians)
+      .where(and(eq(guardians.tenantId, tenantId), inArray(guardians.id, allIds)))
+      .orderBy(asc(guardians.id))
+      .for("update");
     if (all.length !== ids.length + 1) throw new DomainError("FAMILY_NOT_FOUND", 404, "Family not found.");
     const links = await tx.select().from(studentGuardians).where(and(eq(studentGuardians.tenantId, tenantId), inArray(studentGuardians.guardianId, ids)));
     const kept = new Set(
       (await tx.select({ s: studentGuardians.studentId }).from(studentGuardians).where(and(eq(studentGuardians.tenantId, tenantId), eq(studentGuardians.guardianId, input.keepGuardianId)))).map((r) => r.s)
     );
+    const toInsertLinks: Array<typeof studentGuardians.$inferInsert> = [];
     for (const l of links) {
       if (!kept.has(l.studentId)) {
-        await tx.insert(studentGuardians).values({ ...l, guardianId: input.keepGuardianId });
+        toInsertLinks.push({ ...l, guardianId: input.keepGuardianId });
         kept.add(l.studentId);
       }
+    }
+    if (toInsertLinks.length > 0) {
+      await tx.insert(studentGuardians).values(toInsertLinks).onConflictDoNothing();
     }
     await tx.delete(studentGuardians).where(and(eq(studentGuardians.tenantId, tenantId), inArray(studentGuardians.guardianId, ids)));
     // Guardians with a parent-portal login are kept (unlinked) so the login isn't orphaned.

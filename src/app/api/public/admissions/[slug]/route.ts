@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { tenants } from "@/db/schema/platform";
 import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
-import { withTenantDb } from "@/core/db/tenant-db";
+import { isTenantReadOnlyLocked, withTenantDb } from "@/core/db/tenant-db";
+import { readBoundedText } from "@/core/http/tenant-route";
 import { clientIp, enforceRateLimit } from "@/core/security/rate-limit";
 import { AdmissionsService } from "@/modules/admissions/admissions.service";
 import { FeeExtrasService } from "@/modules/fees/fee-extras.service";
@@ -14,17 +15,22 @@ type Ctx = { params: Promise<{ slug: string }> };
 /**
  * The school's public admission form. No sign-in: it can only read the school's
  * name and class list, and only create an inquiry, and only while the school has
- * switched the form on. Submissions are rate limited per IP and per school.
+ * switched the form on. Submissions are rate limited per IP, per phone, and per school.
  */
 async function resolveSchool(slug: string) {
   const clean = slug.trim().toLowerCase();
-  if (!/^[a-z0-9-]{2,63}$/.test(clean)) throw new DomainError("FORM_NOT_FOUND", 404, "Admission form not found.");
+  if (!/^[a-z0-9-]{2,63}$/.test(clean)) {
+    throw new DomainError("FORM_NOT_FOUND", 404, "Admission form not found.");
+  }
   const [t] = await getDb()
-    .select({ id: tenants.id, name: tenants.name, status: tenants.status, settings: tenants.settings })
+    .select()
     .from(tenants)
     .where(eq(tenants.slug, clean))
     .limit(1);
-  if (!t || !["TRIALING", "ACTIVE", "PAST_DUE"].includes(t.status)) throw new DomainError("FORM_NOT_FOUND", 404, "Admission form not found.");
+  // Hide read-only/expired-grace schools identically behind 404 (no billing status disclosure).
+  if (!t || !["TRIALING", "ACTIVE", "PAST_DUE"].includes(t.status) || isTenantReadOnlyLocked(t)) {
+    throw new DomainError("FORM_NOT_FOUND", 404, "Admission form not found.");
+  }
   return t;
 }
 
@@ -62,19 +68,12 @@ const MAX_PUBLIC_BODY_BYTES = 256 * 1024; // 256 KB max (covers ~180 KB photo + 
 
 export async function POST(req: NextRequest, ctx: Ctx) {
   try {
-    const contentLength = Number(req.headers.get("content-length") || 0);
-    if (Number.isFinite(contentLength) && contentLength > MAX_PUBLIC_BODY_BYTES) {
-      throw new DomainError("PAYLOAD_TOO_LARGE", 413, "Submission is too large. Please upload a smaller student photo.");
-    }
-
     const ip = clientIp(req);
     await enforceRateLimit(`apply:ip:${ip}`, 5, 3600, "applications from this connection");
     const school = await resolveSchool((await ctx.params).slug);
 
-    const rawText = await req.text();
-    if (Buffer.byteLength(rawText, "utf8") > MAX_PUBLIC_BODY_BYTES) {
-      throw new DomainError("PAYLOAD_TOO_LARGE", 413, "Submission is too large. Please upload a smaller student photo.");
-    }
+    // Streaming byte cap prevents chunked requests without Content-Length from exhausting memory.
+    const rawText = await readBoundedText(req, MAX_PUBLIC_BODY_BYTES);
     let raw: Record<string, unknown>;
     try {
       const parsed = rawText.trim() ? JSON.parse(rawText) : {};
@@ -85,11 +84,25 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     } catch {
       throw new DomainError("INVALID_JSON", 400, "Request body must be valid JSON.");
     }
-    // Honeypot: check before burning the school's daily quota.
+    // Honeypot: check before burning any quota.
     if (typeof raw.website === "string" && raw.website.trim() !== "") {
       return NextResponse.json({ ok: true, inquiryNo: "" }, { status: 201 });
     }
-    const b = InquiryBody.omit({ source: true, nextFollowUp: true, notes: true }).extend({ message: InquiryBody.shape.notes }).parse(raw);
+    const b = InquiryBody.omit({ source: true, nextFollowUp: true, notes: true })
+      .extend({ message: InquiryBody.shape.notes })
+      .parse(raw);
+
+    // Per-(school, normalized phone) anti-spam cap: max 3 applications per phone in 24h.
+    const phoneKey = b.guardianPhone.replace(/\D+/g, "").slice(-10);
+    if (phoneKey.length >= 7) {
+      await enforceRateLimit(
+        `apply:phone:${school.id}:${phoneKey}`,
+        3,
+        86_400,
+        "applications for this phone number today"
+      );
+    }
+
     const res = await withTenantDb(
       school.id,
       async (tx) => {
@@ -97,8 +110,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         if (!prefs.onlineAdmissionEnabled) {
           throw new DomainError("FORM_NOT_FOUND", 404, "Admission form not found.");
         }
-        await enforceRateLimit(`apply:school:${school.id}`, 200, 86_400, "applications today");
-        return AdmissionsService.createInquiry(
+        const created = await AdmissionsService.createInquiry(
           tx,
           school.id,
           {
@@ -124,6 +136,10 @@ export async function POST(req: NextRequest, ctx: Ctx) {
           },
           null
         );
+        // Count against the school's daily quota only AFTER validation & FK checks succeed,
+        // so bogus requests cannot exhaust the school's daily admission quota.
+        await enforceRateLimit(`apply:school:${school.id}`, 200, 86_400, "applications today");
+        return created;
       },
       { mode: "write" }
     );

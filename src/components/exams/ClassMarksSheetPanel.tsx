@@ -737,7 +737,7 @@ export default function ClassMarksSheetPanel({
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-sm md-table">
                 <thead>
                   <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
                     <th className="py-2 px-2 text-left font-medium whitespace-nowrap">Roll</th>

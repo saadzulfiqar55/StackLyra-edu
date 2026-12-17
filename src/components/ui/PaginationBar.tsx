@@ -3,6 +3,7 @@
 import React from "react";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Loader2 } from "lucide-react";
 import { Button } from "./Button";
+import { CompactSelect } from "./Select";
 
 export interface PaginationBarProps {
   page: number;
@@ -47,22 +48,16 @@ export function PaginationBar({
 
       <div className="flex flex-wrap items-center gap-2 shrink-0">
         {onPageSizeChange && (
-          <label className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            <span>Rows:</span>
-            <select
-              aria-label="Rows per page"
-              value={pageSize}
-              disabled={loading}
-              onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              className="h-8 px-2 rounded-lg bg-md-surface-container-lowest border border-md-outline-variant/80 text-xs font-mono text-md-on-surface outline-none focus:border-md-primary cursor-pointer"
-            >
-              {pageSizeOptions.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </select>
-          </label>
+          <CompactSelect
+            value={String(pageSize)}
+            onChange={(v) => onPageSizeChange(Number(v))}
+            prefixLabel="Rows"
+            variant="chip"
+            options={pageSizeOptions.map((opt) => ({
+              value: String(opt),
+              label: String(opt),
+            }))}
+          />
         )}
 
         <div className="inline-flex items-center gap-1 shrink-0">

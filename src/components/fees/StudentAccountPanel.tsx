@@ -150,14 +150,18 @@ export default function StudentAccountPanel({
     });
   }
 
+  const [advKey, setAdvKey] = useState(() => newIdempotencyKey());
+  const [refundKey, setRefundKey] = useState(() => newIdempotencyKey());
+
   function receiveAdvance() {
     const amount = fromRupeeInput(adv.amount);
     if (!amount || Number.isNaN(amount)) return setErrors({ adv: "Enter the amount received." });
     void run("adv", async () => {
       const res = await feeApi<{ receiptNo: string; appliedMinor: number }>(`/api/tenant/fees/students/${studentId}/advance`, {
         method: "POST",
-        json: { amountPkr: amount / 100, paymentMode: adv.mode, note: adv.note || undefined, idempotencyKey: newIdempotencyKey() },
+        json: { amountPkr: amount / 100, paymentMode: adv.mode, note: adv.note || undefined, idempotencyKey: advKey },
       });
+      setAdvKey(newIdempotencyKey());
       setAdv({ ...adv, amount: "", note: "" });
       return `Advance ${res.receiptNo} recorded${res.appliedMinor ? `; ${pkr(res.appliedMinor)} paid open challans` : ""}.`;
     });
@@ -169,8 +173,9 @@ export default function StudentAccountPanel({
     void run("refund", async () => {
       const res = await feeApi<{ voucherNo: string }>(`/api/tenant/fees/students/${studentId}/refund`, {
         method: "POST",
-        json: { kind: refund.kind, amountPkr: amount / 100, paymentMode: refund.mode, note: refund.note || undefined, idempotencyKey: newIdempotencyKey() },
+        json: { kind: refund.kind, amountPkr: amount / 100, paymentMode: refund.mode, note: refund.note || undefined, idempotencyKey: refundKey },
       });
+      setRefundKey(newIdempotencyKey());
       setRefund({ ...refund, amount: "", note: "" });
       return `Refund recorded (${res.voucherNo}).`;
     });
@@ -276,26 +281,26 @@ export default function StudentAccountPanel({
               <p className="text-sm text-md-on-surface-variant">None.</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full text-sm md-table">
                   <thead>
                     <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                      <th className="py-2 px-2 text-left font-medium">Month</th>
-                      <th className="py-2 px-2 text-left font-medium">Charge</th>
-                      <th className="py-2 px-2 text-right font-medium">Amount</th>
-                      <th className="py-2 px-2 text-left font-medium">Status</th>
-                      <th className="py-2 px-2" />
+                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Month</th>
+                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Charge</th>
+                      <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Amount</th>
+                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Status</th>
+                      <th className="py-2.5 px-3" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-md-divider/60">
                     {[...pending, ...billed].map((i) => (
                       <tr key={i.id}>
-                        <td className="py-2 px-2 text-xs whitespace-nowrap">{monthLabel(i.billingMonth)}</td>
-                        <td className="py-2 px-2">{i.description || i.feeHeadName}</td>
-                        <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{pkr(i.amountMinor)}</td>
-                        <td className="py-2 px-2">
+                        <td className="py-2.5 px-3 text-xs whitespace-nowrap">{monthLabel(i.billingMonth)}</td>
+                        <td className="py-2.5 px-3">{i.description || i.feeHeadName}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">{pkr(i.amountMinor)}</td>
+                        <td className="py-2.5 px-3">
                           {i.challanNo ? <StatusChip label={`On ${i.challanNo}`} variant="success" /> : <StatusChip label="Not billed yet" variant="warning" />}
                         </td>
-                        <td className="py-2 px-2 text-right">
+                        <td className="py-2.5 px-3 text-right">
                           {canSchedule && !i.challanId && (
                             <Button variant="icon" aria-label="Remove charge" onClick={() => setDeleting(i.id)}>
                               <Trash2 className="w-4 h-4" />

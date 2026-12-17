@@ -34,7 +34,7 @@ export default function AdmissionsView({
   const [tab, setTab] = useState<SubTab>(tabs[0]?.value ?? "INQUIRIES");
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Admissions"
         subtitle="Inquiries and follow-ups, the online admission form, certificates and extra student fields"

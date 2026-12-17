@@ -41,8 +41,12 @@ export class StripeBillingProvider implements BillingProvider {
       if (idx === -1) continue;
       const k = part.slice(0, idx).trim();
       const v = part.slice(idx + 1).trim();
-      if (k === "t") timestamp = v;
-      else if (k === "v1" && v) signatures.push(v);
+      if (k === "t") {
+        if (timestamp) {
+          throw new DomainError("INVALID_WEBHOOK_SIGNATURE", 400, "Duplicate timestamp in Stripe-Signature.");
+        }
+        timestamp = v;
+      } else if (k === "v1" && v) signatures.push(v);
     }
     if (!/^\d+$/.test(timestamp) || signatures.length === 0) {
       throw new DomainError("INVALID_WEBHOOK_SIGNATURE", 400, "Invalid Stripe-Signature format.");
@@ -99,6 +103,8 @@ export class StripeBillingProvider implements BillingProvider {
       providerInvoiceId: typeof obj.id === "string" ? obj.id : undefined,
       amountMinor:
         typeof obj.amount_paid === "number" ? obj.amount_paid : undefined,
+      currency:
+        typeof obj.currency === "string" ? obj.currency.toUpperCase() : undefined,
       rawPayload: event as unknown as Record<string, unknown>,
     };
   }

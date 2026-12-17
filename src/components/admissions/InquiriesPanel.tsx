@@ -155,15 +155,15 @@ export default function InquiriesPanel({ data, onReload, onNotify }: { data: Wor
           <EmptyState title="No inquiries" subtitle="Record walk-ins and phone calls here, or switch on the online admission form." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm md-table">
               <thead>
                 <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                  <th className="py-2 px-2 text-left font-medium">Child</th>
-                  <th className="py-2 px-2 text-left font-medium">Parent</th>
-                  <th className="py-2 px-2 text-left font-medium">Class</th>
-                  <th className="py-2 px-2 text-left font-medium">Status</th>
-                  <th className="py-2 px-2 text-left font-medium">Next follow-up</th>
-                  <th className="py-2 px-2" />
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Child</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Parent</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Class</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Status</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Next follow-up</th>
+                  <th className="py-2.5 px-3" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-md-divider/60">
@@ -171,22 +171,22 @@ export default function InquiriesPanel({ data, onReload, onNotify }: { data: Wor
                   const overdue = i.nextFollowUp && i.nextFollowUp <= today && !["ADMITTED", "CLOSED"].includes(i.status);
                   return (
                     <tr key={i.id}>
-                      <td className="py-2 px-2">
+                      <td className="py-2.5 px-3">
                         <div className="font-medium">{i.studentName}</div>
                         <div className="text-xs text-md-on-surface-variant">
                           {i.inquiryNo} · {SOURCE_LABEL[i.source]}
                         </div>
                       </td>
-                      <td className="py-2 px-2">
+                      <td className="py-2.5 px-3">
                         <div>{i.guardianName}</div>
                         <div className="text-xs text-md-on-surface-variant">{i.guardianPhone}</div>
                       </td>
-                      <td className="py-2 px-2 text-xs">{i.className ?? "—"}</td>
-                      <td className="py-2 px-2">
+                      <td className="py-2.5 px-3 text-xs">{i.className ?? "—"}</td>
+                      <td className="py-2.5 px-3">
                         <StatusChip label={STATUS_LABEL[i.status]} variant={STATUS_VARIANT[i.status]} />
                       </td>
-                      <td className={`py-2 px-2 text-xs whitespace-nowrap ${overdue ? "text-md-error font-semibold" : ""}`}>{i.nextFollowUp ?? "—"}</td>
-                      <td className="py-2 px-2 text-right">
+                      <td className={`py-2.5 px-3 text-xs whitespace-nowrap ${overdue ? "text-md-error font-semibold" : ""}`}>{i.nextFollowUp ?? "—"}</td>
+                      <td className="py-2.5 px-3 text-right">
                         <Button variant="outlined" size="sm" onClick={() => setOpenId(i.id)}>
                           Open
                         </Button>
@@ -321,7 +321,7 @@ function InquiryForm({
 
   return (
     <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4">
+      <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
         <h3 className="text-base font-semibold">{inquiry ? `Edit ${inquiry.inquiryNo}` : "New admission inquiry"}</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="Child's name *" error={errors.studentName}>
@@ -476,7 +476,7 @@ function InquiryDetail({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4">
+      <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
         {!i ? (
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">

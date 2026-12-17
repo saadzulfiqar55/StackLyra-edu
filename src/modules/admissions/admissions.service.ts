@@ -18,7 +18,7 @@ import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
 import { nextDocumentNumber } from "@/core/db/sequences";
-import { schoolTodayIso } from "@/core/time";
+import { isValidIsoDate, schoolTodayIso } from "@/core/time";
 import { SisService, type CreateStudentInput } from "@/modules/sis/sis.service";
 import { FeeExtrasService } from "@/modules/fees/fee-extras.service";
 
@@ -116,18 +116,47 @@ const capitalise = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 export const AdmissionsService = {
   // ---------------------------------------------------------------- inquiries
   async listInquiries(tx: DbTransaction, tenantId: string) {
+    // Omit inline base64 `photoUrl` (up to 180 KB each) from list payload to prevent
+    // multi-MB/90MB response DoS; full photo is returned by `getInquiry()`.
     const rows = await tx
       .select({
-        inquiry: admissionInquiries,
+        id: admissionInquiries.id,
+        tenantId: admissionInquiries.tenantId,
+        inquiryNo: admissionInquiries.inquiryNo,
+        studentName: admissionInquiries.studentName,
+        gender: admissionInquiries.gender,
+        dateOfBirth: admissionInquiries.dateOfBirth,
+        bFormNo: admissionInquiries.bFormNo,
+        classId: admissionInquiries.classId,
+        sectionId: admissionInquiries.sectionId,
+        studyGroupId: admissionInquiries.studyGroupId,
+        hasPhoto: sql<boolean>`length(${admissionInquiries.photoUrl}) > 0`,
+        previousSchool: admissionInquiries.previousSchool,
+        guardianName: admissionInquiries.guardianName,
+        guardianPhone: admissionInquiries.guardianPhone,
+        alternatePhone: admissionInquiries.alternatePhone,
+        guardianOccupation: admissionInquiries.guardianOccupation,
+        guardianEmail: admissionInquiries.guardianEmail,
+        address: admissionInquiries.address,
+        province: admissionInquiries.province,
+        city: admissionInquiries.city,
+        source: admissionInquiries.source,
+        status: admissionInquiries.status,
+        nextFollowUp: admissionInquiries.nextFollowUp,
+        notes: admissionInquiries.notes,
+        admittedStudentId: admissionInquiries.admittedStudentId,
+        createdByUserId: admissionInquiries.createdByUserId,
+        createdAt: admissionInquiries.createdAt,
+        updatedAt: admissionInquiries.updatedAt,
         className: classes.name,
-        followUps: sql<number>`(SELECT count(*)::int FROM inquiry_followups f WHERE f.inquiry_id = ${admissionInquiries.id})`,
+        followUps: sql<number>`(SELECT count(*)::int FROM inquiry_followups f WHERE f.tenant_id = ${tenantId}::uuid AND f.inquiry_id = ${admissionInquiries.id})`,
       })
       .from(admissionInquiries)
       .leftJoin(classes, eq(admissionInquiries.classId, classes.id))
       .where(eq(admissionInquiries.tenantId, tenantId))
       .orderBy(desc(admissionInquiries.createdAt))
-      .limit(500);
-    return rows.map((r) => ({ ...r.inquiry, className: r.className, followUps: r.followUps }));
+      .limit(200);
+    return rows.map((r) => ({ ...r, photoUrl: "" }));
   },
 
   async getInquiry(tx: DbTransaction, tenantId: string, id: string) {
@@ -366,7 +395,14 @@ export const AdmissionsService = {
     input: Omit<CreateStudentInput, "guardian"> & { guardian?: CreateStudentInput["guardian"] },
     actor: AuthenticatedTenantActor
   ) {
-    const { inquiry } = await this.getInquiry(tx, tenantId, id);
+    // Lock inquiry row FOR UPDATE so concurrent admit requests cannot create duplicate students.
+    const [inquiry] = await tx
+      .select()
+      .from(admissionInquiries)
+      .where(and(eq(admissionInquiries.tenantId, tenantId), eq(admissionInquiries.id, id)))
+      .limit(1)
+      .for("update");
+    if (!inquiry) throw new DomainError("INQUIRY_NOT_FOUND", 404, "Inquiry not found.");
     if (inquiry.admittedStudentId) throw new DomainError("ALREADY_ADMITTED", 409, `${inquiry.studentName} has already been admitted.`);
     const fullAddress = [inquiry.address, inquiry.city, inquiry.province].filter(Boolean).join(", ");
     const admitted = await SisService.admitStudent(
@@ -389,7 +425,7 @@ export const AdmissionsService = {
     await tx
       .update(admissionInquiries)
       .set({ status: "ADMITTED", admittedStudentId: admitted.student.id, nextFollowUp: null, updatedAt: new Date() })
-      .where(eq(admissionInquiries.id, inquiry.id));
+      .where(and(eq(admissionInquiries.tenantId, tenantId), eq(admissionInquiries.id, inquiry.id)));
     await tx.insert(inquiryFollowups).values({
       tenantId,
       inquiryId: inquiry.id,
@@ -526,11 +562,11 @@ export const AdmissionsService = {
         continue;
       }
       if (def.fieldType === "NUMBER" && !/^-?\d+(\.\d+)?$/.test(v)) throw new DomainError("INVALID_FIELD", 400, `"${def.label}" must be a number.`);
-      if (def.fieldType === "DATE" && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new DomainError("INVALID_FIELD", 400, `"${def.label}" must be a date.`);
+      if (def.fieldType === "DATE" && !isValidIsoDate(v)) throw new DomainError("INVALID_FIELD", 400, `"${def.label}" must be a valid calendar date.`);
       if (def.fieldType === "SELECT" && !def.options.includes(v)) throw new DomainError("INVALID_FIELD", 400, `Choose one of the options for "${def.label}".`);
       clean[id] = v;
     }
-    await tx.update(students).set({ customFields: clean, updatedAt: new Date() }).where(eq(students.id, stu.id));
+    await tx.update(students).set({ customFields: clean, updatedAt: new Date() }).where(and(eq(students.tenantId, tenantId), eq(students.id, stu.id)));
     await appendTenantAuditLog(tx, {
       tenantId,
       actorUserId: actor.id,

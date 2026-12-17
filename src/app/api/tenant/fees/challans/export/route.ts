@@ -76,7 +76,7 @@ export async function GET(req: NextRequest) {
         );
       }
       if (search) {
-        const clean = search.replace(/[%_]/g, "");
+        const clean = search.slice(0, 100).replace(/[%_\\]/g, "\\$&");
         if (clean) {
           const pattern = `%${clean}%`;
           filters.push(

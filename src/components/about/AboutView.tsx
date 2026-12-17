@@ -56,7 +56,7 @@ const STACK_TAGS = [
 
 export default function AboutView() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="About StackLyra Edu"
         subtitle="Multi-tenant SaaS school platform release status, engineering stack, and creator links"
@@ -68,7 +68,7 @@ export default function AboutView() {
         }
       />
 
-      <Card className="p-6">
+      <Card>
         <div className="flex flex-col sm:flex-row sm:items-center gap-5">
           <StackLyraLogo size={64} className="shrink-0 drop-shadow-sm" />
           <div className="space-y-2 min-w-0 flex-1">

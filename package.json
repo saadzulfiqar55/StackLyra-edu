@@ -1,6 +1,6 @@
 {
   "name": "stacklyra-edu",
-  "version": "0.9.0",
+  "version": "0.9.5",
   "private": true,
   "description": "Multi-Tenant SaaS School Management System — StackLyra Edu (Next.js App Router + Drizzle ORM + PostgreSQL RLS + Material Design 3)",
   "scripts": {

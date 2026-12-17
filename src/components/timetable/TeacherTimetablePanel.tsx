@@ -49,7 +49,7 @@ export default function TeacherTimetablePanel({
   }
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-6 items-start">
+    <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-5 items-start">
       <Card className="space-y-4 min-w-0">
         <div className="flex flex-wrap items-center gap-3 justify-between">
           <div className="flex flex-wrap items-center gap-3">
@@ -70,11 +70,11 @@ export default function TeacherTimetablePanel({
             <Button variant="tonal" size="sm" icon={<ClipboardCopy className="w-4 h-4" />} onClick={copyText} disabled={mine.length === 0}>
               Copy for WhatsApp
             </Button>
-            <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(printUrl(teacherId), "_blank")}>
+            <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(printUrl(teacherId), "_blank", "noopener,noreferrer")}>
               Print
             </Button>
             {showWorkload && (
-              <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(printUrl("all"), "_blank")}>
+              <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(printUrl("all"), "_blank", "noopener,noreferrer")}>
                 Print all teachers
               </Button>
             )}

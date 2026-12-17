@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import {
@@ -6,6 +7,8 @@ import {
   feeChallans,
   feeHeads,
   feePayments,
+  journalEntries,
+  journalLines,
   studentFeeDiscounts,
   type DiscountType,
   type FeeFrequency,
@@ -19,12 +22,17 @@ import {
   claimIdempotencyKey,
   completeIdempotencyKey,
 } from "@/core/db/idempotency";
-import { nextDocumentNumber } from "@/core/db/sequences";
-import { addMinor, multiplyMinorByRate, subtractMinor, toMinorUnits } from "@/core/money";
+import { nextDocumentNumber, nextDocumentNumbers } from "@/core/db/sequences";
+import {
+  addMinor,
+  assertBalancedJournal,
+  multiplyMinorByRate,
+  subtractMinor,
+  toMinorUnits,
+} from "@/core/money";
 import { schoolTodayIso } from "@/core/time";
 import { AccountingService } from "@/modules/accounting/accounting.service";
 import { SisService } from "@/modules/sis/sis.service";
-import { journalEntries } from "@/db/schema/finance";
 import { studentFeeItems, studentWalletEntries } from "@/db/schema/admissions";
 import { FeeExtrasService } from "./fee-extras.service";
 
@@ -374,6 +382,23 @@ export const FeesService = {
     const generated: Array<typeof feeChallans.$inferSelect> = [];
     let skippedExisting = 0;
 
+    type PendingChallan = {
+      enr: (typeof activeEnrollments)[number];
+      computedLines: Array<{
+        feeHeadId: string | null;
+        description: string;
+        grossMinor: number;
+        revenueAccountId: string;
+        discountMinor: number;
+        netMinor: number;
+      }>;
+      totalGross: number;
+      totalDiscount: number;
+      netPayableMinor: number;
+      itemIds: string[];
+    };
+    const pending: PendingChallan[] = [];
+
     for (const enr of activeEnrollments) {
       if (alreadyBilledStudents.has(enr.studentId)) {
         skippedExisting += 1;
@@ -493,17 +518,44 @@ export const FeesService = {
 
       if (totalGross <= 0) continue;
       const netPayableMinor = subtractMinor(totalGross, totalDiscount);
-      const challanNo = await nextDocumentNumber(
-        tx,
-        tenantId,
-        "CHL",
-        "CHL",
-        Number(input.billingMonth.slice(0, 4)) || new Date().getFullYear()
-      );
+      pending.push({
+        enr,
+        computedLines,
+        totalGross,
+        totalDiscount,
+        netPayableMinor,
+        itemIds: itemsForStudent.map((it) => it.id),
+      });
+    }
+
+    if (pending.length === 0) {
+      return { generated, skippedExisting };
+    }
+
+    // Batch-allocate all CHL and VCH document numbers in 2 atomic SQL updates (instead of 2*N).
+    const chlYear = Number(input.billingMonth.slice(0, 4)) || Number(issueDate.slice(0, 4));
+    const vchYear = Number(issueDate.slice(0, 4));
+    const fiscalPeriodKey = issueDate.slice(0, 7);
+    const challanNos = await nextDocumentNumbers(tx, tenantId, "CHL", "CHL", pending.length, chlYear);
+    const voucherNos = await nextDocumentNumbers(tx, tenantId, "VCH", "VCH", pending.length, vchYear);
+
+    const journalEntryRows: Array<typeof journalEntries.$inferInsert> = [];
+    const journalLineRows: Array<typeof journalLines.$inferInsert> = [];
+    const challanRows: Array<typeof feeChallans.$inferInsert> = [];
+    const challanLineRows: Array<typeof feeChallanLines.$inferInsert> = [];
+    const itemChallanPairs: Array<{ itemId: string; challanId: string }> = [];
+    const advanceTargets: Array<{ studentId: string; challanId: string }> = [];
+
+    for (let i = 0; i < pending.length; i++) {
+      const p = pending[i];
+      const challanNo = challanNos[i];
+      const voucherNo = voucherNos[i];
+      const journalEntryId = crypto.randomUUID();
+      const challanId = crypto.randomUUID();
 
       // Build balanced Double-Entry Journal lines
       const creditByAccount = new Map<string, number>();
-      for (const l of computedLines) {
+      for (const l of p.computedLines) {
         if (l.grossMinor > 0) {
           creditByAccount.set(
             l.revenueAccountId,
@@ -513,21 +565,21 @@ export const FeesService = {
       }
 
       const jLines = [
-        ...(netPayableMinor > 0
+        ...(p.netPayableMinor > 0
           ? [
               {
                 accountId: receivableAcc.id,
-                debitMinor: netPayableMinor,
+                debitMinor: p.netPayableMinor,
                 creditMinor: 0,
-                memo: `Fee Challan ${challanNo} receivable (${enr.admissionNo})`,
+                memo: `Fee Challan ${challanNo} receivable (${p.enr.admissionNo})`,
               },
             ]
           : []),
-        ...(totalDiscount > 0
+        ...(p.totalDiscount > 0
           ? [
               {
                 accountId: discountAcc.id,
-                debitMinor: totalDiscount,
+                debitMinor: p.totalDiscount,
                 creditMinor: 0,
                 memo: `Fee Discount / Scholarship on ${challanNo}`,
               },
@@ -537,70 +589,149 @@ export const FeesService = {
           accountId,
           debitMinor: 0,
           creditMinor: amt,
-          memo: `Fee Billing ${challanNo} (${enr.className})`,
+          memo: `Fee Billing ${challanNo} (${p.enr.className})`,
         })),
       ];
+      assertBalancedJournal(jLines);
 
-      const journalEntry = await AccountingService.postJournalEntry(
-        tx,
-        {
-          tenantId,
-          campusId: enr.campusId,
-          entryDate: issueDate,
-          description: `Challan ${challanNo} issued for ${enr.firstName} ${enr.lastName} (${input.billingMonth})`,
-          sourceType: "CHALLAN_ISSUE",
-          lines: jLines,
-        },
-        actor
-      );
+      journalEntryRows.push({
+        id: journalEntryId,
+        tenantId,
+        campusId: p.enr.campusId,
+        voucherNo,
+        entryDate: issueDate,
+        fiscalPeriodKey,
+        description: `Challan ${challanNo} issued for ${p.enr.firstName} ${p.enr.lastName} (${input.billingMonth})`,
+        sourceType: "CHALLAN_ISSUE",
+        sourceId: null,
+        postedByUserId: actor.id,
+      });
 
-      const [challan] = await tx
-        .insert(feeChallans)
-        .values({
+      for (const l of jLines) {
+        journalLineRows.push({
           tenantId,
-          campusId: enr.campusId,
-          studentId: enr.studentId,
-          enrollmentId: enr.enrollmentId,
-          challanNo,
-          billingMonth: input.billingMonth,
-          issueDate,
-          dueDate: input.dueDate,
-          grossAmountMinor: totalGross,
-          discountMinor: totalDiscount,
-          lateFeeMinor: 0,
-          netPayableMinor,
-          paidMinor: 0,
-          balanceMinor: netPayableMinor,
-          status: netPayableMinor === 0 ? "PAID" : "UNPAID",
-          journalEntryId: journalEntry.id,
-        })
-        .returning();
+          journalEntryId,
+          accountId: l.accountId,
+          debitMinor: l.debitMinor,
+          creditMinor: l.creditMinor,
+          memo: l.memo,
+        });
+      }
 
-      await tx.insert(feeChallanLines).values(
-        computedLines.map((l) => ({
+      challanRows.push({
+        id: challanId,
+        tenantId,
+        campusId: p.enr.campusId,
+        studentId: p.enr.studentId,
+        enrollmentId: p.enr.enrollmentId,
+        challanNo,
+        billingMonth: input.billingMonth,
+        issueDate,
+        dueDate: input.dueDate,
+        grossAmountMinor: p.totalGross,
+        discountMinor: p.totalDiscount,
+        lateFeeMinor: 0,
+        netPayableMinor: p.netPayableMinor,
+        paidMinor: 0,
+        balanceMinor: p.netPayableMinor,
+        status: p.netPayableMinor === 0 ? "PAID" : "UNPAID",
+        journalEntryId,
+      });
+
+      for (const l of p.computedLines) {
+        challanLineRows.push({
           tenantId,
-          challanId: challan.id,
+          challanId,
           feeHeadId: l.feeHeadId,
           description: l.description,
           grossMinor: l.grossMinor,
           discountMinor: l.discountMinor,
           netMinor: l.netMinor,
-        }))
-      );
-
-      if (itemsForStudent.length) {
-        await tx
-          .update(studentFeeItems)
-          .set({ challanId: challan.id })
-          .where(inArray(studentFeeItems.id, itemsForStudent.map((it) => it.id)));
+        });
       }
 
-      if (hasAdvance.has(enr.studentId) && netPayableMinor > 0) {
-        await FeeExtrasService.applyAdvance(tx, tenantId, enr.studentId, actor, challan.id);
+      for (const itemId of p.itemIds) {
+        itemChallanPairs.push({ itemId, challanId });
       }
-
-      generated.push(challan);
+      if (hasAdvance.has(p.enr.studentId) && p.netPayableMinor > 0) {
+        advanceTargets.push({ studentId: p.enr.studentId, challanId });
+      }
     }
+
+    // Bulk-insert in safe parameter-limit chunks (400 rows per statement).
+    const CHUNK = 400;
+    for (let i = 0; i < journalEntryRows.length; i += CHUNK) {
+      await tx.insert(journalEntries).values(journalEntryRows.slice(i, i + CHUNK));
+    }
+    for (let i = 0; i < journalLineRows.length; i += CHUNK) {
+      await tx.insert(journalLines).values(journalLineRows.slice(i, i + CHUNK));
+    }
+    for (let i = 0; i < challanRows.length; i += CHUNK) {
+      const inserted = await tx
+        .insert(feeChallans)
+        .values(challanRows.slice(i, i + CHUNK))
+        .returning();
+      generated.push(...inserted);
+    }
+    for (let i = 0; i < challanLineRows.length; i += CHUNK) {
+      await tx.insert(feeChallanLines).values(challanLineRows.slice(i, i + CHUNK));
+    }
+
+    // Bulk-link scheduled student_fee_items to their newly created challans.
+    for (let i = 0; i < itemChallanPairs.length; i += CHUNK) {
+      const slice = itemChallanPairs.slice(i, i + CHUNK);
+      const valuesSql = sql.join(
+        slice.map((pair) => sql`(${pair.itemId}::uuid, ${pair.challanId}::uuid)`),
+        sql`, `
+      );
+      await tx.execute(sql`
+        UPDATE student_fee_items AS sfi
+           SET challan_id = v.challan_id
+          FROM (VALUES ${valuesSql}) AS v(item_id, challan_id)
+         WHERE sfi.tenant_id = ${tenantId}::uuid
+           AND sfi.id = v.item_id
+      `);
+    }
+
+    // Settle advance balances only for students with wallet credit, and refresh their returned rows.
+    if (advanceTargets.length > 0) {
+      for (const target of advanceTargets) {
+        await FeeExtrasService.applyAdvance(tx, tenantId, target.studentId, actor, target.challanId);
+      }
+      const updatedAdvanceChallans = await tx
+        .select()
+        .from(feeChallans)
+        .where(
+          and(
+            eq(feeChallans.tenantId, tenantId),
+            inArray(feeChallans.id, advanceTargets.map((t) => t.challanId))
+          )
+        );
+      const updatedMap = new Map(updatedAdvanceChallans.map((c) => [c.id, c]));
+      for (let i = 0; i < generated.length; i++) {
+        const refreshed = updatedMap.get(generated[i].id);
+        if (refreshed) generated[i] = refreshed;
+      }
+    }
+
+    // One summary audit log per batch instead of N individual audit rows.
+    const batchNetTotal = pending.reduce((sum, p) => sum + p.netPayableMinor, 0);
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "FEES",
+      action: "GENERATE_CHALLANS",
+      entityType: "FeeChallan",
+      summary: `Generated ${generated.length} fee challan${generated.length === 1 ? "" : "s"} for ${input.billingMonth} (net ${(batchNetTotal / 100).toLocaleString("en-PK")} PKR, ${skippedExisting} skipped).`,
+      metadata: {
+        billingMonth: input.billingMonth,
+        count: generated.length,
+        skippedExisting,
+        batchNetTotalMinor: batchNetTotal,
+      },
+    });
 
     return { generated, skippedExisting };
   },
@@ -678,6 +809,14 @@ export const FeesService = {
       );
     }
 
+    if (input.paymentMode === "ADVANCE") {
+      throw new DomainError(
+        "INVALID_PAYMENT_MODE",
+        400,
+        "Advance wallet balances are settled via applyAdvance(), not direct counter collection."
+      );
+    }
+
     const accountMap = await AccountingService.getAccountMap(tx, tenantId);
     const cashOrBankCode = input.paymentMode === "CASH" ? "1010" : "1020";
     const cashOrBankAcc = accountMap.get(cashOrBankCode);
@@ -692,7 +831,7 @@ export const FeesService = {
     }
 
     const receiptNo = await nextDocumentNumber(tx, tenantId, "RCP", "RCP");
-    const entryDate = new Date().toISOString().slice(0, 10);
+    const entryDate = schoolTodayIso();
 
     const journalEntry = await AccountingService.postJournalEntry(
       tx,

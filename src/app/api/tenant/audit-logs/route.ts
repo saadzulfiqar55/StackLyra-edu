@@ -12,8 +12,8 @@ export async function GET(req: NextRequest) {
   const limit =
     Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(100, Math.floor(rawLimit)) : 25;
   const offset = (page - 1) * limit;
-  const moduleFilter = (sp.get("module") || "").trim().toUpperCase();
-  const rawSearch = (sp.get("search") || "").trim();
+  const moduleFilter = (sp.get("module") || "").trim().toUpperCase().slice(0, 40);
+  const rawSearch = (sp.get("search") || "").trim().slice(0, 120);
 
   return tenantRoute("accounting:ledger:view", "read", async ({ tx, actor }) => {
     const canViewPayroll = hasTenantPermission(actor.role, "payroll:view");

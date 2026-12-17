@@ -4,11 +4,12 @@ import { z } from "zod";
 import { users } from "@/db/schema/tenant";
 import { hashPassword } from "@/core/auth/password";
 import { assertCanAssignRole } from "@/core/auth/role-policy";
-import { requireTenantSession } from "@/core/auth/session";
+import { withAuthenticatedTenantDb } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { toApiErrorResponse } from "@/core/db/http-errors";
 import { withTenantDb } from "@/core/db/tenant-db";
 import { readJson } from "@/core/http/tenant-route";
+import { assertStaffLoginQuota } from "@/core/saas/entitlements";
 import { SisService } from "@/modules/sis/sis.service";
 
 const BulkUsersSchema = z.object({
@@ -21,31 +22,41 @@ const BulkUsersSchema = z.object({
           .min(2)
           .max(40)
           .regex(/^[a-zA-Z0-9._-]+$/),
-        email: z.string().email(),
+        email: z.string().email().max(120),
         phone: z.string().max(30).optional(),
         role: z.enum(["PRINCIPAL", "ACCOUNTANT", "TEACHER", "PARENT"]).default("TEACHER"),
         password: z.string().min(8).max(128),
       })
     )
     .min(1)
-    .max(250),
+    .max(100),
 });
 
 export async function POST(req: NextRequest) {
   try {
-    const actor = await requireTenantSession("users:manage");
-    const body = await readJson(req);
+    // Verify auth, permission, and write-lock BEFORE running any scrypt work.
+    const actor = await withAuthenticatedTenantDb(
+      { requiredPermission: "users:manage", mode: "write" },
+      async ({ actor: a }) => a
+    );
+    const body = await readJson(req, 512 * 1024);
     const parsed = BulkUsersSchema.parse(body);
     for (const r of parsed.rows) assertCanAssignRole(actor.role, r.role);
 
-    // Pre-hash all passwords outside the DB transaction so we never hold a connection during scrypt.
-    const hashedRows = await Promise.all(
-      parsed.rows.map(async (r) => ({
-        ...r,
-        uname: r.username.trim().toLowerCase(),
-        passwordHash: await hashPassword(r.password),
-      }))
-    );
+    // Bounded concurrency (4 at a time) so scrypt never spikes serverless memory/CPU.
+    const hashedRows: Array<(typeof parsed.rows)[number] & { uname: string; passwordHash: string }> = [];
+    const CONCURRENCY = 4;
+    for (let i = 0; i < parsed.rows.length; i += CONCURRENCY) {
+      const slice = parsed.rows.slice(i, i + CONCURRENCY);
+      const batch = await Promise.all(
+        slice.map(async (r) => ({
+          ...r,
+          uname: r.username.trim().toLowerCase(),
+          passwordHash: await hashPassword(r.password),
+        }))
+      );
+      hashedRows.push(...batch);
+    }
 
     const result = await withTenantDb(
       actor.tenantId,
@@ -61,9 +72,10 @@ export async function POST(req: NextRequest) {
           existingUsers.map((u) => u.username.toLowerCase())
         );
 
-        let imported = 0;
         let skipped = 0;
         const errors: string[] = [];
+        const toInsert: Array<typeof users.$inferInsert> = [];
+        let newStaffCount = 0;
 
         for (let i = 0; i < hashedRows.length; i++) {
           const r = hashedRows[i];
@@ -74,7 +86,7 @@ export async function POST(req: NextRequest) {
             continue;
           }
 
-          await tx.insert(users).values({
+          toInsert.push({
             tenantId: actor.tenantId,
             campusId,
             username: uname,
@@ -85,10 +97,19 @@ export async function POST(req: NextRequest) {
             role: r.role,
             isActive: true,
           });
-
+          if (r.role !== "PARENT") newStaffCount += 1;
           existingSet.add(uname);
-          imported += 1;
         }
+
+        if (newStaffCount > 0) {
+          await assertStaffLoginQuota(tx, actor.tenantId, newStaffCount);
+        }
+
+        if (toInsert.length > 0) {
+          await tx.insert(users).values(toInsert);
+        }
+
+        const imported = toInsert.length;
 
         await appendTenantAuditLog(tx, {
           tenantId: actor.tenantId,

@@ -9,7 +9,7 @@ import {
   TenantBoundaryError,
   type TenantRow,
 } from "@/core/db/tenant-db";
-import { readRequestHostHint } from "@/core/saas/tenant-host";
+import { extractRequestHost, readRequestHostHint } from "@/core/saas/tenant-host";
 import {
   PLATFORM_COOKIE_NAME,
   TENANT_COOKIE_NAME,
@@ -93,17 +93,12 @@ export async function withAuthenticatedTenantDb<T>(
   const db = getDb();
 
   const hostMismatchExpr = hostSlug
-    ? sql<boolean>`EXISTS (
-        SELECT 1 FROM tenants ht
-         WHERE ht.slug = ${hostSlug}
-           AND ht.id <> ${decoded.tenantId}::uuid
-      )`
+    ? sql<boolean>`${tenants.slug} <> ${hostSlug}`
     : hostCustomDomain
-    ? sql<boolean>`EXISTS (
-        SELECT 1 FROM tenants ht
-         WHERE lower(ht.custom_domain) = ${hostCustomDomain}
-           AND ht.custom_domain_verified_at IS NOT NULL
-           AND ht.id <> ${decoded.tenantId}::uuid
+    ? sql<boolean>`(
+        ${tenants.customDomain} IS NULL
+        OR ${tenants.customDomainVerifiedAt} IS NULL
+        OR lower(${tenants.customDomain}) <> ${hostCustomDomain}
       )`
     : sql<boolean>`false`;
 
@@ -219,8 +214,7 @@ export async function tryResolvePlatformSession(): Promise<AuthenticatedPlatform
   const configuredAdminHost = process.env.PLATFORM_ADMIN_HOST?.trim().toLowerCase();
   if (configuredAdminHost) {
     const hdrs = await headers();
-    const rawHost = hdrs.get("x-forwarded-host") || hdrs.get("host") || "";
-    const reqHost = rawHost.split(":")[0].trim().toLowerCase();
+    const reqHost = extractRequestHost(hdrs);
     const allowLocal = process.env.NODE_ENV !== "production" && reqHost === "admin.localhost";
     if (reqHost !== configuredAdminHost && !allowLocal) {
       return null;

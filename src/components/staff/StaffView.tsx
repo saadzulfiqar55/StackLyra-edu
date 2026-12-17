@@ -65,7 +65,7 @@ export default function StaffView({
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Staff & Payroll"
         subtitle={

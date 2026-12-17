@@ -46,14 +46,37 @@ function notFound(pathname: string): NextResponse {
 }
 
 /**
+ * Safely parses a raw Host header (rejecting commas/whitespace, supporting IPv6)
+ * and prefers `host` over `x-forwarded-host` unless `TRUST_FORWARDED_HOST=true`.
+ */
+function parseRequestHostAndPort(request: NextRequest): { host: string; port: string } {
+  const trustForwarded = process.env.TRUST_FORWARDED_HOST?.trim() === "true";
+  const raw = (
+    trustForwarded
+      ? request.headers.get("x-forwarded-host") || request.headers.get("host")
+      : request.headers.get("host") || request.headers.get("x-forwarded-host")
+  )?.trim() || "";
+  if (!raw || raw.includes(",") || /\s/.test(raw)) return { host: "", port: "" };
+  if (raw.startsWith("[")) {
+    const close = raw.indexOf("]");
+    if (close <= 1) return { host: "", port: "" };
+    const host = raw.slice(1, close).toLowerCase();
+    const rest = raw.slice(close + 1);
+    const port = rest.startsWith(":") ? rest.slice(1) : "";
+    return { host, port };
+  }
+  const colon = raw.indexOf(":");
+  if (colon >= 0) {
+    return { host: raw.slice(0, colon).toLowerCase(), port: raw.slice(colon + 1) };
+  }
+  return { host: raw.toLowerCase(), port: "" };
+}
+
+/**
  * StackLyra Edu Zero-Trust Boundary & Host Routing Proxy (Next.js 16)
  */
 export function proxy(request: NextRequest) {
-  const rawHost =
-    request.headers.get("x-forwarded-host") ||
-    request.headers.get("host") ||
-    "";
-  const host = rawHost.split(":")[0].trim().toLowerCase();
+  const { host, port } = parseRequestHostAndPort(request);
   const rootDomain = getRootDomain();
   const isDev = process.env.NODE_ENV !== "production";
   const pathname = request.nextUrl.pathname;
@@ -71,7 +94,8 @@ export function proxy(request: NextRequest) {
     isMutating &&
     pathname.startsWith("/api/") &&
     !pathname.startsWith("/api/webhooks/") &&
-    !pathname.startsWith("/api/public/")
+    !pathname.startsWith("/api/public/") &&
+    !pathname.startsWith("/api/cron/")
   ) {
     const fetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
     if (fetchSite === "cross-site") {
@@ -82,19 +106,44 @@ export function proxy(request: NextRequest) {
     }
 
     const originHeader = request.headers.get("origin");
-    if (originHeader) {
-      let originHost = "";
+    const refererHeader = request.headers.get("referer");
+    const checkOriginUrl = (rawUrl: string): boolean => {
       try {
-        originHost = new URL(originHeader).hostname.toLowerCase();
+        const parsed = new URL(rawUrl);
+        if (!isDev && parsed.protocol !== "https:") return false;
+        if (parsed.hostname.toLowerCase() !== host) return false;
+        if (port && parsed.port && parsed.port !== port) return false;
+        return true;
       } catch {
-        originHost = "";
+        return false;
       }
-      if (!originHost || originHost !== host) {
+    };
+
+    if (originHeader) {
+      if (!host || !checkOriginUrl(originHeader)) {
         return NextResponse.json(
           { error: "Cross-origin state-changing request rejected.", code: "CSRF_ORIGIN_MISMATCH" },
           { status: 403 }
         );
       }
+    } else if (refererHeader) {
+      if (!host || !checkOriginUrl(refererHeader)) {
+        return NextResponse.json(
+          { error: "Cross-origin state-changing request rejected.", code: "CSRF_ORIGIN_MISMATCH" },
+          { status: 403 }
+        );
+      }
+    } else if (fetchSite === "same-site") {
+      return NextResponse.json(
+        { error: "Cross-subdomain state-changing request rejected.", code: "CSRF_ORIGIN_MISMATCH" },
+        { status: 403 }
+      );
+    } else if (request.headers.get("cookie") && fetchSite !== "same-origin") {
+      // Fail closed for cookie-authenticated mutations missing Origin, Referer, and Sec-Fetch-Site: same-origin.
+      return NextResponse.json(
+        { error: "Missing origin headers on state-changing request.", code: "CSRF_ORIGIN_MISMATCH" },
+        { status: 403 }
+      );
     }
   }
 
@@ -150,9 +199,11 @@ export function proxy(request: NextRequest) {
       "img-src 'self' data: blob:",
       "font-src 'self' data:",
       "connect-src 'self'",
+      "object-src 'none'",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
+      ...(isDev ? [] : ["upgrade-insecure-requests"]),
     ].join("; ")
   );
   if (!isDev) {

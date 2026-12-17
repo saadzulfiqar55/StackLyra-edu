@@ -281,7 +281,7 @@ function ClassSubjectsCard({
             onChange={(e) => setGroupName(e.target.value)}
             aria-label="New study group name"
           />
-          <Button variant="text" size="sm" onClick={addGroup} disabled={!groupName.trim()}>
+          <Button variant="text" size="sm" onClick={addGroup} disabled={busy || !groupName.trim()}>
             Add group
           </Button>
         </div>
@@ -291,13 +291,13 @@ function ClassSubjectsCard({
         <p className="text-sm text-md-on-surface-variant">Add subjects above first.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm md-table">
             <thead>
               <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                <th className="py-2 px-2 text-left font-medium">Taught</th>
-                <th className="py-2 px-2 text-left font-medium">Subject</th>
-                <th className="py-2 px-2 text-left font-medium">Teacher</th>
-                <th className="py-2 px-2 text-left font-medium">For</th>
+                <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Taught</th>
+                <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Subject</th>
+                <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Teacher</th>
+                <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">For</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-md-divider/60">
@@ -307,7 +307,7 @@ function ClassSubjectsCard({
                   setRows((prev) => prev.map((x, j) => (j === i ? { ...x, ...patch } : x)));
                 return (
                   <tr key={r.subjectId} className={r.include ? "" : "opacity-60"}>
-                    <td className="py-1.5 px-2">
+                    <td className="py-2 px-3">
                       <input
                         type="checkbox"
                         checked={r.include}
@@ -316,8 +316,8 @@ function ClassSubjectsCard({
                         className="w-4 h-4 accent-md-primary"
                       />
                     </td>
-                    <td className="py-1.5 px-2 font-medium">{subject?.name}</td>
-                    <td className="py-1.5 px-2 min-w-[180px]">
+                    <td className="py-2 px-3 font-medium">{subject?.name}</td>
+                    <td className="py-2 px-3 min-w-[180px]">
                       <M3Select
                         ariaLabel={`Teacher for ${subject?.name}`}
                         value={r.teacherUserId}
@@ -326,7 +326,7 @@ function ClassSubjectsCard({
                         options={teacherOptions}
                       />
                     </td>
-                    <td className="py-1.5 px-2 min-w-[150px]">
+                    <td className="py-2 px-3 min-w-[150px]">
                       <M3Select
                         ariaLabel={`Study group for ${subject?.name}`}
                         value={r.studyGroupId}

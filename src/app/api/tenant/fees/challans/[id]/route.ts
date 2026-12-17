@@ -32,7 +32,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const reason = req.nextUrl.searchParams.get("reason") || "Voided from Fee Center";
+  const reason = (req.nextUrl.searchParams.get("reason") || "Voided from Fee Center").slice(0, 200);
   return tenantRoute("fees:challan:generate", "write", ({ tx, actor }) =>
     FeesService.voidAndDeleteChallan(tx, actor.tenantId, z.string().uuid().parse(id), reason, actor)
   );

@@ -75,8 +75,18 @@ function SignupWizardInner() {
       .slice(0, 48);
   }
 
+  function sanitizeSlugTyping(s: string) {
+    return s
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/-{2,}/g, "-")
+      .replace(/^-+/, "")
+      .slice(0, 48);
+  }
+
   async function checkSlugAvailability() {
-    const candidate = slug.trim();
+    const candidate = slug.replace(/-+$/g, "").trim();
+    if (candidate !== slug) setSlug(candidate);
     if (candidate.length < 3) return;
     const reqId = ++slugCheckReqRef.current;
     setCheckingSlug(true);
@@ -183,7 +193,7 @@ function SignupWizardInner() {
         </div>
 
         {signupEnabled === null ? (
-          <Card className="py-12 flex items-center justify-center gap-2 text-sm text-md-on-surface-variant">
+          <Card className="px-4 sm:px-5 py-12 flex items-center justify-center gap-2 text-sm text-md-on-surface-variant">
             <Loader2 className="w-4 h-4 animate-spin text-md-primary" />
             <span>Checking workspace availability…</span>
           </Card>
@@ -249,7 +259,7 @@ function SignupWizardInner() {
                   mono
                   value={slug}
                   onChange={(v) => {
-                    setSlug(toSlug(v));
+                    setSlug(sanitizeSlugTyping(v));
                     setSlugStatus("");
                   }}
                   placeholder="alnoor-grammar"

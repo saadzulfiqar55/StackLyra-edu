@@ -286,18 +286,18 @@ export default function StaffDirectoryPanel({
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm md-table">
               <thead>
                 <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                  <th className="py-2 px-2 text-left font-medium">Code</th>
-                  <th className="py-2 px-2 text-left font-medium">Name</th>
-                  <th className="py-2 px-2 text-left font-medium">Designation</th>
-                  <th className="py-2 px-2 text-left font-medium">Phone</th>
-                  <th className="py-2 px-2 text-left font-medium">Login</th>
-                  {showSalary && <th className="py-2 px-2 text-right font-medium">Monthly pay</th>}
-                  {showSalary && <th className="py-2 px-2 text-right font-medium">Advance due</th>}
-                  <th className="py-2 px-2 text-left font-medium">Status</th>
-                  <th className="py-2 px-2" />
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Code</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Name</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Designation</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Phone</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Login</th>
+                  {showSalary && <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Monthly pay</th>}
+                  {showSalary && <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Advance due</th>}
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Status</th>
+                  <th className="py-2.5 px-3" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-md-divider/60">
@@ -305,28 +305,28 @@ export default function StaffDirectoryPanel({
                   const net = monthlyNet(s, directory.components);
                   return (
                     <tr key={s.id}>
-                      <td className="py-2 px-2 font-mono text-xs">{s.employeeCode}</td>
-                      <td className="py-2 px-2">
+                      <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">{s.employeeCode}</td>
+                      <td className="py-2.5 px-3">
                         <div className="font-medium">{s.fullName}</div>
                         {s.department && <div className="text-xs text-md-on-surface-variant">{s.department}</div>}
                       </td>
-                      <td className="py-2 px-2">{s.designation || "—"}</td>
-                      <td className="py-2 px-2 text-xs">{s.phone || "—"}</td>
-                      <td className="py-2 px-2 text-xs">{s.login?.username ? `@${s.login.username}` : <span className="text-md-on-surface-variant">No login</span>}</td>
+                      <td className="py-2.5 px-3">{s.designation || "—"}</td>
+                      <td className="py-2.5 px-3 text-xs whitespace-nowrap">{s.phone || "—"}</td>
+                      <td className="py-2.5 px-3 text-xs whitespace-nowrap">{s.login?.username ? `@${s.login.username}` : <span className="text-md-on-surface-variant">No login</span>}</td>
                       {showSalary && (
-                        <td className="py-2 px-2 text-right font-mono text-xs">
+                        <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">
                           {net === null ? "—" : s.salary && s.salary.basicMinor === 0 && net === 0 ? <span className="italic text-md-on-surface-variant">Not set</span> : pkr(net)}
                         </td>
                       )}
                       {showSalary && (
-                        <td className="py-2 px-2 text-right font-mono text-xs">
+                        <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">
                           {s.salary?.advanceOutstandingMinor ? pkr(s.salary.advanceOutstandingMinor) : "—"}
                         </td>
                       )}
-                      <td className="py-2 px-2">
+                      <td className="py-2.5 px-3">
                         <StatusChip label={s.status === "ACTIVE" ? "Active" : "Left"} variant={s.status === "ACTIVE" ? "success" : "neutral"} />
                       </td>
-                      <td className="py-2 px-2">
+                      <td className="py-2.5 px-3">
                         <div className="flex justify-end gap-1">
                           {canManagePayroll && (
                             <Button variant="text" size="sm" onClick={() => setSalaryFor(s)} icon={<Wallet className="w-4 h-4" />}>
@@ -365,7 +365,7 @@ export default function StaffDirectoryPanel({
 
       {editing && (
         <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4">
+          <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
             <h3 className="text-base font-semibold">{editing.id ? `Edit ${editing.form.fullName}` : "Add staff member"}</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {field("fullName", "Full name *", { maxLength: 120, autoFocus: true })}
@@ -515,7 +515,7 @@ function SalaryModal({
 
   return (
     <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-4">
+      <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
         <div>
           <h3 className="text-base font-semibold">Monthly salary · {staff.fullName}</h3>
           <p className="text-xs text-md-on-surface-variant">Amounts in PKR per month. Changes apply to payroll runs you generate or recalculate after saving.</p>

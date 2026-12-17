@@ -170,25 +170,25 @@ export default function StaffAttendancePanel({
         <EmptyState title="No staff on this date" subtitle="Add staff profiles under the Staff tab first." />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm md-table">
             <thead>
               <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                <th className="py-2 px-2 text-left font-medium">Staff</th>
-                <th className="py-2 px-2 text-left font-medium">Status</th>
-                <th className="py-2 px-2 text-left font-medium">Remarks</th>
+                <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Staff</th>
+                <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Status</th>
+                <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Remarks</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-md-divider/60">
               {rows.map((r) => (
                 <tr key={r.id}>
-                  <td className="py-2 px-2">
+                  <td className="py-2.5 px-3">
                     <div className="font-medium">{r.fullName}</div>
                     <div className="text-xs text-md-on-surface-variant">
                       {r.employeeCode}
                       {r.designation ? ` · ${r.designation}` : ""}
                     </div>
                   </td>
-                  <td className="py-2 px-2">
+                  <td className="py-2.5 px-3">
                     <div className="flex gap-1" role="radiogroup" aria-label={`Attendance for ${r.fullName}`}>
                       {STATUSES.map((s) => {
                         const on = r.status === s.value;
@@ -201,7 +201,7 @@ export default function StaffAttendancePanel({
                             title={s.label}
                             disabled={!canMark}
                             onClick={() => set(r.id, { status: on ? null : s.value })}
-                            className={`min-w-9 h-8 px-2 rounded-lg text-xs font-semibold border transition-colors disabled:cursor-default ${
+                            className={`min-w-9 h-8 px-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer disabled:cursor-default ${
                               on ? `${s.tone} border-transparent` : "border-md-outline-variant text-md-on-surface-variant hover:bg-md-surface-container"
                             }`}
                           >
@@ -211,7 +211,7 @@ export default function StaffAttendancePanel({
                       })}
                     </div>
                   </td>
-                  <td className="py-2 px-2">
+                  <td className="py-2.5 px-3">
                     <input
                       value={r.remarks}
                       maxLength={200}

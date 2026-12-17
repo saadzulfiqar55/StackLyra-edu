@@ -18,6 +18,7 @@ import { academicYears } from "@/db/schema/sis";
 import { accounts, feeHeads, fiscalPeriods } from "@/db/schema/finance";
 import { hashPassword } from "@/core/auth/password";
 import { DomainError } from "@/core/db/http-errors";
+import { schoolTodayIso } from "@/core/time";
 
 const RESERVED_SLUGS = new Set([
   "admin",
@@ -224,9 +225,11 @@ export async function provisionSchoolTenant(
       isCurrent: true,
     });
 
-    // 4. Current Open Fiscal Period
-    const periodKey = now.toISOString().slice(0, 7);
-    const periodLabel = now.toLocaleDateString("en-US", {
+    // 4. Current Open Fiscal Period (school-local timezone)
+    const todayIso = schoolTodayIso(tenant.timezone);
+    const periodKey = todayIso.slice(0, 7);
+    const [pYear, pMonth] = periodKey.split("-").map(Number);
+    const periodLabel = new Date(Date.UTC(pYear, pMonth - 1, 15)).toLocaleDateString("en-US", {
       month: "long",
       year: "numeric",
       timeZone: "UTC",

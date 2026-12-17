@@ -121,13 +121,13 @@ export default function SubjectReportPanel({ data, onNotify }: { data: Workspace
         <EmptyState title="No subject attendance this month" subtitle="It appears here once teachers mark attendance for their periods." />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm md-table">
             <thead>
               <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                <th className="py-2 px-2 text-left font-medium">Roll</th>
-                <th className="py-2 px-2 text-left font-medium">Student</th>
+                <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Roll</th>
+                <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Student</th>
                 {report.subjects.map((s) => (
-                  <th key={s.id} className="py-2 px-2 text-right font-medium whitespace-nowrap">
+                  <th key={s.id} className="py-2.5 px-3 text-right font-medium whitespace-nowrap">
                     {s.name}
                     <div className="font-normal text-[11px]">{s.lectures} {s.lectures === 1 ? "lecture" : "lectures"}</div>
                   </th>
@@ -137,13 +137,13 @@ export default function SubjectReportPanel({ data, onNotify }: { data: Workspace
             <tbody className="divide-y divide-md-divider/60">
               {report.students.map((st) => (
                 <tr key={st.studentId}>
-                  <td className="py-2 px-2 font-mono text-xs">{st.rollNumber}</td>
-                  <td className="py-2 px-2">{st.name}</td>
+                  <td className="py-2.5 px-3 font-mono text-xs">{st.rollNumber}</td>
+                  <td className="py-2.5 px-3">{st.name}</td>
                   {report.subjects.map((s) => {
                     const c = st.subjects[s.id];
                     const low = c?.percent !== null && c?.percent !== undefined && c.percent < LOW;
                     return (
-                      <td key={s.id} className={`py-2 px-2 text-right font-mono text-xs whitespace-nowrap ${low ? "text-md-error font-semibold" : ""}`}>
+                      <td key={s.id} className={`py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap ${low ? "text-md-error font-semibold" : ""}`}>
                         {c && c.held ? `${c.percent}%` : "—"}
                         {c && c.held ? <div className="text-[10px] font-normal text-md-on-surface-variant">{c.present + c.late}/{c.held}</div> : null}
                       </td>

@@ -326,10 +326,10 @@ export default function PayrollPanel({
                 >
                   Salary Sheet PDF
                 </Button>
-                <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(`/print/payroll/salary-sheet?runId=${detail.run.id}`, "_blank")}>
+                <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(`/print/payroll/salary-sheet?runId=${detail.run.id}`, "_blank", "noopener,noreferrer")}>
                   Print sheet
                 </Button>
-                <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(`/print/payroll/payslips?runId=${detail.run.id}`, "_blank")}>
+                <Button variant="outlined" size="sm" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(`/print/payroll/payslips?runId=${detail.run.id}`, "_blank", "noopener,noreferrer")}>
                   Payslips (Print / PDF)
                 </Button>
                 {canManage && isDraft && (
@@ -390,19 +390,19 @@ export default function PayrollPanel({
               <p className="text-sm text-md-on-surface-variant">No payslips in this run.</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full text-sm md-table">
                   <thead>
                     <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                      <th className="py-2 px-2 text-left font-medium">Staff</th>
-                      <th className="py-2 px-2 text-right font-medium">Basic + allow.</th>
-                      <th className="py-2 px-2 text-right font-medium">Absence</th>
-                      <th className="py-2 px-2 text-right font-medium">Bonus</th>
-                      <th className="py-2 px-2 text-right font-medium">Tax etc.</th>
-                      <th className="py-2 px-2 text-right font-medium">Other ded.</th>
-                      <th className="py-2 px-2 text-right font-medium">Advance</th>
-                      <th className="py-2 px-2 text-right font-medium">Net</th>
-                      <th className="py-2 px-2 text-left font-medium">{isDraft ? "" : "Paid"}</th>
-                      <th className="py-2 px-2" />
+                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Staff</th>
+                      <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Basic + allow.</th>
+                      <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Absence</th>
+                      <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Bonus</th>
+                      <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Tax etc.</th>
+                      <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Other ded.</th>
+                      <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Advance</th>
+                      <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Net</th>
+                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">{isDraft ? "" : "Paid"}</th>
+                      <th className="py-2.5 px-3" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-md-divider/60">
@@ -421,7 +421,7 @@ export default function PayrollPanel({
                       );
                       return (
                         <tr key={p.id} className="align-top">
-                          <td className="py-2 px-2">
+                          <td className="py-2.5 px-3">
                             <div className="font-medium">{p.staffName}</div>
                             <div className="text-xs text-md-on-surface-variant">
                               {p.employeeCode}
@@ -429,14 +429,14 @@ export default function PayrollPanel({
                               {p.unpaidDays ? ` · ${p.unpaidDays} unpaid day(s)` : ""}
                             </div>
                           </td>
-                          <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{pkr(p.basicMinor + p.allowancesMinor)}</td>
-                          <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{edit ? moneyInput("absence", "Absence deduction") : p.absenceDeductionMinor ? pkr(p.absenceDeductionMinor) : "—"}</td>
-                          <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{edit ? moneyInput("bonus", "Bonus") : p.bonusMinor ? pkr(p.bonusMinor) : "—"}</td>
-                          <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{p.withholdingsMinor ? pkr(p.withholdingsMinor) : "—"}</td>
-                          <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{edit ? moneyInput("other", "Other deduction") : p.otherDeductionMinor ? pkr(p.otherDeductionMinor) : "—"}</td>
-                          <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{edit ? moneyInput("advance", "Advance recovery") : p.advanceRecoveryMinor ? pkr(p.advanceRecoveryMinor) : "—"}</td>
-                          <td className="py-2 px-2 text-right font-mono font-semibold whitespace-nowrap">{pkr(p.netMinor)}</td>
-                          <td className="py-2 px-2">
+                          <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">{pkr(p.basicMinor + p.allowancesMinor)}</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">{edit ? moneyInput("absence", "Absence deduction") : p.absenceDeductionMinor ? pkr(p.absenceDeductionMinor) : "—"}</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">{edit ? moneyInput("bonus", "Bonus") : p.bonusMinor ? pkr(p.bonusMinor) : "—"}</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">{p.withholdingsMinor ? pkr(p.withholdingsMinor) : "—"}</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">{edit ? moneyInput("other", "Other deduction") : p.otherDeductionMinor ? pkr(p.otherDeductionMinor) : "—"}</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">{edit ? moneyInput("advance", "Advance recovery") : p.advanceRecoveryMinor ? pkr(p.advanceRecoveryMinor) : "—"}</td>
+                          <td className="py-2.5 px-3 text-right font-mono font-semibold whitespace-nowrap">{pkr(p.netMinor)}</td>
+                          <td className="py-2.5 px-3">
                             {!isDraft && (
                               <div className="space-y-1">
                                 {statusChip(p.status)}
@@ -444,14 +444,14 @@ export default function PayrollPanel({
                               </div>
                             )}
                           </td>
-                          <td className="py-2 px-2">
+                          <td className="py-2.5 px-3">
                             <div className="flex justify-end gap-1">
                               {edit && (
                                 <Button variant="text" size="sm" disabled={busy || !changed(p)} onClick={() => saveSlip(p)} icon={<Save className="w-4 h-4" />}>
                                   Save
                                 </Button>
                               )}
-                              <Button variant="icon" size="sm" aria-label={`Print payslip for ${p.staffName}`} title="Print payslip" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(`/print/payroll/payslips?runId=${p.runId}&payslipId=${p.id}`, "_blank")} />
+                              <Button variant="icon" size="sm" aria-label={`Print payslip for ${p.staffName}`} title="Print payslip" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(`/print/payroll/payslips?runId=${p.runId}&payslipId=${p.id}`, "_blank", "noopener,noreferrer")} />
                               {canManage && !isDraft && p.netMinor > p.paidMinor && (
                                 <Button
                                   variant="text"
@@ -479,24 +479,24 @@ export default function PayrollPanel({
             <Card className="space-y-3">
               <h3 className="text-base font-semibold">Salary payments</h3>
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full text-sm md-table">
                   <thead>
                     <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                      <th className="py-2 px-2 text-left font-medium">Date</th>
-                      <th className="py-2 px-2 text-left font-medium">Staff</th>
-                      <th className="py-2 px-2 text-left font-medium">Mode</th>
-                      <th className="py-2 px-2 text-left font-medium">Reference</th>
-                      <th className="py-2 px-2 text-right font-medium">Amount</th>
+                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Date</th>
+                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Staff</th>
+                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Mode</th>
+                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Reference</th>
+                      <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Amount</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-md-divider/60">
                     {detail.payments.map((x) => (
                       <tr key={x.id}>
-                        <td className="py-2 px-2 text-xs">{x.paidOn}</td>
-                        <td className="py-2 px-2">{x.staffName}</td>
-                        <td className="py-2 px-2 text-xs">{MODE_LABEL[x.paymentMode]}</td>
-                        <td className="py-2 px-2 text-xs">{x.referenceNo || "—"}</td>
-                        <td className="py-2 px-2 text-right font-mono">{pkr(x.amountMinor)}</td>
+                        <td className="py-2.5 px-3 text-xs whitespace-nowrap">{x.paidOn}</td>
+                        <td className="py-2.5 px-3">{x.staffName}</td>
+                        <td className="py-2.5 px-3 text-xs whitespace-nowrap">{MODE_LABEL[x.paymentMode]}</td>
+                        <td className="py-2.5 px-3 text-xs">{x.referenceNo || "—"}</td>
+                        <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">{pkr(x.amountMinor)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -509,7 +509,7 @@ export default function PayrollPanel({
 
       {pay && (
         <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <Card className="w-full max-w-md space-y-4">
+          <Card className="w-full max-w-md space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
             <h3 className="text-base font-semibold">
               {pay.slips.length === 1 ? `Pay ${pay.slips[0].staffName}` : `Pay ${pay.slips.length} staff members`}
             </h3>

@@ -75,6 +75,7 @@ export default function FeesView({
     "CASH" | "IBFT" | "BANK_TRANSFER" | "CARD" | "MOBILE_WALLET"
   >("CASH");
   const [payRef, setPayRef] = useState("");
+  const [payIdempotencyKey, setPayIdempotencyKey] = useState("");
   const [receiptModal, setReceiptModal] = useState<{
     receiptNo: string;
     challanNo: string;
@@ -289,13 +290,13 @@ export default function FeesView({
 
       try {
         const res = await fetch(`/api/tenant/fees/challans/export?${qs.toString()}`);
-        const json = (await res.json()) as {
+        const json = (await res.json().catch(() => ({}))) as {
           school?: PdfSchoolInfo;
           challans?: ChallanPdfItem[];
           error?: string;
         };
         if (!res.ok) {
-          onNotify(json.error || "Failed to export challans PDF.");
+          onNotify(json.error || `Failed to export challans PDF (HTTP ${res.status}).`);
           return;
         }
         const list = json.challans ?? [];
@@ -315,7 +316,8 @@ export default function FeesView({
         );
         if (ok) onNotify(`Downloaded ${list.length} 3-copy fee challan(s) as PDF.`);
       } catch {
-        if (visibleChallans.length > 0) {
+        // Offline fallback only when exporting the current POS filter (never wrong-month fallback).
+        if (!opts && visibleChallans.length > 0) {
           const ok = await withPdfModule(
             (pdf) =>
               pdf.downloadFeeChallansPdf(
@@ -327,7 +329,7 @@ export default function FeesView({
           );
           if (ok) onNotify(`Downloaded ${visibleChallans.length} challan(s) from offline cache.`);
         } else {
-          onNotify("Could not export challans PDF.");
+          onNotify("Could not export challans PDF. Check your connection and try again.");
         }
       }
     } finally {
@@ -481,7 +483,8 @@ export default function FeesView({
   async function handleCollectPayment(e: React.FormEvent) {
     e.preventDefault();
     if (!payChallan) return;
-    const idempotencyKey = `fee-${payChallan.id}-${Date.now()}`;
+    const idempotencyKey =
+      payIdempotencyKey || `fee-${payChallan.id}-${Date.now()}`;
     const payload = {
       challanId: payChallan.id,
       amountPkr: Number(payAmountPkr),
@@ -680,7 +683,7 @@ export default function FeesView({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Fee Management & Counter POS"
         subtitle="Integer-paisa challan billing, permission-gated scholarships, partial/full receipts & safe voiding"
@@ -828,6 +831,11 @@ export default function FeesView({
                                 icon={<Banknote className="w-3.5 h-3.5" />}
                                 onClick={() => {
                                   setPayChallan(c);
+                                  setPayIdempotencyKey(
+                                    typeof crypto !== "undefined" && "randomUUID" in crypto
+                                      ? `fee-${c.id}-${crypto.randomUUID()}`
+                                      : `fee-${c.id}-${Date.now()}`
+                                  );
                                   setPayAmountPkr(
                                     String(fromMinorUnits(c.balanceMinor))
                                   );
@@ -1276,13 +1284,13 @@ export default function FeesView({
 
       {/* Collect Payment Modal */}
       {payChallan && (
-        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
-          <Card className="w-full max-w-md space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
+          <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">
                 Collect Fee ({payChallan.challanNo})
               </h3>
-              <Button variant="icon" onClick={() => setPayChallan(null)}>
+              <Button variant="icon" aria-label="Close" onClick={() => setPayChallan(null)}>
                 <X className="w-4 h-4" />
               </Button>
             </div>
@@ -1335,13 +1343,13 @@ export default function FeesView({
 
       {/* Edit Challan Due Date Modal */}
       {editingChallan && (
-        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
-          <Card className="w-full max-w-sm space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
+          <Card className="w-full max-w-sm max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold">
                 Edit Challan ({editingChallan.challanNo})
               </h3>
-              <Button variant="icon" onClick={() => setEditingChallan(null)}>
+              <Button variant="icon" aria-label="Close" onClick={() => setEditingChallan(null)}>
                 <X className="w-4 h-4" />
               </Button>
             </div>
@@ -1368,11 +1376,11 @@ export default function FeesView({
 
       {/* Printable 80mm Receipt Modal */}
       {receiptModal && (
-        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
-          <Card className="w-full max-w-sm space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
+          <Card className="w-full max-w-sm max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold">Fee Receipt</h3>
-              <Button variant="icon" onClick={() => setReceiptModal(null)}>
+              <Button variant="icon" aria-label="Close" onClick={() => setReceiptModal(null)}>
                 <X className="w-4 h-4" />
               </Button>
             </div>

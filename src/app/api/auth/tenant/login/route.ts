@@ -5,7 +5,12 @@ import { getDb } from "@/db";
 import { tenants } from "@/db/schema/platform";
 import { users } from "@/db/schema/tenant";
 import { signTenantJwt, TENANT_COOKIE_NAME, verifyTenantJwt } from "@/core/auth/jwt";
-import { burnPasswordCheck, verifyPassword } from "@/core/auth/password";
+import {
+  burnPasswordCheck,
+  hashPassword,
+  needsPasswordRehash,
+  verifyPassword,
+} from "@/core/auth/password";
 import { revokeSessionSid, tryResolveTenantSession } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { AuthError, DomainError, toApiErrorResponse } from "@/core/db/http-errors";
@@ -40,16 +45,23 @@ const INVALID_CREDENTIALS = "Invalid school, username or password.";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await readJson(req);
+    const ip = clientIp(req);
+    // Rate-limit BEFORE reading body or touching tenant tables.
+    await enforceRateLimit(
+      `login:tenant:ip:${ip}`,
+      LOGIN_LIMITS.perIp.limit,
+      LOGIN_LIMITS.perIp.windowSec,
+      "sign-in attempts from your network"
+    );
+
+    const body = await readJson(req, 16 * 1024);
     const parsed = LoginSchema.parse(body);
     const username = parsed.username.trim().toLowerCase();
     const requestedSlug = parsed.tenantSlug?.trim().toLowerCase() || "";
-    const ip = clientIp(req);
 
-    // Independent lookups run concurrently: each is a full round trip to the DB.
-    const resolveTarget = async () => {
-      const hostTenant = await resolveRequestTenant();
-      if (hostTenant) return hostTenant;
+    const hostTenant = await resolveRequestTenant();
+    let targetTenant = hostTenant;
+    if (!targetTenant) {
       if (!requestedSlug) {
         throw new DomainError(
           "TENANT_REQUIRED",
@@ -62,17 +74,8 @@ export async function POST(req: NextRequest) {
         .from(tenants)
         .where(eq(tenants.slug, requestedSlug))
         .limit(1);
-      return found ?? null;
-    };
-    const [, targetTenant] = await Promise.all([
-      enforceRateLimit(
-        `login:tenant:ip:${ip}`,
-        LOGIN_LIMITS.perIp.limit,
-        LOGIN_LIMITS.perIp.windowSec,
-        "sign-in attempts from your network"
-      ),
-      resolveTarget(),
-    ]);
+      targetTenant = found ?? null;
+    }
 
     // Key the account lockout bucket on normalized (slug, username) so missing slugs
     // experience the exact same lockout threshold (429) as valid slugs (prevents slug enumeration).
@@ -115,7 +118,10 @@ export async function POST(req: NextRequest) {
     const passwordOk = candidate
       ? await verifyPassword(parsed.password, candidate.passwordHash)
       : (await burnPasswordCheck(parsed.password), false);
-    const user = candidate && candidate.isActive && passwordOk ? candidate : null;
+    const user =
+      candidate && candidate.isActive && candidate.role !== "PARENT" && passwordOk
+        ? candidate
+        : null;
 
     if (!user) {
       await recordFailure(accountKey, LOGIN_LIMITS.perAccountFailures.windowSec);
@@ -123,21 +129,20 @@ export async function POST(req: NextRequest) {
     }
     if (previousFailures > 0) await clearBucket(accountKey);
 
-    if (user.role === "PARENT") {
-      throw new AuthError(
-        "FORBIDDEN",
-        403,
-        "The parent portal is not available yet. Please contact the school office."
-      );
-    }
+    const upgradedHash = needsPasswordRehash(user.passwordHash)
+      ? await hashPassword(parsed.password)
+      : null;
 
-    // Record lastLoginAt and audit trail (uses mode: "read" so suspended tenants can still sign in to view/renew).
+    // Record lastLoginAt, optional scrypt2 rehash, and audit trail (mode: "read" allows suspended renewal sign-in).
     await withTenantDb(
       targetTenant.id,
       async (tx) => {
         await tx
           .update(users)
-          .set({ lastLoginAt: new Date() })
+          .set({
+            lastLoginAt: new Date(),
+            ...(upgradedHash ? { passwordHash: upgradedHash } : {}),
+          })
           .where(and(eq(users.tenantId, targetTenant.id), eq(users.id, user.id)));
         await appendTenantAuditLog(tx, {
           tenantId: targetTenant.id,
@@ -217,9 +222,20 @@ export async function DELETE(req: NextRequest) {
     }
   }
   const response = NextResponse.json({ ok: true });
-  response.cookies.delete(TENANT_COOKIE_NAME);
+  response.cookies.set(TENANT_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
+  });
   if (process.env.NODE_ENV !== "production") {
-    response.cookies.delete(DEV_TENANT_COOKIE);
+    response.cookies.set(DEV_TENANT_COOKIE, "", {
+      httpOnly: false,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 0,
+    });
   }
   return response;
 }

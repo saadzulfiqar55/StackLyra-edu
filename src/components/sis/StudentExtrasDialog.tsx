@@ -72,7 +72,7 @@ export default function StudentExtrasDialog({
 
   return (
     <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-4">
+      <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold">

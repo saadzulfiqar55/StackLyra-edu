@@ -178,7 +178,7 @@ export default function BrandingSettingsView({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="School Branding"
         subtitle="Display your school's own name and logo in place of StackLyra Edu across the workspace, sign-in screen, and online admission form."
@@ -190,7 +190,7 @@ export default function BrandingSettingsView({
         }
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left 7 cols: Controls */}
         <Card className="lg:col-span-7">
           <form onSubmit={handleSave} className="space-y-6">

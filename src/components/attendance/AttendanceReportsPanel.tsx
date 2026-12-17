@@ -14,8 +14,6 @@ import {
   Card,
   CompactSelect,
   EmptyState,
-  OutlinedTextField,
-  PageHeader,
   SegmentedButton,
   StatCard,
   StatusChip,
@@ -121,26 +119,11 @@ export default function AttendanceReportsPanel({
   }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Attendance Reports & Registers"
-        subtitle="Generate official Daily, Weekly, and Monthly hard-copy PDF attendance registers"
-        actions={
-          <Button
-            variant="filled"
-            icon={<FileDown className="w-4 h-4" />}
-            disabled={!report || loading}
-            onClick={handleDownloadPdf}
-          >
-            Download {period === "DAILY" ? "Daily" : period === "WEEKLY" ? "Weekly" : "Monthly"} PDF
-          </Button>
-        }
-      />
-
-      <Card className="space-y-4">
-        <div className="flex flex-wrap items-end gap-4">
-          <div className="space-y-1">
-            <span className="block text-xs text-md-on-surface-variant">Report Period</span>
+    <div className="space-y-4">
+      {/* Compact Single-Row Report Controls + PDF Action */}
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <SegmentedButton
               value={period}
               onChange={(next) => setPeriod(next as AttendanceReportPeriod)}
@@ -150,42 +133,50 @@ export default function AttendanceReportsPanel({
                 { value: "MONTHLY", label: "Monthly" },
               ]}
             />
+
+            <CompactSelect
+              value={sectionId}
+              onChange={setSectionId}
+              prefixLabel="Scope"
+              options={sectionOptions}
+              placeholder="All Sections"
+            />
+
+            {period === "MONTHLY" ? (
+              <input
+                type="month"
+                aria-label="Report month"
+                value={month}
+                onChange={(e) => e.target.value && setMonth(e.target.value)}
+                className="h-9 px-3 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 text-xs font-mono font-medium text-md-on-surface outline-none focus:border-md-primary cursor-pointer"
+              />
+            ) : (
+              <input
+                type="date"
+                aria-label={period === "WEEKLY" ? "Any date in week" : "Attendance date"}
+                value={date}
+                onChange={(e) => e.target.value && setDate(e.target.value)}
+                className="h-9 px-3 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 text-xs font-mono font-medium text-md-on-surface outline-none focus:border-md-primary cursor-pointer"
+              />
+            )}
+
+            {report && (
+              <StatusChip
+                label={`${report.fromDate}${report.fromDate !== report.toDate ? ` → ${report.toDate}` : ""}`}
+                variant="primary"
+              />
+            )}
           </div>
 
-          <CompactSelect
-            value={sectionId}
-            onChange={setSectionId}
-            prefixLabel="Scope"
-            options={sectionOptions}
-            placeholder="All Sections"
-          />
-
-          {period === "MONTHLY" ? (
-            <div className="w-full sm:w-44">
-              <OutlinedTextField
-                label="Month"
-                type="month"
-                value={month}
-                onChange={setMonth}
-              />
-            </div>
-          ) : (
-            <div className="w-full sm:w-48">
-              <OutlinedTextField
-                label={period === "WEEKLY" ? "Any Date in Week" : "Attendance Date"}
-                type="date"
-                value={date}
-                onChange={setDate}
-              />
-            </div>
-          )}
-
-          {report && (
-            <StatusChip
-              label={`${report.fromDate}${report.fromDate !== report.toDate ? ` → ${report.toDate}` : ""}`}
-              variant="primary"
-            />
-          )}
+          <Button
+            variant="filled"
+            size="sm"
+            icon={<FileDown className="w-4 h-4" />}
+            disabled={!report || loading}
+            onClick={handleDownloadPdf}
+          >
+            Download {period === "DAILY" ? "Daily" : period === "WEEKLY" ? "Weekly" : "Monthly"} PDF
+          </Button>
         </div>
       </Card>
 
@@ -410,7 +401,7 @@ export default function AttendanceReportsPanel({
                             return (
                               <td key={d} className="py-2.5 px-1.5 text-center">
                                 {badge ? (
-                                  <span className={`inline-flex items-center justify-center w-6 h-6 rounded-md text-[11px] font-mono ${badge.cls}`}>
+                                  <span className={`inline-flex items-center justify-center w-6 h-6 rounded-lg text-[11px] font-mono ${badge.cls}`}>
                                     {badge.short}
                                   </span>
                                 ) : (

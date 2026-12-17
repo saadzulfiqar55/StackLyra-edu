@@ -165,7 +165,10 @@ export function buildFeeChallansPdfDoc(
 
       y += 2;
 
-      // Itemized fee heads table
+      // Itemized fee heads table (avoid duplicating "Late payment fine" when already persisted in ch.lines).
+      const hasFineLine = ch.lines.some(
+        (l) => l.description.trim().toLowerCase() === "late payment fine"
+      );
       const feeRows: Array<[string, string]> =
         ch.lines.length > 0
           ? ch.lines.map((l) => [l.description, formatNumPlain(l.grossMinor)])
@@ -174,7 +177,7 @@ export function buildFeeChallansPdfDoc(
       if (ch.discountMinor > 0) {
         feeRows.push(["Scholarship / Discount", `(${formatNumPlain(ch.discountMinor)})`]);
       }
-      if (ch.lateFeeMinor > 0) {
+      if (ch.lateFeeMinor > 0 && !hasFineLine) {
         feeRows.push(["Late Payment Fine", formatNumPlain(ch.lateFeeMinor)]);
       }
 

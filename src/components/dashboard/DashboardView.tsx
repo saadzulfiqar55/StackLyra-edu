@@ -290,7 +290,7 @@ export default function DashboardView({
   const canViewFees = hasTenantPermission(data.actor.role, "fees:challan:view");
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* 1. PageHeader with Right-Aligned SegmentedButton (Exact StackLyra ERP parity) */}
       <PageHeader
         title="Dashboard"
@@ -358,11 +358,11 @@ export default function DashboardView({
       </div>
 
       {/* 3. Row 1 (2:1 split): 12-Month Fee Revenue Bar Chart + "Waiting for you" Card */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* Left 8 Cols (2/3): 12-Month Revenue Bar Chart */}
         {canViewFees && (
         <Card className="lg:col-span-8 flex flex-col justify-between">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
             <div>
               <h2 className="font-display text-[22px] leading-[28px] font-bold text-md-on-surface">
                 Fee Revenue &amp; Billing
@@ -386,7 +386,7 @@ export default function DashboardView({
 
           <div className="overflow-x-auto -mx-1 px-1">
             <div className="min-w-[440px]">
-              <div className="flex gap-4 items-end h-64 pt-6 pb-2">
+              <div className="flex gap-4 items-end h-72 pt-11 pb-2">
                 {/* Y-Axis Labels */}
                 <div className="flex flex-col justify-between h-full text-xs font-mono text-md-on-surface-variant tabular-nums pr-2 select-none shrink-0">
                   <span>{maxBarMinor > 1 ? formatAxisTick(maxBarPkr) : "—"}</span>
@@ -404,7 +404,7 @@ export default function DashboardView({
 
                 {/* 12 Bars */}
                 <div className="flex-1 grid grid-cols-12 gap-2 sm:gap-3 items-end h-full border-b border-l border-md-divider pl-2 pb-1">
-                  {monthlyRevenue.map((point) => {
+                  {monthlyRevenue.map((point, idx) => {
                     const heightPct =
                       point.revenueMinor > 0
                         ? Math.max(
@@ -413,6 +413,12 @@ export default function DashboardView({
                           )
                         : 0;
                     const isHovered = hoveredMonth === point.month;
+                    const tooltipAlign =
+                      idx === 0
+                        ? "left-0"
+                        : idx === monthlyRevenue.length - 1
+                        ? "right-0"
+                        : "left-1/2 -translate-x-1/2";
 
                     return (
                       <div
@@ -422,7 +428,9 @@ export default function DashboardView({
                         className="relative flex flex-col items-center justify-end h-full group"
                       >
                         {isHovered && (
-                          <div className="absolute -top-10 z-20 px-2.5 py-1 rounded-lg bg-md-on-surface text-md-surface text-[11px] font-mono whitespace-nowrap shadow-sm">
+                          <div
+                            className={`absolute -top-9 ${tooltipAlign} z-20 pointer-events-none px-2.5 py-1 rounded-lg bg-md-on-surface text-md-surface text-[11px] font-mono whitespace-nowrap shadow-sm`}
+                          >
                             {point.month}: {formatPkr(point.revenueMinor)}
                           </div>
                         )}
@@ -536,7 +544,7 @@ export default function DashboardView({
       </div>
 
       {/* 4. Row 2 (2:1 split): Recent Fee Challans & Receipts Table + Class Enrollment Capacity Card */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left 8 Cols (2/3): Recent Fee Challans Table */}
         {canViewFees && (
         <Card className="lg:col-span-8">
@@ -564,37 +572,37 @@ export default function DashboardView({
               <table className="w-full text-left text-sm md-table">
                 <thead>
                   <tr className="border-b border-md-divider text-xs font-medium text-md-on-surface-variant">
-                    <th className="py-3 pr-4 whitespace-nowrap">Challan</th>
-                    <th className="py-3 px-4 whitespace-nowrap">Student</th>
-                    <th className="py-3 px-4 whitespace-nowrap">Month</th>
-                    <th className="py-3 px-4 text-right whitespace-nowrap">Net Payable</th>
-                    <th className="py-3 pl-4 text-right whitespace-nowrap">Status</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Challan</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Student</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Month</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Net Payable</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-md-divider">
+                <tbody className="divide-y divide-md-divider/60">
                   {data.fees.challans.slice(0, 6).map((ch) => {
                     const stu = studentById.get(ch.studentId);
                     return (
                       <tr
                         key={ch.id}
                         onClick={() => onNavigate("fees")}
-                        className="hover:bg-md-surface-container-low cursor-pointer transition"
+                        className="cursor-pointer"
                       >
-                        <td className="py-3.5 pr-4 font-mono font-medium text-md-primary whitespace-nowrap">
+                        <td className="py-3 px-3 font-mono text-xs font-medium text-md-primary whitespace-nowrap">
                           {ch.challanNo}
                         </td>
-                        <td className="py-3.5 px-4 text-md-on-surface whitespace-nowrap">
+                        <td className="py-3 px-3 font-medium text-md-on-surface whitespace-nowrap">
                           {stu
                             ? `${stu.firstName} ${stu.lastName}`
                             : "Student"}
                         </td>
-                        <td className="py-3.5 px-4 text-md-on-surface-variant text-xs font-mono whitespace-nowrap">
+                        <td className="py-3 px-3 text-md-on-surface-variant text-xs font-mono whitespace-nowrap">
                           {ch.billingMonth}
                         </td>
-                        <td className="py-3.5 px-4 text-right font-mono font-medium tabular-nums text-md-on-surface whitespace-nowrap">
+                        <td className="py-3 px-3 font-mono text-xs font-medium tabular-nums text-md-on-surface whitespace-nowrap">
                           {formatPkr(ch.netPayableMinor)}
                         </td>
-                        <td className="py-3.5 pl-4 text-right whitespace-nowrap">
+                        <td className="py-3 px-3 whitespace-nowrap">
                           <StatusChip
                             label={ch.status}
                             variant={mapStatusToChipVariant(ch.status)}

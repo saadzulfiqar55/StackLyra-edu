@@ -137,7 +137,7 @@ export default function TimetableView({ data, onNotify }: { data: WorkspaceBoots
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Timetable"
         subtitle="Class and teacher timetables, bell schedule and teaching load"
@@ -331,7 +331,7 @@ function CreateTimetableDialog({
 
   return (
     <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4">
+      <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
         <div className="flex items-center gap-3">
           <CalendarClock className="w-5 h-5 text-md-primary shrink-0" />
           <h3 className="text-base font-semibold">New timetable</h3>

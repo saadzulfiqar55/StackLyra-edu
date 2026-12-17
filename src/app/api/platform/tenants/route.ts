@@ -17,7 +17,7 @@ const ProvisionPlatformTenantSchema = z.object({
     .min(3)
     .max(40)
     .regex(/^[a-zA-Z0-9._-]+$/),
-  ownerEmail: z.string().email(),
+  ownerEmail: z.string().email().max(120),
   ownerPassword: z.string().min(8).max(128),
   ownerPhone: z.string().max(30).optional(),
   campusName: z.string().max(80).optional(),

@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { ClipboardList, FileDown, Lock, RotateCcw, Search, ShieldAlert, Unlock } from "lucide-react";
 import {
   Button,
   Card,
+  CompactSelect,
   EmptyState,
   PageHeader,
   PaginationBar,
@@ -74,24 +75,32 @@ export default function LedgerView({
     }
   }, [data.ledger, journalPage, journalLimit]);
 
+  const journalAbortRef = useRef<AbortController | null>(null);
+  const auditAbortRef = useRef<AbortController | null>(null);
+
   const fetchJournalPage = useCallback(
     async (page: number, limit: number) => {
+      journalAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      journalAbortRef.current = ctrl;
       setJournalLoading(true);
       try {
         const res = await fetch(
           `/api/tenant/ledger?page=${encodeURIComponent(String(page))}&limit=${encodeURIComponent(String(limit))}`,
-          { cache: "no-store" }
+          { cache: "no-store", signal: ctrl.signal }
         );
         const json = (await res.json().catch(() => ({}))) as LedgerPayload & { error?: string };
+        if (ctrl.signal.aborted) return;
         if (!res.ok) {
           onNotify(json.error || `Failed to load journal vouchers (HTTP ${res.status}).`);
           return;
         }
         setLedgerData(json);
-      } catch {
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
         onNotify("Network error while loading journal vouchers.");
       } finally {
-        setJournalLoading(false);
+        if (!ctrl.signal.aborted) setJournalLoading(false);
       }
     },
     [onNotify]
@@ -100,6 +109,9 @@ export default function LedgerView({
   const fetchAuditPage = useCallback(
     async (page = auditPage, limit = auditLimit, mod = auditModule, q = auditQuery) => {
       if (!hasLedger) return;
+      auditAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      auditAbortRef.current = ctrl;
       setAuditLoading(true);
       setAuditError("");
       try {
@@ -111,26 +123,36 @@ export default function LedgerView({
         if (q.trim()) qs.set("search", q.trim());
         const res = await fetch(`/api/tenant/audit-logs?${qs.toString()}`, {
           cache: "no-store",
+          signal: ctrl.signal,
         });
         const json = (await res.json().catch(() => ({}))) as {
           logs?: AuditLogRow[];
           pagination?: { total: number };
           error?: string;
         };
+        if (ctrl.signal.aborted) return;
         if (!res.ok) {
           setAuditError(json.error || `Failed to load audit trail (HTTP ${res.status}).`);
           return;
         }
         setAuditLogs(json.logs ?? []);
         setAuditTotal(json.pagination?.total ?? 0);
-      } catch {
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
         setAuditError("Network error while loading audit trail.");
       } finally {
-        setAuditLoading(false);
+        if (!ctrl.signal.aborted) setAuditLoading(false);
       }
     },
     [hasLedger, auditPage, auditLimit, auditModule, auditQuery]
   );
+
+  useEffect(() => {
+    return () => {
+      journalAbortRef.current?.abort();
+      auditAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -147,7 +169,7 @@ export default function LedgerView({
 
   if (!hasLedger) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-5">
         <PageHeader
           title="Double-Entry General Ledger"
           subtitle="Available on Growth & Enterprise plans"
@@ -232,7 +254,7 @@ export default function LedgerView({
     : AUDIT_MODULES.filter((m) => m !== "PAYROLL");
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Double-Entry Ledger & Fiscal Controls"
         subtitle="Integer-paisa accounting invariant enforced by PostgreSQL deferred constraint trigger"
@@ -425,21 +447,19 @@ export default function LedgerView({
             <h3 className="text-base font-semibold">School Audit Trail</h3>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Filter audit logs by module"
+            <CompactSelect
               value={auditModule}
-              onChange={(e) => {
-                setAuditModule(e.target.value);
+              onChange={(next) => {
+                setAuditModule(next);
                 setAuditPage(1);
               }}
-              className="h-9 px-2.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 text-xs font-medium text-md-on-surface outline-none focus:border-md-primary cursor-pointer"
-            >
-              {visibleAuditModules.map((m) => (
-                <option key={m} value={m}>
-                  {m === "ALL" ? "All modules" : m}
-                </option>
-              ))}
-            </select>
+              prefixLabel="Module"
+              variant="chip"
+              options={visibleAuditModules.map((m) => ({
+                value: m,
+                label: m === "ALL" ? "All" : m,
+              }))}
+            />
             <div className="h-9 px-3.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 w-full sm:w-64 min-w-0">
               <Search className="w-4 h-4 text-md-on-surface-variant shrink-0" />
               <input

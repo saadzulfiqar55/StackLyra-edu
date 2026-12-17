@@ -389,7 +389,7 @@ function buildTestSeriesSlotGroups(config: DateSheetConfig, subjects: StudioSubj
   const seen = new Map<string, number>();
 
   for (const s of subjects) {
-    const q = Math.max(0, Math.floor(Number(s.totalTests) || 0));
+    const q = Math.min(100, Math.max(0, Math.floor(Number(s.totalTests) || 0)));
     totalQuota.set(s.id, q);
     remaining.set(s.id, q);
     seen.set(s.id, 0);
@@ -748,9 +748,12 @@ export function generateDateSheetSchedule(config: DateSheetConfig): ScheduleResu
     complete,
     unscheduledCount: unscheduledItems,
     estimatedEndDate,
-    message: complete
-      ? `Scheduled all ${rows.length} paper(s) across ${placedGroups} exam day(s) (${prettyCalendarDate(rows[0].date)} – ${prettyCalendarDate(rows[rows.length - 1].date)}).`
-      : `Scheduled ${rows.length} paper(s), but ${unscheduledItems} paper(s) did not fit before ${prettyCalendarDate(config.endDate)}.${estimatedEndDate ? ` Extend end date to ${prettyCalendarDate(estimatedEndDate)} (click Auto-Fit).` : ""}`,
+    message:
+      rows.length === 0
+        ? "No papers to schedule (add subjects or test counts above)."
+        : complete
+        ? `Scheduled all ${rows.length} paper(s) across ${placedGroups} exam day(s) (${prettyCalendarDate(rows[0].date)} – ${prettyCalendarDate(rows[rows.length - 1].date)}).`
+        : `Scheduled ${rows.length} paper(s), but ${unscheduledItems} paper(s) did not fit before ${prettyCalendarDate(config.endDate)}.${estimatedEndDate ? ` Extend end date to ${prettyCalendarDate(estimatedEndDate)} (click Auto-Fit).` : ""}`,
   };
 }
 

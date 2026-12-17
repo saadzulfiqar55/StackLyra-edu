@@ -269,7 +269,7 @@ export default function MarksPanel({
                 variant="outlined"
                 size="sm"
                 icon={<Printer className="w-4 h-4" />}
-                onClick={() => window.open(`/print/exams/award-list?paperId=${sheet.paper.id}${sectionId ? `&sectionId=${sectionId}` : ""}`, "_blank")}
+                onClick={() => window.open(`/print/exams/award-list?paperId=${sheet.paper.id}${sectionId ? `&sectionId=${sectionId}` : ""}`, "_blank", "noopener,noreferrer")}
               >
                 Award list
               </Button>
@@ -287,7 +287,7 @@ export default function MarksPanel({
             <p className="text-sm text-md-on-surface-variant">No active students are enrolled for this paper.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-sm md-table">
                 <thead>
                   <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
                     <th className="py-2 px-2 text-left font-medium">Roll</th>

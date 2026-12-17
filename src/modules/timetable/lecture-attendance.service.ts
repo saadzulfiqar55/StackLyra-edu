@@ -15,11 +15,13 @@ import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
 import { schoolTodayIso } from "@/core/time";
+import { SisService } from "@/modules/sis/sis.service";
 import { assertSectionInScope, teacherSectionScope } from "./teacher-scope";
 import { DAY_NAMES, isoWeekday } from "./timetable.service";
 
 /** Students currently in a section (and study group, when the class is group-wise). */
 async function sectionRoster(tx: DbTransaction, tenantId: string, sectionId: string, studyGroupId: string | null) {
+  const ay = await SisService.getCurrentAcademicYear(tx, tenantId);
   const rows = await tx
     .select({
       studentId: students.id,
@@ -33,6 +35,7 @@ async function sectionRoster(tx: DbTransaction, tenantId: string, sectionId: str
     .where(
       and(
         eq(enrollments.tenantId, tenantId),
+        eq(enrollments.academicYearId, ay.id),
         eq(enrollments.sectionId, sectionId),
         eq(enrollments.status, "ENROLLED"),
         eq(students.status, "ACTIVE"),
@@ -259,7 +262,7 @@ export const LectureAttendanceService = {
       ? await tx
           .update(lectureAttendanceSessions)
           .set({ takenByUserId: actor.id, subjectId: slot.subjectId, teacherUserId: slot.teacherUserId, updatedAt: new Date() })
-          .where(eq(lectureAttendanceSessions.id, existing.id))
+          .where(and(eq(lectureAttendanceSessions.tenantId, tenantId), eq(lectureAttendanceSessions.id, existing.id)))
           .returning()
       : await tx
           .insert(lectureAttendanceSessions)

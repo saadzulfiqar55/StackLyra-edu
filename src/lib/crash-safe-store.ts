@@ -1,5 +1,5 @@
 /**
- * Tenant-Namespaced Browser Crash-Safe Durability & Write-Ahead Outbox (`v0.9.0`)
+ * Tenant-Namespaced Browser Crash-Safe Durability & Write-Ahead Outbox (`v0.9.5`)
  *
  * Isolates every school's IndexedDB (`stacklyra_${tenantId}_db`) so multi-tenant
  * browser sessions never mix cached rosters, attendance drafts, or queued fee
@@ -27,6 +27,12 @@ export interface QueuedTenantMutation {
 const STORE_KV = "kv";
 const STORE_OUTBOX = "outbox";
 const IDB_VERSION = 1;
+const SNAPSHOT_TTL_MS = 4 * 60 * 60 * 1000; // 4-hour cache expiry on shared school PCs
+const clearGenByTenant = new Map<string, number>();
+
+function getClearGen(tenantId: string): number {
+  return clearGenByTenant.get(tenantId) ?? 0;
+}
 
 export function tenantStorageKeys(tenantId: string, userId?: string) {
   const userSuffix = userId ? `_${userId}` : "";
@@ -35,8 +41,8 @@ export function tenantStorageKeys(tenantId: string, userId?: string) {
     cacheKey: `stacklyra_${tenantId}${userSuffix}_workspace_cache_v2`,
     legacyCacheKey: `stacklyra_${tenantId}_workspace_cache_v1`,
     outboxKey: `stacklyra_${tenantId}_outbox_v1`,
-    attendanceDraftKey: `stacklyra_${tenantId}_attendance_draft_v1`,
-    feePosDraftKey: `stacklyra_${tenantId}_fee_pos_draft_v1`,
+    attendanceDraftKey: `stacklyra_${tenantId}${userSuffix}_attendance_draft_v1`,
+    feePosDraftKey: `stacklyra_${tenantId}${userSuffix}_fee_pos_draft_v1`,
   };
 }
 
@@ -185,18 +191,48 @@ function removeLocalStorageKey(key: string): void {
   }
 }
 
+interface SnapshotEnvelope<T> {
+  __envelope: "stacklyra_snap_v2";
+  savedAt: number;
+  data: T;
+}
+
+function unwrapSnapshot<T>(raw: unknown): T | null {
+  if (raw === null || raw === undefined) return null;
+  if (
+    typeof raw === "object" &&
+    raw !== null &&
+    "__envelope" in raw &&
+    (raw as { __envelope?: unknown }).__envelope === "stacklyra_snap_v2"
+  ) {
+    const env = raw as SnapshotEnvelope<T>;
+    if (typeof env.savedAt !== "number" || Date.now() - env.savedAt > SNAPSHOT_TTL_MS) {
+      return null;
+    }
+    return env.data;
+  }
+  return raw as T;
+}
+
 export function writeDurableTenantSnapshot(
   tenantId: string,
   key: string,
   value: unknown
 ): void {
-  void idbPutKv(tenantId, key, value).then((storedInIdb) => {
+  const gen = getClearGen(tenantId);
+  const wrapped: SnapshotEnvelope<unknown> = {
+    __envelope: "stacklyra_snap_v2",
+    savedAt: Date.now(),
+    data: value,
+  };
+  void idbPutKv(tenantId, key, wrapped).then((storedInIdb) => {
+    if (getClearGen(tenantId) !== gen) return;
     if (storedInIdb) {
       // Remove any legacy localStorage copy to stay well below the 5 MB quota.
       removeLocalStorageKey(key);
     } else {
       try {
-        window.localStorage.setItem(key, JSON.stringify(value));
+        window.localStorage.setItem(key, JSON.stringify(wrapped));
       } catch {
         // Storage unavailable or full
       }
@@ -208,17 +244,21 @@ export async function readDurableTenantSnapshotAsync<T>(
   tenantId: string,
   key: string
 ): Promise<T | null> {
-  const idbVal = await idbGetKv<T>(tenantId, key);
-  if (idbVal !== null && idbVal !== undefined) return idbVal;
-  return readSyncTenantJson<T>(key);
+  const idbVal = await idbGetKv<unknown>(tenantId, key);
+  const unwrappedIdb = unwrapSnapshot<T>(idbVal);
+  if (unwrappedIdb !== null) return unwrappedIdb;
+  const lsVal = readSyncTenantJson<unknown>(key);
+  return unwrapSnapshot<T>(lsVal);
 }
 
 export function writeTenantOutbox(
   tenantId: string,
   items: QueuedTenantMutation[]
 ): void {
+  const gen = getClearGen(tenantId);
   const { outboxKey } = tenantStorageKeys(tenantId);
   void idbSyncOutbox(tenantId, items).then((storedInIdb) => {
+    if (getClearGen(tenantId) !== gen) return;
     if (storedInIdb) {
       // Never leave a duplicate plaintext outbox copy in localStorage on shared PCs.
       removeLocalStorageKey(outboxKey);
@@ -265,18 +305,24 @@ export async function clearTenantWorkspaceCache(
   userId?: string
 ): Promise<void> {
   if (typeof window === "undefined") return;
+  // Bump generation so any in-flight async snapshot write cannot resurrect PII after sign-out.
+  clearGenByTenant.set(tenantId, getClearGen(tenantId) + 1);
   const { cacheKey, legacyCacheKey, outboxKey, attendanceDraftKey, feePosDraftKey } =
     tenantStorageKeys(tenantId, userId);
   for (const key of [cacheKey, legacyCacheKey, outboxKey, attendanceDraftKey, feePosDraftKey]) {
     removeLocalStorageKey(key);
   }
-  // Remove any per-user cached snapshots belonging to this tenant on shared devices.
+  // Remove any per-user cached snapshots and drafts belonging to this tenant on shared devices.
   try {
     const prefix = `stacklyra_${tenantId}_`;
     const toRemove: string[] = [];
     for (let i = 0; i < window.localStorage.length; i++) {
       const k = window.localStorage.key(i);
-      if (k && k.startsWith(prefix) && k.includes("_workspace_cache_")) {
+      if (
+        k &&
+        k.startsWith(prefix) &&
+        (k.includes("_workspace_cache_") || k.includes("_draft_"))
+      ) {
         toRemove.push(k);
       }
     }

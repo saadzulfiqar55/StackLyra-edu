@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   billingWebhookEvents,
+  plans,
   platformAuditLogs,
   subscriptions,
   tenants,
@@ -10,14 +11,19 @@ import {
 } from "@/db/schema/platform";
 import { getBillingProvider } from "@/core/billing";
 import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
+import { readBoundedText } from "@/core/http/tenant-route";
+import { clientIp, enforceRateLimit } from "@/core/security/rate-limit";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_WEBHOOK_BYTES = 256 * 1024;
 
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ provider: string }> }
 ) {
   try {
+    await enforceRateLimit(`webhook:billing:ip:${clientIp(req)}`, 120, 60, "webhook deliveries");
+
     const { provider } = await context.params;
     const upper = provider.toUpperCase();
     if (upper !== "STRIPE" && upper !== "PADDLE") {
@@ -29,7 +35,7 @@ export async function POST(
     }
 
     const providerType = upper as BillingProviderType;
-    const rawBody = await req.text();
+    const rawBody = await readBoundedText(req, MAX_WEBHOOK_BYTES);
     const signatureHeader =
       upper === "STRIPE"
         ? req.headers.get("stripe-signature")
@@ -71,8 +77,69 @@ export async function POST(
         return;
       }
 
+      // Verify provider subscription ownership when already bound (prevents cross-subscription metadata spoofing).
+      if (
+        sub.providerSubscriptionId &&
+        verified.providerSubscriptionId &&
+        sub.providerSubscriptionId !== verified.providerSubscriptionId
+      ) {
+        await tx.insert(platformAuditLogs).values({
+          targetTenantId: verified.tenantId,
+          action: "WEBHOOK_SUBSCRIPTION_MISMATCH",
+          entityType: "BillingWebhook",
+          entityId: verified.externalEventId,
+          metadata: {
+            provider: providerType,
+            expectedSub: sub.providerSubscriptionId,
+            receivedSub: verified.providerSubscriptionId,
+          },
+        });
+        return;
+      }
+
       const now = new Date();
       if (verified.eventType === "INVOICE_PAID") {
+        const [plan] = await tx
+          .select()
+          .from(plans)
+          .where(eq(plans.id, sub.planId))
+          .limit(1);
+        const expectedMinMinor = plan
+          ? sub.billingCycle === "ANNUAL"
+            ? plan.annualPriceMinor
+            : plan.monthlyPriceMinor
+          : 0;
+        const paidAmount = verified.amountMinor ?? 0;
+        if (expectedMinMinor > 0 && paidAmount < expectedMinMinor) {
+          await tx.insert(platformAuditLogs).values({
+            targetTenantId: verified.tenantId,
+            action: "WEBHOOK_INVOICE_AMOUNT_MISMATCH",
+            entityType: "BillingWebhook",
+            entityId: verified.externalEventId,
+            metadata: {
+              provider: providerType,
+              expectedMinMinor,
+              paidAmount,
+              currency: verified.currency ?? null,
+            },
+          });
+          return;
+        }
+        if (plan && verified.currency && verified.currency !== plan.currency.toUpperCase()) {
+          await tx.insert(platformAuditLogs).values({
+            targetTenantId: verified.tenantId,
+            action: "WEBHOOK_INVOICE_CURRENCY_MISMATCH",
+            entityType: "BillingWebhook",
+            entityId: verified.externalEventId,
+            metadata: {
+              provider: providerType,
+              expectedCurrency: plan.currency,
+              receivedCurrency: verified.currency,
+            },
+          });
+          return;
+        }
+
         const cycleDays = sub.billingCycle === "ANNUAL" ? 365 : 30;
         const baseStart = sub.currentPeriodEnd > now ? sub.currentPeriodEnd : now;
         const periodEnd = new Date(baseStart.getTime() + cycleDays * 24 * 60 * 60 * 1000);

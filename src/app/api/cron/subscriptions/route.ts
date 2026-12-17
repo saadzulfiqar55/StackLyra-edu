@@ -18,9 +18,12 @@ export async function GET(req: NextRequest) {
         { status: 503 }
       );
     }
-    const expected = Buffer.from(`Bearer ${secret}`);
-    const actual = Buffer.from(req.headers.get("authorization") ?? "");
-    if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
+    const expectedHash = crypto.createHash("sha256").update(`Bearer ${secret}`).digest();
+    const actualHash = crypto
+      .createHash("sha256")
+      .update(req.headers.get("authorization") ?? "")
+      .digest();
+    if (!crypto.timingSafeEqual(expectedHash, actualHash)) {
       return NextResponse.json({ error: "Unauthorized.", code: "UNAUTHENTICATED" }, { status: 401 });
     }
 

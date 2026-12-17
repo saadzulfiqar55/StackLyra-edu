@@ -316,8 +316,14 @@ export default function PlatformAdminShell() {
     void loadOverview();
   }, [loadOverview]);
 
+  const ibftAbortRef = useRef<AbortController | null>(null);
+  const auditAbortRef = useRef<AbortController | null>(null);
+
   const loadIbft = useCallback(
     async (page = ibftPage, limit = ibftLimit, status = ibftStatus) => {
+      ibftAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      ibftAbortRef.current = ctrl;
       setIbftLoading(true);
       setIbftError("");
       try {
@@ -328,22 +334,25 @@ export default function PlatformAdminShell() {
         });
         const res = await fetch(`/api/platform/billing/ibft?${qs.toString()}`, {
           cache: "no-store",
+          signal: ctrl.signal,
         });
         const json = (await res.json().catch(() => ({}))) as {
           invoices?: PlatformIbftInvoice[];
           pagination?: { total: number; page: number };
           error?: string;
         };
+        if (ctrl.signal.aborted) return;
         if (!res.ok) {
           setIbftError(json.error || `Failed to load IBFT queue (HTTP ${res.status}).`);
           return;
         }
         setIbftRows(json.invoices ?? []);
         setIbftTotal(json.pagination?.total ?? 0);
-      } catch {
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
         setIbftError("Network error while loading IBFT queue.");
       } finally {
-        setIbftLoading(false);
+        if (!ctrl.signal.aborted) setIbftLoading(false);
       }
     },
     [ibftPage, ibftLimit, ibftStatus]
@@ -351,6 +360,9 @@ export default function PlatformAdminShell() {
 
   const loadAuditLogs = useCallback(
     async (page = auditPage, limit = auditLimit, q = auditQuery) => {
+      auditAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      auditAbortRef.current = ctrl;
       setAuditLoading(true);
       setAuditError("");
       try {
@@ -361,26 +373,36 @@ export default function PlatformAdminShell() {
         if (q.trim()) qs.set("search", q.trim());
         const res = await fetch(`/api/platform/audit-logs?${qs.toString()}`, {
           cache: "no-store",
+          signal: ctrl.signal,
         });
         const json = (await res.json().catch(() => ({}))) as {
           logs?: PlatformAuditLogItem[];
           pagination?: { total: number; page: number };
           error?: string;
         };
+        if (ctrl.signal.aborted) return;
         if (!res.ok) {
           setAuditError(json.error || `Failed to load audit logs (HTTP ${res.status}).`);
           return;
         }
         setAuditRows(json.logs ?? []);
         setAuditTotal(json.pagination?.total ?? 0);
-      } catch {
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
         setAuditError("Network error while loading platform audit logs.");
       } finally {
-        setAuditLoading(false);
+        if (!ctrl.signal.aborted) setAuditLoading(false);
       }
     },
     [auditPage, auditLimit, auditQuery]
   );
+
+  useEffect(() => {
+    return () => {
+      ibftAbortRef.current?.abort();
+      auditAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (!data || tab !== "IBFT") return;
@@ -693,7 +715,7 @@ export default function PlatformAdminShell() {
         </div>
       </header>
 
-      <main className="w-full px-4 sm:px-6 py-4 sm:py-5 space-y-6">
+      <main className="w-full px-4 sm:px-6 py-4 sm:py-5 space-y-5">
         <PageHeader
           title="SaaS Platform Overview"
           subtitle="Provision schools, track MRR & quotas, approve IBFT payments, and manage tenants"
@@ -726,7 +748,7 @@ export default function PlatformAdminShell() {
           }
         />
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
           <StatCard
             label="Estimated MRR"
             value={formatPkr(data.kpis.mrrMinor)}

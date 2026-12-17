@@ -21,7 +21,8 @@ export class DomainError extends Error {
   constructor(
     public readonly code: string,
     public readonly httpStatus: number,
-    message: string
+    message: string,
+    public readonly retryAfterSec?: number
   ) {
     super(message);
     this.name = "DomainError";
@@ -71,12 +72,16 @@ export function toApiErrorResponse(err: unknown): NextResponse {
   }
 
   if (err instanceof DomainError) {
+    const headers: Record<string, string> = {};
+    if (err.httpStatus === 429 && err.retryAfterSec && err.retryAfterSec > 0) {
+      headers["Retry-After"] = String(Math.ceil(err.retryAfterSec));
+    }
     return NextResponse.json(
       {
         error: err.message,
         code: err.code,
       },
-      { status: err.httpStatus }
+      { status: err.httpStatus, headers }
     );
   }
 
@@ -197,6 +202,18 @@ function mapPostgresError(
         status: 400,
         code: "INVALID_DATE",
         message: "Please provide a valid calendar date.",
+      };
+    case "23514": // check_violation
+      return {
+        status: 400,
+        code: "CONSTRAINT_VIOLATION",
+        message: "One or more values failed a data integrity constraint.",
+      };
+    case "22003": // numeric_value_out_of_range
+      return {
+        status: 400,
+        code: "VALUE_OUT_OF_RANGE",
+        message: "One or more numeric values are outside the allowed range.",
       };
     case "40001": // serialization_failure
     case "40P01": // deadlock_detected

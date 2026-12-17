@@ -66,6 +66,18 @@ export const EDU_VERSION_POLICY = {
 
 export const EDU_RELEASES: ReleaseNoteItem[] = [
   {
+    version: "v0.9.5",
+    stage: EDU_RELEASE_STAGE,
+    summary:
+      "Production security & scale hardening, Platform 2FA, Student 360° Portfolio, Date Sheet Studio, Combined Exam Results, Admission Fee Packages, and Material 3 Expressive UI unification.",
+    highlights: [
+      "Platform Control Plane RLS lockdown (PostgREST-safe), hardened TOTP 2FA with AAD encryption, keyed recovery codes, nonce-bound challenges, and persistent 2FA audit logs",
+      "Anti-spoofing & rate-limiting overhaul: rightmost proxy IP extraction, safe Host header parsing, fail-closed CSRF checks, streaming body caps, and webhook amount/subscription verification",
+      "High-scale DB performance: batched monthly challan generation (50x–100x faster), 14 new composite indexes, batched staff attendance/users import, and paginated platform/workspace logs",
+      "Strict RBAC/PII isolation across Exam Class Sheets & Student 360° Portfolio, school-local timezone accounting, React error boundaries, and unified M3 Expressive spacing, tables & dialogs",
+    ],
+  },
+  {
     version: "v0.9.0",
     stage: EDU_RELEASE_STAGE,
     summary:

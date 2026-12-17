@@ -35,6 +35,7 @@ export interface VerifiedWebhookEvent {
   providerSubscriptionId?: string;
   providerInvoiceId?: string;
   amountMinor?: number;
+  currency?: string;
   rawPayload: Record<string, unknown>;
 }
 

@@ -20,7 +20,7 @@ export interface ExcelWorksheet {
   rows: ExcelCellValue[][];
 }
 
-const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+const FORMULA_PREFIX_RE = /^(?:[\s]*[=+\-@]|[\t\r\n])/;
 
 function sanitizeSheetName(raw: string): string {
   const cleaned = raw.replace(/[\\/?*[\]:]/g, " ").trim().slice(0, 31);

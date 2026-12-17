@@ -32,6 +32,7 @@ export default function AdvancesPanel({
   const [loadError, setLoadError] = useState("");
   const [form, setForm] = useState({ staffId: "", amount: "", installment: "", issuedOn: todayIso(), mode: "CASH" as PaymentMode, notes: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [advanceIdempotencyKey, setAdvanceIdempotencyKey] = useState(() => newIdempotencyKey());
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -73,10 +74,11 @@ export default function AdvancesPanel({
           issuedOn: form.issuedOn,
           paymentMode: form.mode,
           notes: form.notes,
-          idempotencyKey: newIdempotencyKey(),
+          idempotencyKey: advanceIdempotencyKey,
         },
       });
       onNotify(`Advance recorded · voucher ${res.advance.voucherNo}. It will be recovered from payroll.`);
+      setAdvanceIdempotencyKey(newIdempotencyKey());
       setForm({ ...form, staffId: "", amount: "", installment: "", notes: "" });
       await Promise.all([load(), onReload()]);
     } catch (e) {
@@ -164,34 +166,34 @@ export default function AdvancesPanel({
           <EmptyState title="No advances" subtitle="Salary advances and staff loans will be listed here." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm md-table">
               <thead>
                 <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                  <th className="py-2 px-2 text-left font-medium">Date</th>
-                  <th className="py-2 px-2 text-left font-medium">Staff</th>
-                  <th className="py-2 px-2 text-right font-medium">Amount</th>
-                  <th className="py-2 px-2 text-right font-medium">Per month</th>
-                  <th className="py-2 px-2 text-right font-medium">Recovered</th>
-                  <th className="py-2 px-2 text-right font-medium">Outstanding</th>
-                  <th className="py-2 px-2 text-left font-medium">Status</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Date</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Staff</th>
+                  <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Amount</th>
+                  <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Per month</th>
+                  <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Recovered</th>
+                  <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Outstanding</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-md-divider/60">
                 {advances.map((a) => (
                   <tr key={a.id}>
-                    <td className="py-2 px-2 text-xs">{a.issuedOn}</td>
-                    <td className="py-2 px-2">
+                    <td className="py-2.5 px-3 text-xs whitespace-nowrap">{a.issuedOn}</td>
+                    <td className="py-2.5 px-3">
                       <div className="font-medium">{a.staffName}</div>
                       <div className="text-xs text-md-on-surface-variant">
                         {a.employeeCode} · {MODE_LABEL[a.paymentMode]}
                         {a.notes ? ` · ${a.notes}` : ""}
                       </div>
                     </td>
-                    <td className="py-2 px-2 text-right font-mono text-xs">{pkr(a.amountMinor)}</td>
-                    <td className="py-2 px-2 text-right font-mono text-xs">{pkr(a.monthlyInstallmentMinor)}</td>
-                    <td className="py-2 px-2 text-right font-mono text-xs">{pkr(a.recoveredMinor)}</td>
-                    <td className="py-2 px-2 text-right font-mono text-xs font-semibold">{pkr(a.outstandingMinor)}</td>
-                    <td className="py-2 px-2">
+                    <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">{pkr(a.amountMinor)}</td>
+                    <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">{pkr(a.monthlyInstallmentMinor)}</td>
+                    <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">{pkr(a.recoveredMinor)}</td>
+                    <td className="py-2.5 px-3 text-right font-mono text-xs font-semibold whitespace-nowrap">{pkr(a.outstandingMinor)}</td>
+                    <td className="py-2.5 px-3">
                       <StatusChip label={a.outstandingMinor > 0 ? "Recovering" : "Recovered"} variant={a.outstandingMinor > 0 ? "warning" : "success"} />
                     </td>
                   </tr>

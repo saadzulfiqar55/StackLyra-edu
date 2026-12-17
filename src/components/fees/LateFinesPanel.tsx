@@ -232,39 +232,39 @@ export default function LateFinesPanel({
           <EmptyState title="No overdue challans" subtitle="Unpaid challans past their due date appear here." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm md-table">
               <thead>
                 <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
-                  <th className="py-2 px-2 text-left font-medium">Student</th>
-                  <th className="py-2 px-2 text-left font-medium">Challan</th>
-                  <th className="py-2 px-2 text-right font-medium">Days late</th>
-                  <th className="py-2 px-2 text-right font-medium">Balance</th>
-                  <th className="py-2 px-2 text-right font-medium">Fine charged</th>
-                  <th className="py-2 px-2 text-right font-medium">New fine</th>
-                  <th className="py-2 px-2" />
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Student</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Challan</th>
+                  <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Days late</th>
+                  <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Balance</th>
+                  <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Fine charged</th>
+                  <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">New fine</th>
+                  <th className="py-2.5 px-3" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-md-divider/60">
                 {d.challans.map((c) => (
                   <tr key={c.id}>
-                    <td className="py-2 px-2">
+                    <td className="py-2.5 px-3">
                       <div className="font-medium">{c.studentName}</div>
                       <div className="text-xs text-md-on-surface-variant">{c.admissionNo}</div>
                     </td>
-                    <td className="py-2 px-2 text-xs">
+                    <td className="py-2.5 px-3 text-xs">
                       <div className="font-mono">{c.challanNo}</div>
                       <div className="text-md-on-surface-variant">
                         {monthLabel(c.billingMonth)} · due {c.dueDate}
                       </div>
                     </td>
-                    <td className="py-2 px-2 text-right font-mono text-xs">{c.daysLate}</td>
-                    <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{pkr(c.balanceMinor)}</td>
-                    <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">
+                    <td className="py-2.5 px-3 text-right font-mono text-xs">{c.daysLate}</td>
+                    <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">{pkr(c.balanceMinor)}</td>
+                    <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">
                       {c.lateFeeMinor ? pkr(c.lateFeeMinor) : "—"}
                       {c.lateFeeWaivedMinor > 0 && <div className="text-[10px] text-md-on-surface-variant">waived {pkr(c.lateFeeWaivedMinor)}</div>}
                     </td>
-                    <td className="py-2 px-2 text-right font-mono text-xs whitespace-nowrap">{c.fineDueMinor ? pkr(c.fineDueMinor) : "—"}</td>
-                    <td className="py-2 px-2 text-right">
+                    <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">{c.fineDueMinor ? pkr(c.fineDueMinor) : "—"}</td>
+                    <td className="py-2.5 px-3 text-right">
                       {canWaive && c.lateFeeMinor > 0 && (
                         <Button variant="text" size="sm" onClick={() => setWaiving(c)}>
                           Waive
@@ -290,7 +290,7 @@ export default function LateFinesPanel({
       />
       {waiving && (
         <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <Card className="w-full max-w-md space-y-3">
+          <Card className="w-full max-w-md space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
             <h3 className="text-base font-semibold">Waive fine on {waiving.challanNo}?</h3>
             <p className="text-xs text-md-on-surface-variant">
               {pkr(waiving.lateFeeMinor)} will be removed from {waiving.studentName}&apos;s balance. It won&apos;t be charged again for this challan.
