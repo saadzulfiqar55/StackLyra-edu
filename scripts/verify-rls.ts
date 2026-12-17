@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import dotenv from "dotenv";
 import { eq, sql } from "drizzle-orm";
 import { getDb, createPgPool } from "../src/db";
-import { tenants } from "../src/db/schema/platform";
+import { plans, tenants } from "../src/db/schema/platform";
 import { campuses, users } from "../src/db/schema/tenant";
 import { academicYears, classes, sections, students } from "../src/db/schema/sis";
 import { accounts, journalEntries, journalLines } from "../src/db/schema/finance";
 import { PlanLimitError, TenantBoundaryError, withTenantDb } from "../src/core/db/tenant-db";
+import { resolveTenantEntitlements } from "../src/core/saas/entitlements";
+import { parseHostHeader } from "../src/core/saas/tenant-host";
 import { provisionSchoolTenant } from "../src/core/saas/provision.service";
 
 dotenv.config({ path: ".env.local" });
@@ -178,7 +180,46 @@ async function main() {
       limit: 300,
     });
     assert.equal(quotaErr.code, "PLAN_LIMIT_REACHED");
-    console.log("PASS [5/5] PlanLimitError (402) guard verified.");
+    console.log("PASS [5/8] PlanLimitError (402) guard verified.");
+
+    // 7. Verify `plans` RLS policy allows stacklyra_app to read plan catalog & resolve GROWTH entitlements
+    const { catalogCount, growthEnt } = await withTenantDb(schoolB.tenant.id, async (tx) => {
+      const planRows = await tx.select({ code: plans.code }).from(plans);
+      const ent = await resolveTenantEntitlements(tx, schoolB.tenant.id);
+      return { catalogCount: planRows.length, growthEnt: ent };
+    });
+    assert.ok(catalogCount >= 3, `Expected >= 3 plans under stacklyra_app RLS, got ${catalogCount}`);
+    console.log(`PASS [6/8] stacklyra_app can read public.plans catalog (${catalogCount} plans).`);
+
+    assert.equal(
+      growthEnt.planCode,
+      "GROWTH",
+      `Expected GROWTH plan for schoolB, got ${growthEnt.planCode} (plans RLS regression!)`
+    );
+    assert.equal(growthEnt.features.payroll, true, "GROWTH tenant should have payroll enabled");
+    assert.equal(growthEnt.features.ledger, true, "GROWTH tenant should have ledger enabled");
+    assert.ok(
+      growthEnt.maxStudents === null || growthEnt.maxStudents >= 1000,
+      `GROWTH tenant maxStudents should be >= 1000, got ${growthEnt.maxStudents}`
+    );
+    console.log("PASS [7/8] GROWTH tenant resolves real plan entitlements under stacklyra_app.");
+
+    // 8. Verify host parsing for Vercel shared hosts vs tenant subdomains vs custom domains
+    const vercelHost = parseHostHeader("stack-lyra-edu.vercel.app");
+    assert.equal(vercelHost.kind, "marketing");
+    assert.equal(vercelHost.slug, null);
+    assert.equal(vercelHost.customDomain, null);
+
+    const subHost = parseHostHeader("alpha.edu.stacklyra.com");
+    assert.equal(subHost.kind, "tenant");
+    assert.equal(subHost.slug, "alpha");
+    assert.equal(subHost.customDomain, null);
+
+    const customHost = parseHostHeader("portal.school.edu.pk");
+    assert.equal(customHost.kind, "tenant");
+    assert.equal(customHost.slug, null);
+    assert.equal(customHost.customDomain, "portal.school.edu.pk");
+    console.log("PASS [8/8] Host header parser handles Vercel, subdomain, and custom domains cleanly.");
 
     // Check sections & unused imports clean
     void sections;

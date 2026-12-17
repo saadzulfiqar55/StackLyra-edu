@@ -112,7 +112,11 @@ export function proxy(request: NextRequest) {
         const parsed = new URL(rawUrl);
         if (!isDev && parsed.protocol !== "https:") return false;
         if (parsed.hostname.toLowerCase() !== host) return false;
-        if (port && parsed.port && parsed.port !== port) return false;
+        const defaultPort =
+          parsed.protocol === "https:" ? "443" : parsed.protocol === "http:" ? "80" : "";
+        const parsedPort = parsed.port || defaultPort;
+        const expectedPort = port || defaultPort;
+        if (parsedPort && expectedPort && parsedPort !== expectedPort) return false;
         return true;
       } catch {
         return false;

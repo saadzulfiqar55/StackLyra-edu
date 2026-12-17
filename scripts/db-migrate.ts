@@ -129,8 +129,15 @@ async function main() {
       REVOKE ALL ON subscriptions, billing_invoices, tenant_entitlement_overrides, plans FROM stacklyra_app;
       GRANT SELECT ON subscriptions, billing_invoices, tenant_entitlement_overrides, plans TO stacklyra_app;
 
-      -- Aggregate counts for the platform console only; tenants must not enumerate other schools.
+      -- Aggregate counts & maintenance helpers are platform-only; tenants must not call them.
       REVOKE EXECUTE ON FUNCTION platform_tenant_usage_summary() FROM PUBLIC, stacklyra_app;
+      REVOKE EXECUTE ON FUNCTION purge_expired_idempotency_keys(integer) FROM PUBLIC, stacklyra_app;
+
+      -- Ledger trigger functions must remain executable by stacklyra_app on tenant writes.
+      GRANT EXECUTE ON FUNCTION public.ledger_purge_allowed() TO stacklyra_app;
+      GRANT EXECUTE ON FUNCTION public.assert_balanced_journal_entry() TO stacklyra_app;
+      GRANT EXECUTE ON FUNCTION public.forbid_journal_line_mutation() TO stacklyra_app;
+      GRANT EXECUTE ON FUNCTION public.guard_journal_entry_mutation() TO stacklyra_app;
     `);
     console.log("[db:migrate] Configured NOBYPASSRLS role `stacklyra_app` and permissions.");
 

@@ -66,6 +66,18 @@ export const EDU_VERSION_POLICY = {
 
 export const EDU_RELEASES: ReleaseNoteItem[] = [
   {
+    version: "v0.9.7",
+    stage: EDU_RELEASE_STAGE,
+    summary:
+      "Post-audit RLS entitlement & multi-host session regression fixes, strict CSRF port normalization, and clean production readiness sign-off.",
+    highlights: [
+      "Added tenant read-only RLS policy on public.plans (migration 0020) so Growth & Enterprise entitlements and billing plan catalogs resolve accurately under stacklyra_app",
+      "Fixed tenant session host-binding on shared/Vercel preview hosts while preserving strict cross-tenant isolation on subdomains and verified custom domains",
+      "Normalized default HTTP/HTTPS ports in proxy CSRF origin validation and synchronized DB trigger function grants in db-migrate.ts",
+      "Expanded live RLS integration test coverage to verify Growth-plan entitlement resolution, plan catalog reads, and shared host parsing",
+    ],
+  },
+  {
     version: "v0.9.5",
     stage: EDU_RELEASE_STAGE,
     summary:

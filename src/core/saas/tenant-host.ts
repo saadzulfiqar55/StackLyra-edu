@@ -58,7 +58,15 @@ export function parseHostHeader(rawHost: string | null): HostContext {
 
   const isDev = process.env.NODE_ENV !== "production";
 
-  if (!host || host === "localhost" || host === "127.0.0.1" || host === "::1" || host === rootDomain || host === `www.${rootDomain}`) {
+  if (
+    !host ||
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "::1" ||
+    host === rootDomain ||
+    host === `www.${rootDomain}` ||
+    host.endsWith(".vercel.app")
+  ) {
     return { kind: "marketing", slug: null, customDomain: null, host };
   }
 

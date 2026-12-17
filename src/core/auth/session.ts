@@ -95,10 +95,11 @@ export async function withAuthenticatedTenantDb<T>(
   const hostMismatchExpr = hostSlug
     ? sql<boolean>`${tenants.slug} <> ${hostSlug}`
     : hostCustomDomain
-    ? sql<boolean>`(
-        ${tenants.customDomain} IS NULL
-        OR ${tenants.customDomainVerifiedAt} IS NULL
-        OR lower(${tenants.customDomain}) <> ${hostCustomDomain}
+    ? sql<boolean>`EXISTS (
+        SELECT 1 FROM tenants ht
+        WHERE lower(ht.custom_domain) = ${hostCustomDomain}
+          AND ht.custom_domain_verified_at IS NOT NULL
+          AND ht.id <> ${decoded.tenantId}::uuid
       )`
     : sql<boolean>`false`;
 
