@@ -1001,7 +1001,7 @@ export default function StudentsView({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                <div className="flex items-center gap-2 flex-wrap max-w-full">
                   {canManageAcademics && (
                     <Button
                       variant="outlined"
