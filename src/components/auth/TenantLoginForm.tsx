@@ -77,30 +77,30 @@ export default function TenantLoginForm({
     }
   }
 
+  const inputClass =
+    "w-full h-11 sm:h-12 px-3.5 rounded-[12px] sm:rounded-[14px] bg-md-surface-container-lowest border border-md-outline-variant focus:border-md-primary focus:ring-3 focus:ring-md-primary/15 text-sm font-mono text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none transition-all";
+
   return (
-    <div className="min-h-screen m3-expressive-canvas flex items-center justify-center p-4 sm:p-6">
-      <div className="max-w-4xl w-full bg-md-surface-container-lowest border-0 shadow-(--md-elevation-3) rounded-[28px] sm:rounded-[32px] overflow-hidden grid grid-cols-1 lg:grid-cols-12 md-anim-rise">
-        {/* Left 6 Cols (below Sign-In on mobile so phone users can log in immediately) */}
-        <div className="order-last lg:order-first lg:col-span-6 p-6 sm:p-9 flex flex-col justify-between gap-8 lg:border-r border-md-divider">
+    <div className="min-h-dvh m3-expressive-canvas flex items-center justify-center p-4 sm:p-8 overscroll-none">
+      <div className="max-w-md lg:max-w-4xl w-full bg-md-surface-container-lowest border-0 shadow-(--md-elevation-3) rounded-[28px] lg:rounded-[32px] overflow-hidden grid grid-cols-1 lg:grid-cols-12 md-anim-rise">
+        {/* Left 6 Cols: desktop only for a clean single-screen mobile sign-in */}
+        <div className="hidden lg:flex lg:col-span-6 p-6 sm:p-9 flex-col justify-between gap-8 lg:border-r border-md-divider">
           {/* Top Brand Bar */}
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <BrandLogo
-                logoUrl={brand.logoUrl}
-                alt={brand.displayName}
-                size={44}
-                className="shrink-0 drop-shadow-xs"
-              />
-              <div className="min-w-0">
-                <div className="font-display text-lg font-extrabold text-md-on-surface tracking-tight truncate">
-                  {brand.displayName}
-                </div>
-                <div className="text-xs text-md-on-surface-variant truncate">
-                  {brand.isCustom ? "School Workspace Portal" : "School Operating System"}
-                </div>
+          <div className="flex items-center gap-3 min-w-0">
+            <BrandLogo
+              logoUrl={brand.logoUrl}
+              alt={brand.displayName}
+              size={44}
+              className="shrink-0 drop-shadow-xs"
+            />
+            <div className="min-w-0">
+              <div className="font-display text-lg font-extrabold text-md-on-surface tracking-tight truncate">
+                {brand.displayName}
+              </div>
+              <div className="text-xs text-md-on-surface-variant truncate">
+                {brand.isCustom ? "School Workspace Portal" : "School Operating System"}
               </div>
             </div>
-            <ThemeToggle className="shrink-0" />
           </div>
 
           {/* Minimal Center Statement */}
@@ -156,20 +156,29 @@ export default function TenantLoginForm({
           </div>
         </div>
 
-        {/* Right 6 Cols (first on mobile): Sign-In Form */}
-        <div className="order-first lg:order-last lg:col-span-6 bg-md-surface-container-low p-6 sm:p-9 flex flex-col justify-center border-b lg:border-b-0 border-md-divider">
+        {/* Right 6 Cols: Sign-In Form */}
+        <div className="relative lg:col-span-6 bg-md-surface-container-low p-5 pt-8 sm:p-9 flex flex-col justify-center">
+          <div className="absolute top-3.5 right-3.5 sm:top-5 sm:right-5">
+            <ThemeToggle />
+          </div>
           <form
             onSubmit={handleLogin}
-            className="space-y-5 max-w-sm mx-auto w-full"
+            className="space-y-3.5 sm:space-y-4 max-w-sm mx-auto w-full"
           >
             <div className="text-center">
-              <div className="w-12 h-12 rounded-[16px] bg-md-primary text-md-on-primary shadow-[0_2px_6px_rgba(255,91,31,0.28)] flex items-center justify-center mx-auto mb-3">
+              <BrandLogo
+                logoUrl={brand.logoUrl}
+                alt={brand.displayName}
+                size={40}
+                className="lg:hidden mx-auto mb-2.5 drop-shadow-xs"
+              />
+              <div className="hidden lg:flex w-12 h-12 rounded-[16px] bg-md-primary text-md-on-primary shadow-[0_2px_6px_rgba(255,91,31,0.28)] items-center justify-center mx-auto mb-3">
                 <UserCheck className="w-5 h-5" strokeWidth={2} />
               </div>
-              <h2 className="font-display text-2xl leading-tight font-bold text-md-on-surface">
-                School Sign-In
+              <h2 className="font-display text-[22px] sm:text-[24px] leading-[28px] sm:leading-[30px] font-bold text-md-on-surface">
+                {brand.isCustom ? brand.displayName : "School Sign-In"}
               </h2>
-              <p className="text-sm text-md-on-surface-variant mt-1">
+              <p className="text-xs sm:text-sm text-md-on-surface-variant mt-0.5 sm:mt-1">
                 {boundSlug
                   ? `Workspace: ${boundSlug}.${ROOT_DOMAIN}`
                   : "Enter your school slug, username & password"}
@@ -185,103 +194,107 @@ export default function TenantLoginForm({
               </div>
             )}
 
-            <div className="space-y-4">
-              {!boundSlug && (
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="edu-school-slug"
-                    className="block text-xs font-medium text-md-on-surface-variant"
-                  >
-                    School Workspace Slug
-                  </label>
-                  <input
-                    id="edu-school-slug"
-                    type="text"
-                    required
-                    value={tenantSlug}
-                    onChange={(e) => {
-                      setError("");
-                      setTenantSlug(e.target.value);
-                    }}
-                    placeholder="e.g. alnoor-grammar"
-                    className="w-full h-12 px-3.5 rounded-[14px] bg-md-surface-container-lowest border border-md-outline-variant focus:border-md-primary focus:ring-3 focus:ring-md-primary/15 text-sm font-mono text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none transition-all"
-                  />
-                </div>
-              )}
-
-              <div className="space-y-1.5">
+            {!boundSlug && (
+              <div className="space-y-1">
                 <label
-                  htmlFor="edu-username"
+                  htmlFor="edu-school-slug"
                   className="block text-xs font-medium text-md-on-surface-variant"
                 >
-                  Username
+                  School Workspace Slug
                 </label>
                 <input
-                  id="edu-username"
+                  id="edu-school-slug"
                   type="text"
-                  autoComplete="username"
                   required
-                  value={username}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={tenantSlug}
                   onChange={(e) => {
                     setError("");
-                    setUsername(e.target.value);
+                    setTenantSlug(e.target.value);
                   }}
-                  placeholder="Enter username"
-                  className="w-full h-12 px-3.5 rounded-[14px] bg-md-surface-container-lowest border border-md-outline-variant focus:border-md-primary focus:ring-3 focus:ring-md-primary/15 text-sm font-mono text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none transition-all"
+                  placeholder="e.g. alnoor-grammar"
+                  className={inputClass}
                 />
               </div>
+            )}
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="edu-password"
-                  className="block text-xs font-medium text-md-on-surface-variant"
-                >
-                  Password
-                </label>
-                <div className="relative flex items-center rounded-[14px] bg-md-surface-container-lowest border border-md-outline-variant focus-within:border-md-primary focus-within:ring-3 focus-within:ring-md-primary/15 transition-all">
-                  <input
-                    id="edu-password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="current-password"
-                    required
-                    value={password}
-                    onChange={(e) => {
-                      setError("");
-                      setPassword(e.target.value);
-                    }}
-                    placeholder="Enter password"
-                    className="w-full h-12 pl-3.5 pr-11 bg-transparent text-sm text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none"
-                  />
-                  <button
-                    type="button"
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="border-0 absolute right-2 w-8 h-8 rounded-full flex items-center justify-center text-md-on-surface-variant hover:bg-md-surface-container-high"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="w-4 h-4" strokeWidth={1.8} />
-                    ) : (
-                      <Eye className="w-4 h-4" strokeWidth={1.8} />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <Button
-                type="submit"
-                variant="filled"
-                size="lg"
-                disabled={
-                  loading ||
-                  !username.trim() ||
-                  !password ||
-                  (!boundSlug && !tenantSlug.trim())
-                }
-                className="w-full"
+            <div className="space-y-1">
+              <label
+                htmlFor="edu-username"
+                className="block text-xs font-medium text-md-on-surface-variant"
               >
-                {loading ? "Verifying…" : "Sign In to Workspace"}
-              </Button>
+                Username
+              </label>
+              <input
+                id="edu-username"
+                type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                required
+                value={username}
+                onChange={(e) => {
+                  setError("");
+                  setUsername(e.target.value);
+                }}
+                placeholder="Enter username"
+                className={inputClass}
+              />
             </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="edu-password"
+                className="block text-xs font-medium text-md-on-surface-variant"
+              >
+                Password
+              </label>
+              <div className="relative flex items-center rounded-[12px] sm:rounded-[14px] bg-md-surface-container-lowest border border-md-outline-variant focus-within:border-md-primary focus-within:ring-3 focus-within:ring-md-primary/15 transition-all">
+                <input
+                  id="edu-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(e) => {
+                    setError("");
+                    setPassword(e.target.value);
+                  }}
+                  placeholder="Enter password"
+                  className="w-full h-11 sm:h-12 pl-3.5 pr-11 rounded-[inherit] bg-transparent text-sm text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none"
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="border-0 absolute right-2 w-8 h-8 rounded-full flex items-center justify-center text-md-on-surface-variant hover:bg-md-surface-container-high"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" strokeWidth={1.8} />
+                  ) : (
+                    <Eye className="w-4 h-4" strokeWidth={1.8} />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <Button
+              type="submit"
+              variant="filled"
+              size="lg"
+              disabled={
+                loading ||
+                !username.trim() ||
+                !password ||
+                (!boundSlug && !tenantSlug.trim())
+              }
+              className="w-full"
+            >
+              {loading ? "Verifying…" : "Sign In to Workspace"}
+            </Button>
           </form>
         </div>
       </div>

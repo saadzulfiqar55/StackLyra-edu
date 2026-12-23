@@ -270,7 +270,7 @@ export function PlatformAuthFlow({
   }
 
   return (
-    <div className="min-h-screen m3-expressive-canvas text-md-on-surface flex items-center justify-center p-4 relative">
+    <div className="min-h-dvh m3-expressive-canvas text-md-on-surface flex items-center justify-center p-4 relative overscroll-none">
       <div className="absolute top-4 right-4">
         <ThemeToggle />
       </div>
