@@ -70,29 +70,6 @@ export async function nextFamilyCode(tx: DbTransaction, tenantId: string): Promi
   return `FAM-${String(Number(res.rows[0]?.last_number ?? 1)).padStart(4, "0")}`;
 }
 
-/** Batch-allocates `count` atomic family codes (`FAM-0001`, ...). */
-export async function nextFamilyCodes(
-  tx: DbTransaction,
-  tenantId: string,
-  count: number
-): Promise<string[]> {
-  if (count <= 0) return [];
-  const res = await tx.execute<{ last_number: number }>(sql`
-    INSERT INTO document_sequences (tenant_id, doc_type, prefix, fiscal_year, last_number)
-    VALUES (${tenantId}, 'FAM', 'FAM', 0, ${count})
-    ON CONFLICT (tenant_id, doc_type, fiscal_year)
-    DO UPDATE SET last_number = document_sequences.last_number + ${count}
-    RETURNING last_number
-  `);
-  const endNum = Number(res.rows[0]?.last_number ?? count);
-  const startNum = endNum - count + 1;
-  const out: string[] = [];
-  for (let n = startNum; n <= endNum; n++) {
-    out.push(`FAM-${String(n).padStart(4, "0")}`);
-  }
-  return out;
-}
-
 /**
  * Atomic employee code generator (`EMP-001`, `EMP-002`, ...) seeded from existing
  * `staff_members` rows if the sequence has not been initialized yet.

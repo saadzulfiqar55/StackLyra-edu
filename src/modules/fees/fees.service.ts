@@ -14,10 +14,15 @@ import {
   type FeeFrequency,
   type FeePaymentMode,
 } from "@/db/schema/finance";
-import { classes, enrollments, students } from "@/db/schema/sis";
+import { academicYears, classes, enrollments, students } from "@/db/schema/sis";
+import { users } from "@/db/schema/tenant";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
+import {
+  isValidBankReceiptDataUrl,
+  sanitizeReceiptFilename,
+} from "@/lib/bank-receipt";
 import { formatStudentName } from "@/lib/student-name";
 import {
   claimIdempotencyKey,
@@ -535,6 +540,16 @@ export const FeesService = {
           ];
 
       const itemsForStudent = pendingByStudent.get(enr.studentId) ?? [];
+      // If a fee head is already explicitly scheduled for this billing month (e.g. an editable
+      // admission package tuition or AC charge), don't double-charge it from class defaults.
+      const scheduledSameMonthHeadIds = new Set(
+        itemsForStudent
+          .filter((it) => it.billingMonth === input.billingMonth)
+          .map((it) => it.feeHeadId)
+      );
+      const dedupedCandidateLines = candidateLines.filter(
+        (l) => !scheduledSameMonthHeadIds.has(l.feeHeadId)
+      );
       const allLines: Array<{
         feeHeadId: string;
         description: string;
@@ -542,7 +557,7 @@ export const FeesService = {
         revenueAccountId: string;
         scheduled?: boolean;
       }> = [
-        ...candidateLines,
+        ...dedupedCandidateLines,
         ...itemsForStudent.map((it) => ({
           feeHeadId: it.feeHeadId,
           description: it.description || headMap.get(it.feeHeadId)?.name || "Charge",
@@ -855,6 +870,8 @@ export const FeesService = {
       amountMinor: number;
       paymentMode: FeePaymentMode;
       referenceNo?: string;
+      bankReceiptUrl?: string;
+      bankReceiptName?: string;
       idempotencyKey: string;
     },
     actor: AuthenticatedTenantActor
@@ -922,6 +939,18 @@ export const FeesService = {
       );
     }
 
+    const cleanReceiptUrl = (input.bankReceiptUrl ?? "").trim();
+    if (cleanReceiptUrl && !isValidBankReceiptDataUrl(cleanReceiptUrl)) {
+      throw new DomainError(
+        "INVALID_BANK_RECEIPT",
+        400,
+        "Bank receipt must be a JPG, PNG, WebP image or PDF up to 2 MB."
+      );
+    }
+    const cleanReceiptName = cleanReceiptUrl
+      ? sanitizeReceiptFilename(input.bankReceiptName, cleanReceiptUrl)
+      : "";
+
     const accountMap = await AccountingService.getAccountMap(tx, tenantId);
     const cashOrBankCode = input.paymentMode === "CASH" ? "1010" : "1020";
     const cashOrBankAcc = accountMap.get(cashOrBankCode);
@@ -976,6 +1005,8 @@ export const FeesService = {
         amountMinor,
         paymentMode: input.paymentMode,
         referenceNo: input.referenceNo?.trim() || "",
+        bankReceiptUrl: cleanReceiptUrl,
+        bankReceiptName: cleanReceiptName,
         collectedByUserId: actor.id,
         journalEntryId: journalEntry.id,
         idempotencyKey: claim.key,
@@ -1008,9 +1039,15 @@ export const FeesService = {
       );
     }
 
+    const { bankReceiptUrl: _omitReceiptUrl, ...paymentSummary } = payment;
+    void _omitReceiptUrl;
+
     const resultPayload = {
       replayed: false,
-      payment,
+      payment: {
+        ...paymentSummary,
+        hasBankReceipt: Boolean(payment.bankReceiptUrl),
+      },
       challan: updatedChallan,
     };
 
@@ -1176,7 +1213,17 @@ export const FeesService = {
       metadata: { reversalJournalEntryId: reversalEntry?.id ?? null },
     });
 
-    return { payment: { ...payment, isReversed: true }, challan: updatedChallan, reversalEntry };
+    const { bankReceiptUrl: _omitRevReceipt, ...paymentSummary } = payment;
+    void _omitRevReceipt;
+    return {
+      payment: {
+        ...paymentSummary,
+        isReversed: true,
+        hasBankReceipt: Boolean(payment.bankReceiptUrl),
+      },
+      challan: updatedChallan,
+      reversalEntry,
+    };
   },
 
   async listFeesSnapshot(tx: DbTransaction, tenantId: string) {
@@ -1185,10 +1232,25 @@ export const FeesService = {
       .from(feeHeads)
       .where(eq(feeHeads.tenantId, tenantId));
 
+    const [currentAy] = await tx
+      .select({ id: academicYears.id })
+      .from(academicYears)
+      .where(
+        and(eq(academicYears.tenantId, tenantId), eq(academicYears.isCurrent, true))
+      )
+      .limit(1);
+
     const structures = await tx
       .select()
       .from(classFeeStructures)
-      .where(eq(classFeeStructures.tenantId, tenantId));
+      .where(
+        currentAy
+          ? and(
+              eq(classFeeStructures.tenantId, tenantId),
+              eq(classFeeStructures.academicYearId, currentAy.id)
+            )
+          : eq(classFeeStructures.tenantId, tenantId)
+      );
 
     const discounts = await tx
       .select()
@@ -1223,8 +1285,26 @@ export const FeesService = {
         : [];
 
     const payments = await tx
-      .select()
+      .select({
+        id: feePayments.id,
+        tenantId: feePayments.tenantId,
+        campusId: feePayments.campusId,
+        challanId: feePayments.challanId,
+        studentId: feePayments.studentId,
+        receiptNo: feePayments.receiptNo,
+        amountMinor: feePayments.amountMinor,
+        paymentMode: feePayments.paymentMode,
+        referenceNo: feePayments.referenceNo,
+        hasBankReceipt: sql<boolean>`${feePayments.bankReceiptUrl} <> ''`,
+        bankReceiptName: feePayments.bankReceiptName,
+        collectedByUserId: feePayments.collectedByUserId,
+        collectedByName: users.fullName,
+        collectedAt: feePayments.collectedAt,
+        journalEntryId: feePayments.journalEntryId,
+        isReversed: feePayments.isReversed,
+      })
       .from(feePayments)
+      .leftJoin(users, eq(feePayments.collectedByUserId, users.id))
       .where(eq(feePayments.tenantId, tenantId))
       .orderBy(desc(feePayments.collectedAt))
       .limit(200);
@@ -1245,6 +1325,137 @@ export const FeesService = {
         lines: linesMap.get(c.id) || [],
       })),
       payments,
+    };
+  },
+
+  async getPaymentBankReceipt(
+    tx: DbTransaction,
+    tenantId: string,
+    paymentId: string
+  ) {
+    const [row] = await tx
+      .select({
+        id: feePayments.id,
+        challanId: feePayments.challanId,
+        challanNo: feeChallans.challanNo,
+        studentId: feePayments.studentId,
+        firstName: students.firstName,
+        lastName: students.lastName,
+        receiptNo: feePayments.receiptNo,
+        amountMinor: feePayments.amountMinor,
+        paymentMode: feePayments.paymentMode,
+        referenceNo: feePayments.referenceNo,
+        collectedAt: feePayments.collectedAt,
+        bankReceiptUrl: feePayments.bankReceiptUrl,
+        bankReceiptName: feePayments.bankReceiptName,
+      })
+      .from(feePayments)
+      .innerJoin(feeChallans, eq(feePayments.challanId, feeChallans.id))
+      .innerJoin(students, eq(feePayments.studentId, students.id))
+      .where(
+        and(eq(feePayments.tenantId, tenantId), eq(feePayments.id, paymentId))
+      )
+      .limit(1);
+
+    if (!row) {
+      throw new DomainError("PAYMENT_NOT_FOUND", 404, "Fee payment receipt not found.");
+    }
+
+    return {
+      id: row.id,
+      challanId: row.challanId,
+      challanNo: row.challanNo,
+      studentId: row.studentId,
+      studentName: formatStudentName(row.firstName, row.lastName),
+      receiptNo: row.receiptNo,
+      amountMinor: row.amountMinor,
+      paymentMode: row.paymentMode,
+      referenceNo: row.referenceNo,
+      collectedAt: row.collectedAt,
+      bankReceiptUrl: row.bankReceiptUrl,
+      bankReceiptName: row.bankReceiptName,
+      hasBankReceipt: Boolean(row.bankReceiptUrl),
+    };
+  },
+
+  async attachPaymentBankReceipt(
+    tx: DbTransaction,
+    tenantId: string,
+    paymentId: string,
+    input: { bankReceiptUrl: string; bankReceiptName?: string },
+    actor: AuthenticatedTenantActor
+  ) {
+    const cleanUrl = (input.bankReceiptUrl ?? "").trim();
+    if (cleanUrl && !isValidBankReceiptDataUrl(cleanUrl)) {
+      throw new DomainError(
+        "INVALID_BANK_RECEIPT",
+        400,
+        "Bank receipt must be a JPG, PNG, WebP image or PDF up to 2 MB."
+      );
+    }
+    const cleanName = cleanUrl
+      ? sanitizeReceiptFilename(input.bankReceiptName, cleanUrl)
+      : "";
+
+    // Lock payment row and block modifying bank slip evidence on reversed payments.
+    const [existing] = await tx
+      .select({
+        id: feePayments.id,
+        receiptNo: feePayments.receiptNo,
+        isReversed: feePayments.isReversed,
+      })
+      .from(feePayments)
+      .where(
+        and(eq(feePayments.tenantId, tenantId), eq(feePayments.id, paymentId))
+      )
+      .limit(1)
+      .for("update");
+
+    if (!existing) {
+      throw new DomainError("PAYMENT_NOT_FOUND", 404, "Fee payment receipt not found.");
+    }
+    if (existing.isReversed) {
+      throw new DomainError(
+        "PAYMENT_REVERSED",
+        409,
+        "Cannot modify bank receipt attachments on a reversed payment."
+      );
+    }
+
+    const [updated] = await tx
+      .update(feePayments)
+      .set({
+        bankReceiptUrl: cleanUrl,
+        bankReceiptName: cleanName,
+      })
+      .where(
+        and(eq(feePayments.tenantId, tenantId), eq(feePayments.id, paymentId))
+      )
+      .returning({
+        id: feePayments.id,
+        receiptNo: feePayments.receiptNo,
+        bankReceiptName: feePayments.bankReceiptName,
+      });
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "FEES",
+      action: cleanUrl ? "ATTACH_BANK_RECEIPT" : "REMOVE_BANK_RECEIPT",
+      entityType: "FeePayment",
+      entityId: updated.id,
+      summary: cleanUrl
+        ? `Attached bank receipt (${cleanName}) to ${updated.receiptNo}.`
+        : `Removed bank receipt attachment from ${updated.receiptNo}.`,
+    });
+
+    return {
+      id: updated.id,
+      receiptNo: updated.receiptNo,
+      hasBankReceipt: Boolean(cleanUrl),
+      bankReceiptName: updated.bankReceiptName,
     };
   },
 

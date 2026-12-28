@@ -18,7 +18,7 @@ const CategoryEnum = z.enum([
   "INTERNAL_EVENT",
 ]);
 
-const EventItemSchema = z.object({
+const EventItemBaseSchema = z.object({
   title: z.string().trim().min(2, "Enter a title.").max(120),
   category: CategoryEnum,
   startDate: isoDate,
@@ -28,9 +28,17 @@ const EventItemSchema = z.object({
   isPublic: z.boolean().optional(),
 });
 
-const CreateEventSchema = EventItemSchema.extend({
+const EventItemSchema = EventItemBaseSchema.refine(
+  (d) => d.endDate >= d.startDate,
+  { message: "End date must be on or after start date.", path: ["endDate"] }
+);
+
+const CreateEventSchema = EventItemBaseSchema.extend({
   action: z.literal("CREATE_EVENT").optional(),
   academicYearId: z.string().uuid().nullable().optional(),
+}).refine((d) => d.endDate >= d.startDate, {
+  message: "End date must be on or after start date.",
+  path: ["endDate"],
 });
 
 const BatchCreateSchema = z.object({
@@ -74,7 +82,7 @@ export async function POST(req: NextRequest) {
     "sis:academics:manage",
     "write",
     async ({ tx, actor }) => {
-      const parsed = PostBodySchema.parse(await readJson(req));
+      const parsed = PostBodySchema.parse(await readJson(req, 128 * 1024));
       if (parsed.action === "SEED_PAKISTAN_HOLIDAYS") {
         return CalendarService.seedPakistanHolidays(
           tx,

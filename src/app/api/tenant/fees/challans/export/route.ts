@@ -87,7 +87,7 @@ export async function GET(req: NextRequest) {
               ilike(students.admissionNo, pattern),
               ilike(students.firstName, pattern),
               ilike(students.lastName, pattern),
-              sql`concat_ws(' ', ${students.firstName}, ${students.lastName}) ILIKE ${pattern}`
+              sql`btrim(concat_ws(' ', ${students.firstName}, nullif(nullif(trim(${students.lastName}), ''), '-'))) ILIKE ${pattern}`
             )!
           );
         }
@@ -117,41 +117,39 @@ export async function GET(req: NextRequest) {
     const challanIds = joinedRows.map((r) => r.challan.id);
     const studentIds = Array.from(new Set(joinedRows.map((r) => r.challan.studentId)));
 
-    const [lineRows, enrollmentRows, guardianLinks, classRows, sectionRows] =
-      await Promise.all([
-        tx
-          .select()
-          .from(feeChallanLines)
-          .where(
-            and(
-              eq(feeChallanLines.tenantId, tenantId),
-              inArray(feeChallanLines.challanId, challanIds)
-            )
-          ),
-        tx
-          .select()
-          .from(enrollments)
-          .where(and(eq(enrollments.tenantId, tenantId), inArray(enrollments.studentId, studentIds)))
-          .orderBy(desc(enrollments.createdAt)),
-        tx
-          .select({
-            studentId: studentGuardians.studentId,
-            isPrimary: studentGuardians.isPrimary,
-            fullName: guardians.fullName,
-            phone: guardians.phone,
-            familyCode: guardians.familyCode,
-          })
-          .from(studentGuardians)
-          .innerJoin(guardians, eq(studentGuardians.guardianId, guardians.id))
-          .where(
-            and(
-              eq(studentGuardians.tenantId, tenantId),
-              inArray(studentGuardians.studentId, studentIds)
-            )
-          ),
-        tx.select().from(classes).where(eq(classes.tenantId, tenantId)),
-        tx.select().from(sections).where(eq(sections.tenantId, tenantId)),
-      ]);
+    // Run sequentially on the same transaction client (pg executes one query at a time per client).
+    const lineRows = await tx
+      .select()
+      .from(feeChallanLines)
+      .where(
+        and(
+          eq(feeChallanLines.tenantId, tenantId),
+          inArray(feeChallanLines.challanId, challanIds)
+        )
+      );
+    const enrollmentRows = await tx
+      .select()
+      .from(enrollments)
+      .where(and(eq(enrollments.tenantId, tenantId), inArray(enrollments.studentId, studentIds)))
+      .orderBy(desc(enrollments.createdAt));
+    const guardianLinks = await tx
+      .select({
+        studentId: studentGuardians.studentId,
+        isPrimary: studentGuardians.isPrimary,
+        fullName: guardians.fullName,
+        phone: guardians.phone,
+        familyCode: guardians.familyCode,
+      })
+      .from(studentGuardians)
+      .innerJoin(guardians, eq(studentGuardians.guardianId, guardians.id))
+      .where(
+        and(
+          eq(studentGuardians.tenantId, tenantId),
+          inArray(studentGuardians.studentId, studentIds)
+        )
+      );
+    const classRows = await tx.select().from(classes).where(eq(classes.tenantId, tenantId));
+    const sectionRows = await tx.select().from(sections).where(eq(sections.tenantId, tenantId));
 
     const linesByChallan = new Map<string, typeof lineRows>();
     for (const l of lineRows) {

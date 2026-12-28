@@ -66,7 +66,13 @@ export function defaultAdmissionPackageForClass(
 ): AdmissionFeePackageFormState {
   const base = defaultAdmissionPackageState();
   const next: AdmissionFeePackageFormState = preserveSchedule
-    ? { ...base, ...preserveSchedule }
+    ? {
+        ...base,
+        installments: preserveSchedule.installments,
+        startMonth: preserveSchedule.startMonth,
+        dueDate: preserveSchedule.dueDate,
+        issueFirstVoucherNow: preserveSchedule.issueFirstVoucherNow,
+      }
     : base;
 
   if (!classId) return next;
@@ -111,7 +117,7 @@ function parsePkr(raw: string): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-export function computeAdmissionChargesOnlyPkr(state: AdmissionFeePackageFormState): number {
+function computeAdmissionChargesOnlyPkr(state: AdmissionFeePackageFormState): number {
   return (
     parsePkr(state.admissionFeePkr) +
     parsePkr(state.registrationFeePkr) +
@@ -163,16 +169,22 @@ export default function AdmissionFeePackageFields({
   onResetDefaults?: () => void;
 }) {
   const tuitionPkr = parsePkr(value.tuitionFeePkr);
-  const admissionChargesPkr = computeAdmissionChargesOnlyPkr(value);
-  const totalPkr = tuitionPkr + admissionChargesPkr;
-  const perInst =
-    admissionChargesPkr > 0 ? Math.floor(admissionChargesPkr / value.installments) : 0;
-  const lastInst =
-    admissionChargesPkr > 0
-      ? admissionChargesPkr - perInst * (value.installments - 1)
+  const annualDuesPkr = parsePkr(value.annualDuesPkr);
+  const otherUpfrontPkr =
+    parsePkr(value.admissionFeePkr) +
+    parsePkr(value.registrationFeePkr) +
+    parsePkr(value.acChargesPkr) +
+    parsePkr(value.securityFeePkr);
+  const upfrontTotalPkr = tuitionPkr + otherUpfrontPkr;
+  const totalPkr = upfrontTotalPkr + annualDuesPkr;
+  const annualPerInst =
+    annualDuesPkr > 0 ? Math.floor(annualDuesPkr / value.installments) : 0;
+  const annualLastInst =
+    annualDuesPkr > 0
+      ? annualDuesPkr - annualPerInst * (value.installments - 1)
       : 0;
   const voucherOnePkr =
-    tuitionPkr + (value.installments === 1 ? admissionChargesPkr : perInst);
+    upfrontTotalPkr + (value.installments === 1 ? annualDuesPkr : annualPerInst);
 
   const setNum = (field: keyof AdmissionFeePackageFormState) => (raw: string) => {
     const clean = raw.replace(/[^0-9.]/g, "");
@@ -277,7 +289,7 @@ export default function AdmissionFeePackageFields({
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
           <span className="block text-xs text-md-on-surface-variant font-medium">
-            Admission Charges Plan
+            Annual Dues Installments
           </span>
           <SegmentedButton
             value={String(value.installments)}
@@ -316,6 +328,10 @@ export default function AdmissionFeePackageFields({
         )}
       </div>
 
+      <p className="text-[11px] text-md-on-surface-variant">
+        Only <strong>Annual Dues</strong> are split into installments; Tuition, Admission, Registration, AC Charges &amp; Security Fee are billed in full on Voucher #1.
+      </p>
+
       <div className="flex flex-wrap items-center gap-4 pt-1">
         <label className="inline-flex items-center gap-2 text-xs text-md-on-surface cursor-pointer select-none">
           <Checkbox
@@ -335,7 +351,7 @@ export default function AdmissionFeePackageFields({
               <span className="font-mono text-md-primary">
                 PKR {totalPkr.toLocaleString("en-PK")}
               </span>
-              {value.issueFirstVoucherNow && value.installments > 1 && admissionChargesPkr > 0 && (
+              {value.issueFirstVoucherNow && value.installments > 1 && annualDuesPkr > 0 && (
                 <span className="ml-2 font-normal text-md-on-surface-variant">
                   (Voucher #1 now:{" "}
                   <strong className="font-mono text-md-on-surface">
@@ -346,23 +362,23 @@ export default function AdmissionFeePackageFields({
               )}
             </div>
             <div className="text-md-on-surface-variant">
-              {tuitionPkr > 0 && (
+              {upfrontTotalPkr > 0 && (
                 <span>
-                  Month-1 Tuition: PKR {tuitionPkr.toLocaleString("en-PK")}
-                  {admissionChargesPkr > 0 ? " · " : ""}
+                  Full on {value.startMonth}: PKR {upfrontTotalPkr.toLocaleString("en-PK")}
+                  {annualDuesPkr > 0 ? " · " : value.issueFirstVoucherNow ? ` · Due ${value.dueDate}` : ""}
                 </span>
               )}
-              {admissionChargesPkr > 0 &&
+              {annualDuesPkr > 0 &&
                 (value.installments === 1
-                  ? `Admission charges billed in ${value.startMonth}${
+                  ? `Annual Dues billed in full in ${value.startMonth}${
                       value.issueFirstVoucherNow ? ` · Due ${value.dueDate}` : ""
                     }`
-                  : `Admission charges in ${value.installments} monthly instalments: ${Array.from(
+                  : `Annual Dues in ${value.installments} monthly instalments: ${Array.from(
                       { length: value.installments },
                       (_, i) =>
                         `${addMonthIso(value.startMonth, i)}: PKR ${(i === value.installments - 1
-                          ? lastInst
-                          : perInst
+                          ? annualLastInst
+                          : annualPerInst
                         ).toLocaleString("en-PK")}`
                     ).join(" · ")}`)}
             </div>

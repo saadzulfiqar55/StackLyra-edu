@@ -328,6 +328,8 @@ export const feePayments = pgTable(
     amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
     paymentMode: text("payment_mode").$type<FeePaymentMode>().notNull(),
     referenceNo: text("reference_no").notNull().default(""),
+    bankReceiptUrl: text("bank_receipt_url").notNull().default(""),
+    bankReceiptName: text("bank_receipt_name").notNull().default(""),
     collectedByUserId: uuid("collected_by_user_id").references(() => users.id, {
       onDelete: "set null",
     }),

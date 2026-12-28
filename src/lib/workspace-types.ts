@@ -156,6 +156,8 @@ export interface WorkspaceBootstrapData {
       dueDate: string;
       grossAmountMinor: number;
       discountMinor: number;
+      lateFeeMinor?: number;
+      lateFeeWaivedMinor?: number;
       netPayableMinor: number;
       paidMinor: number;
       balanceMinor: number;
@@ -176,6 +178,9 @@ export interface WorkspaceBootstrapData {
       amountMinor: number;
       paymentMode: string;
       referenceNo: string;
+      hasBankReceipt?: boolean;
+      bankReceiptName?: string;
+      collectedByName?: string | null;
       collectedAt: string;
       isReversed?: boolean;
     }>;

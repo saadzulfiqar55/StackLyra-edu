@@ -36,7 +36,8 @@ export async function GET(req: NextRequest, ctx: Ctx) {
       throw new DomainError("CALENDAR_NOT_FOUND", 404, "Academic calendar not found.");
     }
 
-    const yearName = req.nextUrl.searchParams.get("year")?.trim() || null;
+    const rawYear = req.nextUrl.searchParams.get("year")?.trim() || "";
+    const yearName = rawYear ? rawYear.slice(0, 60) : null;
 
     const payload = await withTenantDb(school.id, async (tx, tenant) =>
       CalendarService.getCalendar(tx, tenant, {

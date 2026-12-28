@@ -5,6 +5,7 @@ import {
   Banknote,
   FileDown,
   FileText,
+  Paperclip,
   Pencil,
   Percent,
   Plus,
@@ -30,6 +31,7 @@ import {
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { formatPkr, fromMinorUnits } from "@/core/money";
 import { formatStudentName } from "@/lib/student-name";
+import { printThermal80mmReceipt } from "@/lib/print/thermal-receipt";
 import { schoolTodayIso } from "@/core/time";
 import {
   schoolInfoFromBootstrap,
@@ -40,6 +42,12 @@ import {
 import FamiliesPanel from "./FamiliesPanel";
 import StudentAccountPanel from "./StudentAccountPanel";
 import LateFinesPanel from "./LateFinesPanel";
+import DefaultersPanel from "./DefaultersPanel";
+import {
+  BankReceiptField,
+  BankReceiptViewerModal,
+  type BankReceiptAttachment,
+} from "./BankReceiptField";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 
 type FeeSubTab = "POS" | "CHALLANS" | "STRUCTURES" | "DEFAULTERS" | "FAMILIES" | "ACCOUNT" | "FINES";
@@ -50,6 +58,7 @@ export default function FeesView({
   onNotify,
   onEnqueueOffline,
   searchJump,
+  onConsumeSearchJump,
 }: {
   data: WorkspaceBootstrapData;
   onReload: () => Promise<void>;
@@ -62,6 +71,7 @@ export default function FeesView({
     label: string;
   }) => void;
   searchJump?: { query: string; nonce: number } | null;
+  onConsumeSearchJump?: () => void;
 }) {
   const [subTab, setSubTab] = useState<FeeSubTab>("POS");
   const [statusFilter, setStatusFilter] = useState("OPEN");
@@ -72,27 +82,44 @@ export default function FeesView({
     setSubTab("POS");
     setStatusFilter("ALL");
     setSearch(searchJump.query);
-  }, [searchJump]);
+    onConsumeSearchJump?.();
+  }, [searchJump, onConsumeSearchJump]);
   const [saving, setSaving] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
 
-  // Fee Collection POS modal
-  const [payChallan, setPayChallan] = useState<
-    WorkspaceBootstrapData["fees"]["challans"][number] | null
-  >(null);
+  // Fee Collection POS modal (accepts both bootstrap challans and older DefaulterChallanRow items)
+  const [payChallan, setPayChallan] = useState<{
+    id: string;
+    challanNo: string;
+    studentId: string;
+    studentName?: string;
+    admissionNo?: string;
+    classSection?: string;
+    balanceMinor: number;
+  } | null>(null);
   const [payAmountPkr, setPayAmountPkr] = useState("");
   const [payMode, setPayMode] = useState<
-    "CASH" | "IBFT" | "BANK_TRANSFER" | "CARD" | "MOBILE_WALLET"
+    "CASH" | "IBFT" | "BANK_TRANSFER" | "CARD" | "CHEQUE" | "MOBILE_WALLET"
   >("CASH");
   const [payRef, setPayRef] = useState("");
+  const [payBankReceipt, setPayBankReceipt] =
+    useState<BankReceiptAttachment | null>(null);
+  const [viewingReceiptPaymentId, setViewingReceiptPaymentId] = useState<
+    string | null
+  >(null);
   const [payIdempotencyKey, setPayIdempotencyKey] = useState("");
   const [receiptModal, setReceiptModal] = useState<{
+    paymentId?: string;
     receiptNo: string;
     challanNo: string;
     studentName: string;
+    admissionNo?: string;
+    classSection?: string;
     amountMinor: number;
     paymentMode: string;
+    referenceNo?: string;
     collectedAt: string;
+    hasBankReceipt?: boolean;
   } | null>(null);
 
   // Edit / Void Challan
@@ -158,11 +185,28 @@ export default function FeesView({
     () => new Map(data.fees.feeHeads.map((h) => [h.id, h])),
     [data.fees.feeHeads]
   );
+  const challanById = useMemo(
+    () => new Map(data.fees.challans.map((c) => [c.id, c])),
+    [data.fees.challans]
+  );
+  const activePayments = useMemo(
+    () => data.fees.payments.filter((p) => !p.isReversed),
+    [data.fees.payments]
+  );
+  const latestPaymentByChallanId = useMemo(() => {
+    const map = new Map<string, WorkspaceBootstrapData["fees"]["payments"][number]>();
+    for (const p of activePayments) {
+      const existing = map.get(p.challanId);
+      if (!existing || (!existing.hasBankReceipt && p.hasBankReceipt)) {
+        map.set(p.challanId, p);
+      }
+    }
+    return map;
+  }, [activePayments]);
 
   const [challansPage, setChallansPage] = useState(1);
   const [challansPageSize, setChallansPageSize] = useState(25);
-  const [defaultersPage, setDefaultersPage] = useState(1);
-  const [defaultersPageSize, setDefaultersPageSize] = useState(25);
+  const [defaultersReloadNonce, setDefaultersReloadNonce] = useState(0);
 
   const visibleChallans = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -198,11 +242,6 @@ export default function FeesView({
     [data.fees.challans]
   );
 
-  const pagedDefaulters = useMemo(() => {
-    const start = (defaultersPage - 1) * defaultersPageSize;
-    return defaulters.slice(start, start + defaultersPageSize);
-  }, [defaulters, defaultersPage, defaultersPageSize]);
-
   const schoolPdfInfo = useMemo(() => schoolInfoFromBootstrap(data), [data]);
 
   function toFallbackChallanPdfItem(
@@ -218,8 +257,8 @@ export default function FeesView({
       status: c.status,
       grossAmountMinor: c.grossAmountMinor,
       discountMinor: c.discountMinor,
-      lateFeeMinor: 0,
-      lateFeeWaivedMinor: 0,
+      lateFeeMinor: c.lateFeeMinor ?? 0,
+      lateFeeWaivedMinor: c.lateFeeWaivedMinor ?? 0,
       netPayableMinor: c.netPayableMinor,
       paidMinor: c.paidMinor,
       balanceMinor: c.balanceMinor,
@@ -375,35 +414,6 @@ export default function FeesView({
     if (ok) onNotify(`Downloaded Challan Register PDF (${visibleChallans.length} challans).`);
   }
 
-  async function handleDownloadDefaultersPdf() {
-    if (defaulters.length === 0) return;
-    const ok = await withPdfModule(
-      (pdf) =>
-        pdf.downloadFeeDefaultersPdf(
-          schoolPdfInfo,
-          defaulters.map((c) => {
-            const stu = studentById.get(c.studentId);
-            return {
-              challanNo: c.challanNo,
-              studentName: stu ? formatStudentName(stu.firstName, stu.lastName) : "Student",
-              admissionNo: stu?.admissionNo ?? "",
-              className: stu?.className ?? "",
-              guardianName: stu?.guardianName ?? "",
-              guardianPhone: stu?.guardianPhone ?? "",
-              billingMonth: c.billingMonth,
-              dueDate: c.dueDate,
-              netPayableMinor: c.netPayableMinor,
-              paidMinor: c.paidMinor,
-              balanceMinor: c.balanceMinor,
-              status: c.status,
-            };
-          })
-        ),
-      onNotify
-    );
-    if (ok) onNotify(`Downloaded Fee Defaulters PDF (${defaulters.length} records).`);
-  }
-
   async function handleGenerateChallans(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -480,6 +490,7 @@ export default function FeesView({
       }
       setVoidingChallan(null);
       await onReload();
+      setDefaultersReloadNonce((n) => n + 1);
       onNotify(
         `Voided ${voidingChallan.challanNo} and posted balanced ledger reversal.`
       );
@@ -500,11 +511,19 @@ export default function FeesView({
       amountPkr: Number(payAmountPkr),
       paymentMode: payMode,
       referenceNo: payRef,
+      ...(payBankReceipt
+        ? {
+            bankReceiptUrl: payBankReceipt.dataUrl,
+            bankReceiptName: payBankReceipt.fileName,
+          }
+        : {}),
       idempotencyKey,
     };
 
     const stu = studentById.get(payChallan.studentId);
-    const stuName = stu ? formatStudentName(stu.firstName, stu.lastName) : "Student";
+    const stuName =
+      payChallan.studentName ||
+      (stu ? formatStudentName(stu.firstName, stu.lastName) : "Student");
 
     setSaving(true);
     try {
@@ -534,27 +553,41 @@ export default function FeesView({
       const json = (await res.json().catch(() => ({}))) as {
         error?: string;
         payment?: {
+          id: string;
           receiptNo: string;
           amountMinor: number;
           paymentMode: string;
           collectedAt: string;
+          hasBankReceipt?: boolean;
         };
       };
       if (!res.ok || !json.payment) {
         onNotify(json.error || `Payment collection failed (HTTP ${res.status}).`);
         return;
       }
+      const submittedRef = payRef.trim();
       setPayChallan(null);
       setPayRef("");
+      setPayBankReceipt(null);
       setReceiptModal({
+        paymentId: json.payment.id,
         receiptNo: json.payment.receiptNo,
         challanNo: payChallan.challanNo,
         studentName: stuName,
+        admissionNo: payChallan.admissionNo ?? stu?.admissionNo,
+        classSection:
+          payChallan.classSection ||
+          (stu
+            ? [stu.className, stu.sectionName].filter(Boolean).join(" · ")
+            : undefined),
         amountMinor: json.payment.amountMinor,
         paymentMode: json.payment.paymentMode,
+        referenceNo: submittedRef || undefined,
         collectedAt: json.payment.collectedAt,
+        hasBankReceipt: json.payment.hasBankReceipt,
       });
       await onReload().catch(() => undefined);
+      setDefaultersReloadNonce((n) => n + 1);
       onNotify(
         `Collected ${formatPkr(json.payment.amountMinor)} (${
           json.payment.receiptNo
@@ -858,6 +891,8 @@ export default function FeesView({
                                 icon={<Banknote className="w-3.5 h-3.5" />}
                                 onClick={() => {
                                   setPayChallan(c);
+                                  setPayBankReceipt(null);
+                                  setPayRef("");
                                   setPayIdempotencyKey(
                                     typeof crypto !== "undefined" && "randomUUID" in crypto
                                       ? `fee-${c.id}-${crypto.randomUUID()}`
@@ -871,6 +906,32 @@ export default function FeesView({
                                 Collect
                               </Button>
                             )}
+                            {(() => {
+                              const linkedPay = latestPaymentByChallanId.get(c.id);
+                              if (!linkedPay) return null;
+                              if (!linkedPay.hasBankReceipt && !canCollectPayments) return null;
+                              return (
+                                <Button
+                                  variant="icon"
+                                  aria-label={
+                                    linkedPay.hasBankReceipt
+                                      ? `View bank receipt for ${c.challanNo}`
+                                      : `Attach bank receipt for ${c.challanNo}`
+                                  }
+                                  title={
+                                    linkedPay.hasBankReceipt
+                                      ? `View Bank Receipt (${linkedPay.bankReceiptName || linkedPay.receiptNo})`
+                                      : "Attach Bank Receipt Slip"
+                                  }
+                                  className={`w-8! h-8! ${
+                                    linkedPay.hasBankReceipt ? "text-md-primary!" : ""
+                                  }`}
+                                  onClick={() => setViewingReceiptPaymentId(linkedPay.id)}
+                                >
+                                  <Paperclip className="w-3.5 h-3.5" />
+                                </Button>
+                              );
+                            })()}
                             {canManageChallans && c.status !== "VOID" && (
                               <Button
                                 variant="icon"
@@ -918,6 +979,130 @@ export default function FeesView({
               itemLabel="challans"
             />
           )}
+        </Card>
+      )}
+
+      {subTab === "POS" && activePayments.length > 0 && (
+        <Card className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-semibold">Recent Collected Receipts</h3>
+              <p className="text-xs text-md-on-surface-variant">
+                Latest fee receipts with attached bank deposit slips &amp; IBFT proofs
+              </p>
+            </div>
+            <StatusChip
+              label={`${activePayments.filter((p) => p.hasBankReceipt).length} with bank receipt`}
+              variant="primary"
+            />
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm md-table">
+              <thead>
+                <tr className="border-b border-md-divider text-xs text-md-on-surface-variant">
+                  <th className="py-2.5 px-3 whitespace-nowrap">Receipt #</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Student</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Challan #</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Mode &amp; Ref</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Amount</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Bank Receipt</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-md-divider/60">
+                {activePayments.slice(0, 15).map((p) => {
+                  const stu = studentById.get(p.studentId);
+                  const ch = challanById.get(p.challanId);
+                  return (
+                    <tr key={p.id}>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="font-mono text-xs font-semibold text-md-primary">
+                          {p.receiptNo}
+                        </div>
+                        <div className="font-mono text-[11px] text-md-on-surface-variant">
+                          {String(p.collectedAt).slice(0, 10)}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 font-medium whitespace-nowrap">
+                        {stu ? formatStudentName(stu.firstName, stu.lastName) : "Student"}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">
+                        {ch?.challanNo ?? "—"}
+                      </td>
+                      <td className="py-2.5 px-3 text-xs whitespace-nowrap">
+                        <span className="font-medium">
+                          {p.paymentMode.replace(/_/g, " ")}
+                        </span>
+                        {p.referenceNo && (
+                          <span className="font-mono text-[11px] text-md-on-surface-variant ml-1.5">
+                            · {p.referenceNo}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-xs font-semibold text-right text-md-success whitespace-nowrap">
+                        {formatPkr(p.amountMinor)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <Button
+                            variant="icon"
+                            size="sm"
+                            aria-label={`Print 80mm receipt ${p.receiptNo}`}
+                            title="Print 80mm Thermal Receipt"
+                            onClick={() =>
+                              printThermal80mmReceipt({
+                                schoolName: schoolPdfInfo.name,
+                                schoolAddress: schoolPdfInfo.address,
+                                schoolPhone: schoolPdfInfo.phone,
+                                receiptNo: p.receiptNo,
+                                challanNo: ch?.challanNo ?? "—",
+                                studentName: stu
+                                  ? formatStudentName(stu.firstName, stu.lastName)
+                                  : "Student",
+                                admissionNo: stu?.admissionNo,
+                                classSection: stu
+                                  ? [stu.className, stu.sectionName]
+                                      .filter(Boolean)
+                                      .join(" · ")
+                                  : undefined,
+                                paymentMode: p.paymentMode,
+                                referenceNo: p.referenceNo || undefined,
+                                amountMinor: p.amountMinor,
+                                collectedAt: String(p.collectedAt),
+                                collectedBy: p.collectedByName || undefined,
+                              })
+                            }
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </Button>
+                          {p.hasBankReceipt ? (
+                            <Button
+                              variant="tonal"
+                              size="sm"
+                              icon={<Paperclip className="w-3.5 h-3.5" />}
+                              onClick={() => setViewingReceiptPaymentId(p.id)}
+                            >
+                              View Slip
+                            </Button>
+                          ) : canCollectPayments ? (
+                            <Button
+                              variant="outlined"
+                              size="sm"
+                              icon={<Paperclip className="w-3.5 h-3.5" />}
+                              onClick={() => setViewingReceiptPaymentId(p.id)}
+                            >
+                              Attach Slip
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-md-on-surface-variant">—</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </Card>
       )}
 
@@ -1273,79 +1458,33 @@ export default function FeesView({
       )}
 
       {subTab === "DEFAULTERS" && (
-        <Card className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-base font-semibold">
-              Fee Defaulters &amp; Pending Receivables
-            </h3>
-            <Button
-              variant="tonal"
-              size="sm"
-              icon={<FileDown className="w-4 h-4" />}
-              disabled={defaulters.length === 0}
-              onClick={handleDownloadDefaultersPdf}
-            >
-              Download Defaulters PDF
-            </Button>
-          </div>
-          {defaulters.length === 0 ? (
-            <EmptyState
-              title="Zero pending fee defaulters"
-              subtitle="All issued fee challans have been settled."
-            />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm md-table">
-                <thead>
-                  <tr className="border-b border-md-divider text-xs text-md-on-surface-variant">
-                    <th className="py-2.5 px-3 whitespace-nowrap">Student</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">Guardian Phone</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">Challan #</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">Due Date</th>
-                    <th className="py-2.5 px-3 text-right whitespace-nowrap">Outstanding</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-md-divider/60">
-                  {pagedDefaulters.map((c) => {
-                    const stu = studentById.get(c.studentId);
-                    return (
-                      <tr key={c.id}>
-                        <td className="py-2.5 px-3 font-medium whitespace-nowrap">
-                          {stu ? formatStudentName(stu.firstName, stu.lastName) : "Student"}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">
-                          {stu?.guardianPhone || "-"}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">
-                          {c.challanNo}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">
-                          {c.dueDate}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-xs font-semibold text-right text-md-error whitespace-nowrap">
-                          {formatPkr(c.balanceMinor)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {defaulters.length > 0 && (
-            <PaginationBar
-              page={defaultersPage}
-              pageSize={defaultersPageSize}
-              total={defaulters.length}
-              onPageChange={setDefaultersPage}
-              onPageSizeChange={(next) => {
-                setDefaultersPageSize(next);
-                setDefaultersPage(1);
-              }}
-              itemLabel="defaulters"
-            />
-          )}
-        </Card>
+        <DefaultersPanel
+          data={data}
+          canCollectPayments={canCollectPayments}
+          reloadNonce={defaultersReloadNonce}
+          onCollectChallan={(defChallan) => {
+            setPayChallan({
+              id: defChallan.id,
+              challanNo: defChallan.challanNo,
+              studentId: defChallan.studentId,
+              studentName: defChallan.studentName,
+              admissionNo: defChallan.admissionNo,
+              classSection: [defChallan.className, defChallan.sectionName]
+                .filter(Boolean)
+                .join(" · "),
+              balanceMinor: defChallan.balanceMinor,
+            });
+            setPayBankReceipt(null);
+            setPayRef("");
+            setPayIdempotencyKey(
+              typeof crypto !== "undefined" && "randomUUID" in crypto
+                ? `fee-${defChallan.id}-${crypto.randomUUID()}`
+                : `fee-${defChallan.id}-${Date.now()}`
+            );
+            setPayAmountPkr(String(fromMinorUnits(defChallan.balanceMinor)));
+          }}
+          onNotify={onNotify}
+        />
       )}
 
       {/* Collect Payment Modal */}
@@ -1356,7 +1495,14 @@ export default function FeesView({
               <h3 className="text-lg font-semibold">
                 Collect Fee ({payChallan.challanNo})
               </h3>
-              <Button variant="icon" aria-label="Close" onClick={() => setPayChallan(null)}>
+              <Button
+                variant="icon"
+                aria-label="Close"
+                onClick={() => {
+                  setPayChallan(null);
+                  setPayBankReceipt(null);
+                }}
+              >
                 <X className="w-4 h-4" />
               </Button>
             </div>
@@ -1384,6 +1530,7 @@ export default function FeesView({
                   { value: "CASH", label: "Cash Counter" },
                   { value: "IBFT", label: "IBFT / Online Bank" },
                   { value: "BANK_TRANSFER", label: "Bank Counter Deposit" },
+                  { value: "CHEQUE", label: "Cheque / Pay Order" },
                   { value: "CARD", label: "Debit / Credit Card" },
                   { value: "MOBILE_WALLET", label: "JazzCash / Easypaisa" },
                 ]}
@@ -1394,8 +1541,20 @@ export default function FeesView({
                 value={payRef}
                 onChange={setPayRef}
               />
+              <BankReceiptField
+                value={payBankReceipt}
+                onChange={setPayBankReceipt}
+                recommended={payMode !== "CASH"}
+                compact
+              />
               <div className="flex justify-end gap-2">
-                <Button variant="text" onClick={() => setPayChallan(null)}>
+                <Button
+                  variant="text"
+                  onClick={() => {
+                    setPayChallan(null);
+                    setPayBankReceipt(null);
+                  }}
+                >
                   Cancel
                 </Button>
                 <Button type="submit" variant="filled" disabled={saving}>
@@ -1452,34 +1611,60 @@ export default function FeesView({
             </div>
             <div
               id="printable-receipt"
-              className="p-4 rounded-xl border border-md-outline-variant bg-md-surface-container-lowest font-mono text-xs space-y-2"
+              className="p-3.5 rounded-xl border border-md-outline-variant bg-md-surface-container-lowest font-mono text-xs space-y-2"
             >
-              <div className="text-center font-bold text-sm">
-                {data.tenant.name}
+              <div className="text-center font-bold text-sm break-words">
+                {schoolPdfInfo.name}
               </div>
               <div className="text-center text-[11px] opacity-80">
                 OFFICIAL FEE RECEIPT
               </div>
               <div className="border-t border-dashed border-md-outline-variant pt-2 space-y-1">
-                <div className="flex justify-between">
-                  <span>Receipt #:</span>
-                  <strong>{receiptModal.receiptNo}</strong>
+                <div className="flex justify-between gap-2">
+                  <span className="shrink-0">Receipt #:</span>
+                  <strong className="text-right break-words min-w-0">
+                    {receiptModal.receiptNo}
+                  </strong>
                 </div>
-                <div className="flex justify-between">
-                  <span>Challan #:</span>
-                  <span>{receiptModal.challanNo}</span>
+                <div className="flex justify-between gap-2">
+                  <span className="shrink-0">Challan #:</span>
+                  <span className="text-right break-words min-w-0">
+                    {receiptModal.challanNo}
+                  </span>
                 </div>
-                <div className="flex justify-between">
-                  <span>Student:</span>
-                  <span>{receiptModal.studentName}</span>
+                <div className="flex justify-between gap-2">
+                  <span className="shrink-0">Student:</span>
+                  <span className="text-right break-words min-w-0">
+                    {receiptModal.studentName}
+                  </span>
                 </div>
-                <div className="flex justify-between">
-                  <span>Mode:</span>
-                  <span>{receiptModal.paymentMode}</span>
+                {receiptModal.classSection && (
+                  <div className="flex justify-between gap-2">
+                    <span className="shrink-0">Class:</span>
+                    <span className="text-right break-words min-w-0">
+                      {receiptModal.classSection}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between gap-2">
+                  <span className="shrink-0">Mode:</span>
+                  <span className="text-right break-words min-w-0">
+                    {receiptModal.paymentMode.replace(/_/g, " ")}
+                  </span>
                 </div>
-                <div className="flex justify-between text-sm font-bold pt-1 border-t border-dashed border-md-outline-variant">
-                  <span>PAID:</span>
-                  <span>{formatPkr(receiptModal.amountMinor)}</span>
+                {receiptModal.referenceNo && (
+                  <div className="flex justify-between gap-2">
+                    <span className="shrink-0">Ref / Slip:</span>
+                    <span className="text-right break-words min-w-0">
+                      {receiptModal.referenceNo}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between gap-2 text-sm font-bold pt-1 border-t border-dashed border-md-outline-variant">
+                  <span className="shrink-0">PAID:</span>
+                  <span className="text-right break-words min-w-0">
+                    {formatPkr(receiptModal.amountMinor)}
+                  </span>
                 </div>
               </div>
             </div>
@@ -1487,6 +1672,19 @@ export default function FeesView({
               <Button variant="text" onClick={() => setReceiptModal(null)}>
                 Close
               </Button>
+              {receiptModal.paymentId && receiptModal.hasBankReceipt && (
+                <Button
+                  variant="outlined"
+                  icon={<Paperclip className="w-4 h-4" />}
+                  onClick={() => {
+                    const pid = receiptModal.paymentId!;
+                    setReceiptModal(null);
+                    setViewingReceiptPaymentId(pid);
+                  }}
+                >
+                  View Bank Slip
+                </Button>
+              )}
               <Button
                 variant="tonal"
                 icon={<FileDown className="w-4 h-4" />}
@@ -1512,13 +1710,39 @@ export default function FeesView({
               <Button
                 variant="filled"
                 icon={<Printer className="w-4 h-4" />}
-                onClick={() => window.print()}
+                onClick={() =>
+                  printThermal80mmReceipt({
+                    schoolName: schoolPdfInfo.name,
+                    schoolAddress: schoolPdfInfo.address,
+                    schoolPhone: schoolPdfInfo.phone,
+                    receiptNo: receiptModal.receiptNo,
+                    challanNo: receiptModal.challanNo,
+                    studentName: receiptModal.studentName,
+                    admissionNo: receiptModal.admissionNo,
+                    classSection: receiptModal.classSection,
+                    paymentMode: receiptModal.paymentMode,
+                    referenceNo: receiptModal.referenceNo,
+                    amountMinor: receiptModal.amountMinor,
+                    collectedAt: receiptModal.collectedAt,
+                    collectedBy: data.actor.fullName,
+                  })
+                }
               >
                 Print 80mm Receipt
               </Button>
             </div>
           </Card>
         </div>
+      )}
+
+      {viewingReceiptPaymentId && (
+        <BankReceiptViewerModal
+          paymentId={viewingReceiptPaymentId}
+          canAttach={canCollectPayments}
+          onClose={() => setViewingReceiptPaymentId(null)}
+          onUpdated={onReload}
+          onNotify={onNotify}
+        />
       )}
 
       <ConfirmDialog

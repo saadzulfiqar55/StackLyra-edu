@@ -23,7 +23,7 @@ export default function SetupPanel({
       <SubjectsCard overview={overview} onChanged={onChanged} onNotify={onNotify} />
       <ClassSubjectsCard data={data} overview={overview} onChanged={onChanged} onNotify={onNotify} />
       {overview.studyGroups.length > 0 && (
-        <StudyGroupStudentsCard data={data} overview={overview} onNotify={onNotify} />
+        <StudyGroupStudentsCard data={data} overview={overview} onChanged={onChanged} onNotify={onNotify} />
       )}
       <GradingCard overview={overview} onChanged={onChanged} onNotify={onNotify} />
     </div>
@@ -389,19 +389,31 @@ function ClassSubjectsCard({
 function StudyGroupStudentsCard({
   data,
   overview,
+  onChanged,
   onNotify,
 }: {
   data: WorkspaceBootstrapData;
   overview: AcademicsOverview;
+  onChanged: () => Promise<void>;
   onNotify: (msg: string) => void;
 }) {
   const classesWithGroups = data.classes.filter((c) => overview.studyGroups.some((g) => g.classId === c.id));
   const [classId, setClassId] = useState(classesWithGroups[0]?.id ?? "");
-  // Local copy so changes show immediately; the workspace reload refreshes it later.
   const [membership, setMembership] = useState<Record<string, string>>(() =>
     Object.fromEntries(data.students.map((s) => [s.id, s.studyGroupId ?? ""]))
   );
   const [busyId, setBusyId] = useState("");
+
+  useEffect(() => {
+    if (classesWithGroups.length > 0 && !classesWithGroups.some((c) => c.id === classId)) {
+      setClassId(classesWithGroups[0].id);
+    }
+  }, [classesWithGroups, classId]);
+
+  useEffect(() => {
+    setMembership(Object.fromEntries(data.students.map((s) => [s.id, s.studyGroupId ?? ""])));
+  }, [data.students]);
+
   const groups = overview.studyGroups.filter((g) => g.classId === classId);
   const roster = data.students.filter((s) => s.classId === classId && s.status === "ACTIVE");
 
@@ -413,6 +425,7 @@ function StudyGroupStudentsCard({
         json: { studyGroupId: groupId || null, studentIds: [studentId] },
       });
       setMembership((prev) => ({ ...prev, [studentId]: groupId }));
+      await onChanged();
     } catch (e) {
       onNotify((e as Error).message);
     } finally {

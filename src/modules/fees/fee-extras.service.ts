@@ -13,11 +13,12 @@ import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
 import { claimIdempotencyKey, completeIdempotencyKey } from "@/core/db/idempotency";
 import { nextDocumentNumber, nextFamilyCode } from "@/core/db/sequences";
-export { nextFamilyCode };
 import { formatStudentName } from "@/lib/student-name";
 import { AccountingService } from "@/modules/accounting/accounting.service";
 import { schoolTodayIso } from "@/core/time";
 import { FeesService } from "./fees.service";
+
+export { nextFamilyCode };
 
 export const FEE_ACCOUNT_CODES = {
   cash: "1010",
@@ -460,9 +461,10 @@ export const FeeExtrasService = {
   },
 
   /**
-   * Schedules a structured Admission Fee Package (Admission Fee, Registration Fee,
-   * Annual Dues, AC Charges, Refundable Security Fee) split into 1, 2, or 3 monthly
-   * instalments, and optionally issues Voucher #1 immediately with a custom due date.
+   * Schedules a structured Admission Fee Package (Monthly Tuition, Admission Fee,
+   * Registration Fee, Annual Dues, AC Charges, Refundable Security Fee).
+   * Only Annual Dues can be split into 1, 2, or 3 monthly instalments; all other
+   * charges are billed in full in `startMonth` (Voucher #1).
    */
   async createAdmissionFeePackage(
     tx: DbTransaction,
@@ -505,11 +507,11 @@ export const FeeExtrasService = {
 
     const tuitionMinor = Math.max(0, Math.round(input.tuitionFeeMinor ?? 0));
     const headSpecs = [
-      { code: "ADMISSION", name: "Admission Fee", accountCode: "4020", minor: Math.max(0, Math.round(input.admissionFeeMinor ?? 0)) },
-      { code: "REGISTRATION", name: "Registration Fee", accountCode: "4020", minor: Math.max(0, Math.round(input.registrationFeeMinor ?? 0)) },
-      { code: "ANNUAL_DUES", name: "Annual Dues", accountCode: "4030", minor: Math.max(0, Math.round(input.annualDuesMinor ?? 0)) },
-      { code: "AC_CHARGES", name: "AC Charges", accountCode: "4030", minor: Math.max(0, Math.round(input.acChargesMinor ?? 0)) },
-      { code: "SECURITY", name: "Security Deposit (refundable)", accountCode: "2030", minor: Math.max(0, Math.round(input.securityFeeMinor ?? 0)) },
+      { code: "ADMISSION", name: "Admission Fee", accountCode: "4020", minor: Math.max(0, Math.round(input.admissionFeeMinor ?? 0)), splitAllowed: false },
+      { code: "REGISTRATION", name: "Registration Fee", accountCode: "4020", minor: Math.max(0, Math.round(input.registrationFeeMinor ?? 0)), splitAllowed: false },
+      { code: "ANNUAL_DUES", name: "Annual Dues", accountCode: "4030", minor: Math.max(0, Math.round(input.annualDuesMinor ?? 0)), splitAllowed: true },
+      { code: "AC_CHARGES", name: "AC Charges", accountCode: "4030", minor: Math.max(0, Math.round(input.acChargesMinor ?? 0)), splitAllowed: false },
+      { code: "SECURITY", name: "Security Deposit (refundable)", accountCode: "2030", minor: Math.max(0, Math.round(input.securityFeeMinor ?? 0)), splitAllowed: false },
     ].filter((h) => h.minor > 0);
 
     if (headSpecs.length === 0 && tuitionMinor === 0) {
@@ -521,7 +523,7 @@ export const FeeExtrasService = {
     }
 
     for (const spec of headSpecs) {
-      if (spec.minor < n * 100) {
+      if (spec.splitAllowed && n > 1 && spec.minor < n * 100) {
         throw new DomainError(
           "INVALID_AMOUNT",
           400,
@@ -617,7 +619,8 @@ export const FeeExtrasService = {
         throw new DomainError("FEE_HEAD_NOT_FOUND", 500, `Fee head ${spec.code} is unavailable.`);
       }
       totalMinor += spec.minor;
-      const parts = splitInstalments(spec.minor, n);
+      const effectivePartsCount = spec.splitAllowed ? n : 1;
+      const parts = splitInstalments(spec.minor, effectivePartsCount);
       for (let i = 0; i < parts.length; i++) {
         toInsert.push({
           tenantId,
@@ -625,7 +628,10 @@ export const FeeExtrasService = {
           feeHeadId: head.id,
           billingMonth: addMonths(input.startMonth, i),
           amountMinor: parts[i],
-          description: n > 1 ? `${spec.name} (instalment ${i + 1} of ${n})` : spec.name,
+          description:
+            effectivePartsCount > 1
+              ? `${spec.name} (instalment ${i + 1} of ${effectivePartsCount})`
+              : spec.name,
           createdByUserId: actor.id,
         });
       }
@@ -656,17 +662,20 @@ export const FeeExtrasService = {
       skippedExisting = gen.skippedExisting > 0 && !challan;
     }
 
-    await appendTenantAuditLog(tx, {
-      tenantId,
-      actorUserId: actor.id,
-      actorName: actor.fullName,
-      actorRole: actor.role,
-      module: "FEES",
-      action: "CREATE_ADMISSION_PACKAGE",
-      entityType: "Student",
-      entityId: stu.id,
-      summary: `Created admission fee package for ${stu.name}: ${totalMinor} paisa across ${n} instalment(s) from ${input.startMonth}${challan ? ` · issued ${challan.challanNo} (due ${challan.dueDate})` : ""}.`,
-    });
+      const annualDuesSplit = headSpecs.some((s) => s.splitAllowed) && n > 1;
+      await appendTenantAuditLog(tx, {
+        tenantId,
+        actorUserId: actor.id,
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        module: "FEES",
+        action: "CREATE_ADMISSION_PACKAGE",
+        entityType: "Student",
+        entityId: stu.id,
+        summary: `Created admission fee package for ${stu.name}: ${totalMinor} paisa${
+          annualDuesSplit ? ` (Annual Dues in ${n} instalments from ${input.startMonth})` : ` for ${input.startMonth}`
+        }${challan ? ` · issued ${challan.challanNo} (due ${challan.dueDate})` : ""}.`,
+      });
 
     return {
       scheduledCount: createdItems.length,
@@ -1044,7 +1053,15 @@ export const FeeExtrasService = {
   async collectFamilyPayment(
     tx: DbTransaction,
     tenantId: string,
-    input: { guardianId: string; amountMinor: number; paymentMode: FeePaymentMode; referenceNo?: string; idempotencyKey: string },
+    input: {
+      guardianId: string;
+      amountMinor: number;
+      paymentMode: FeePaymentMode;
+      referenceNo?: string;
+      bankReceiptUrl?: string;
+      bankReceiptName?: string;
+      idempotencyKey: string;
+    },
     actor: AuthenticatedTenantActor
   ) {
     if (input.paymentMode === "ADVANCE") throw new DomainError("INVALID_MODE", 400, "Choose how the money was paid.");
@@ -1062,9 +1079,13 @@ export const FeeExtrasService = {
     }
     let left = input.amountMinor;
     const receipts: Array<{ challanNo: string; receiptNo: string; amountMinor: number }> = [];
+    let attachedReceipt = false;
     for (const c of detail.challans) {
       if (left <= 0) break;
       const amount = Math.min(left, c.balanceMinor);
+      // Store the bank slip attachment once on the first receipt of the family batch
+      // to avoid duplicating up to 2.85 MB of base64 across every sibling challan row.
+      const attachNow = !attachedReceipt && Boolean(input.bankReceiptUrl);
       const res = (await FeesService.collectFeePayment(
         tx,
         tenantId,
@@ -1073,10 +1094,13 @@ export const FeeExtrasService = {
           amountMinor: amount,
           paymentMode: input.paymentMode,
           referenceNo: input.referenceNo || `Family ${detail.guardian.familyCode}`,
+          bankReceiptUrl: attachNow ? input.bankReceiptUrl : undefined,
+          bankReceiptName: attachNow ? input.bankReceiptName : undefined,
           idempotencyKey: `${input.idempotencyKey}:${c.id}`,
         },
         actor
       )) as { payment?: { receiptNo: string } };
+      if (attachNow) attachedReceipt = true;
       receipts.push({ challanNo: c.challanNo, receiptNo: res.payment?.receiptNo ?? "", amountMinor: amount });
       left -= amount;
     }

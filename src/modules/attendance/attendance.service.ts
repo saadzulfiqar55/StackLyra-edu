@@ -227,6 +227,7 @@ export const AttendanceService = {
         and(
           eq(enrollments.tenantId, tenantId),
           eq(enrollments.sectionId, section.id),
+          eq(enrollments.status, "ENROLLED"),
           inArray(enrollments.studentId, requestedIds)
         )
       );
@@ -316,6 +317,7 @@ export const AttendanceService = {
       month?: string;
       sectionId?: string | null;
       sectionScope: Set<string> | null;
+      includeSensitive?: boolean;
     }
   ): Promise<AttendanceReportPayload> {
     const tenantId = tenant.id;
@@ -470,10 +472,10 @@ export const AttendanceService = {
       return a.rollNumber.localeCompare(b.rollNumber, undefined, { numeric: true });
     });
 
-    // Load primary guardian contact number for each student (single batched query)
+    // Load primary guardian contact number only for roles permitted to view parent PII.
     const studentIds = sortedStudents.map((s) => s.studentId);
     const guardianPhoneByStudent = new Map<string, string>();
-    if (studentIds.length > 0) {
+    if (input.includeSensitive && studentIds.length > 0) {
       const guardianLinks = await tx
         .select({
           studentId: studentGuardians.studentId,

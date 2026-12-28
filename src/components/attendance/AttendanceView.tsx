@@ -82,6 +82,8 @@ function DailyAttendance({
         ),
     [data.students, sectionId]
   );
+  const sectionStudentsRef = useRef(sectionStudents);
+  sectionStudentsRef.current = sectionStudents;
 
   // Hydrate crash-safe local draft or server state for selected section & date
   useEffect(() => {
@@ -92,7 +94,7 @@ function DailyAttendance({
     async function loadSection() {
       setLoadingSection(true);
       setLoadError("");
-      const { attendanceDraftKey } = tenantStorageKeys(data.tenant.id);
+      const { attendanceDraftKey } = tenantStorageKeys(data.tenant.id, data.actor.id);
       const draft = await readDurableTenantSnapshotAsync<{
         sectionId: string;
         date: string;
@@ -109,7 +111,7 @@ function DailyAttendance({
           setRemarks(draft.remarks ?? {});
         } else {
           const init: Record<string, AttendanceStatus> = {};
-          for (const s of sectionStudents) init[s.id] = "PRESENT";
+          for (const s of sectionStudentsRef.current) init[s.id] = "PRESENT";
           setMarks(init);
           setRemarks({});
         }
@@ -143,7 +145,7 @@ function DailyAttendance({
           setIsSubmitted(true);
         } else if (!hasMatchingDraft) {
           const init: Record<string, AttendanceStatus> = {};
-          for (const s of sectionStudents) init[s.id] = "PRESENT";
+          for (const s of sectionStudentsRef.current) init[s.id] = "PRESENT";
           setMarks(init);
           setRemarks({});
           setIsSubmitted(false);
@@ -169,13 +171,13 @@ function DailyAttendance({
       active = false;
       ctrl.abort();
     };
-  }, [sectionId, date, data.tenant.id, sectionStudents]);
+  }, [sectionId, date, data.tenant.id, data.actor.id]);
 
   const updateStudentMark = useCallback(
     (studentId: string, status: AttendanceStatus) => {
       setMarks((prev) => {
         const next = { ...prev, [studentId]: status };
-        const { attendanceDraftKey } = tenantStorageKeys(data.tenant.id);
+        const { attendanceDraftKey } = tenantStorageKeys(data.tenant.id, data.actor.id);
         writeDurableTenantSnapshot(data.tenant.id, attendanceDraftKey, {
           sectionId,
           date,
@@ -185,7 +187,7 @@ function DailyAttendance({
         return next;
       });
     },
-    [data.tenant.id, sectionId, date, remarks]
+    [data.tenant.id, data.actor.id, sectionId, date, remarks]
   );
 
   const updateStudentRemark = useCallback(
@@ -432,6 +434,7 @@ function DailyAttendance({
               <input
                 type="date"
                 aria-label="Attendance date"
+                max={today}
                 value={date}
                 onChange={(e) => e.target.value && setDate(e.target.value)}
                 className="bg-transparent text-xs font-mono font-medium text-md-on-surface outline-none px-1 cursor-pointer"

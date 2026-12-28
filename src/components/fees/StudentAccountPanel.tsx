@@ -93,14 +93,18 @@ export default function StudentAccountPanel({
     return () => abortRef.current?.abort();
   }, [load]);
 
+  const dataRef = React.useRef(data);
+  dataRef.current = data;
+
   useEffect(() => {
     if (!studentId) {
       setAdmPkg(defaultAdmissionPackageState());
       return;
     }
-    const stu = data.students.find((s) => s.id === studentId);
-    setAdmPkg(defaultAdmissionPackageForClass(data, stu?.classId));
-  }, [studentId, data]);
+    const latest = dataRef.current;
+    const stu = latest.students.find((s) => s.id === studentId);
+    setAdmPkg(defaultAdmissionPackageForClass(latest, stu?.classId));
+  }, [studentId]);
 
   async function run(key: string, fn: () => Promise<string>) {
     setBusy(true);
@@ -136,13 +140,15 @@ export default function StudentAccountPanel({
         json: buildAdmissionPackagePayload(admPkg),
       });
       setAdmPkg(defaultAdmissionPackageState());
+      const instNote =
+        res.installments > 1 ? ` · Annual Dues in ${res.installments} inst.` : "";
       if (res.challan) {
-        return `Admission package (${pkr(res.totalMinor)} in ${res.installments} inst.) created · issued ${res.challan.challanNo} (due ${res.challan.dueDate}).`;
+        return `Admission package (${pkr(res.totalMinor)}${instNote}) created · issued ${res.challan.challanNo} (due ${res.challan.dueDate}).`;
       }
       if (res.skippedExisting) {
-        return `Admission package scheduled (${pkr(res.totalMinor)} in ${res.installments} inst.). A challan already existed for that month — void it or generate next month's challan.`;
+        return `Admission package scheduled (${pkr(res.totalMinor)}${instNote}). A challan already existed for that month — void it or generate next month's challan.`;
       }
-      return `Admission package scheduled (${pkr(res.totalMinor)} across ${res.installments} instalment(s)).`;
+      return `Admission package scheduled (${pkr(res.totalMinor)}${instNote}).`;
     });
   }
 
@@ -261,7 +267,7 @@ export default function StudentAccountPanel({
                 <div>
                   <h3 className="text-base font-semibold">Admission Fee Package &amp; Voucher</h3>
                   <p className="text-xs text-md-on-surface-variant">
-                    Configure Admission Fee, Registration Fee, Annual Dues, AC Charges, and Refundable Security Fee — split into 1, 2, or 3 instalments with a custom voucher due date.
+                    Configure Monthly Tuition, Admission Fee, Registration Fee, Annual Dues, AC Charges, and Refundable Security Fee — with optional 2 or 3 instalments for Annual Dues and a custom voucher due date.
                   </p>
                 </div>
               </div>

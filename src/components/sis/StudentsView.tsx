@@ -290,7 +290,7 @@ export default function StudentsView({
     return scopedStudents.filter((s) => {
       if (statusFilter !== "ALL" && s.status !== statusFilter) return false;
       if (q) {
-        const hay = `${s.firstName} ${s.lastName} ${s.admissionNo} ${s.className} ${s.sectionName} ${s.rollNumber} ${s.guardianName} ${s.guardianPhone}`.toLowerCase();
+        const hay = `${formatStudentName(s.firstName, s.lastName, "")} ${s.admissionNo} ${s.className} ${s.sectionName} ${s.rollNumber} ${s.guardianName} ${s.guardianPhone}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1259,7 +1259,7 @@ export default function StudentsView({
                               <Button
                                 variant="icon"
                                 size="sm"
-                                aria-label={`More actions for ${s.firstName}`}
+                                aria-label={`More actions for ${displayName}`}
                                 title="More actions"
                                 onClick={() =>
                                   setOpenRowMenuId((cur) => (cur === s.id ? null : s.id))

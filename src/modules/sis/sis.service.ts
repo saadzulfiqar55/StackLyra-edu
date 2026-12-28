@@ -834,6 +834,7 @@ export const SisService = {
       status?: StudentStatus;
       classId?: string;
       sectionId?: string;
+      studyGroupId?: string | null;
       rollNumber?: string;
       guardian?: {
         fullName?: string;
@@ -917,7 +918,13 @@ export const SisService = {
     }
 
     const reactivating = nextStatus === "ACTIVE" && existing.status !== "ACTIVE";
-    if (input.classId || input.sectionId || input.rollNumber || reactivating) {
+    if (
+      input.classId ||
+      input.sectionId ||
+      input.studyGroupId !== undefined ||
+      input.rollNumber ||
+      reactivating
+    ) {
       const ay = await this.getCurrentAcademicYear(tx, tenantId);
       const [enr] = await tx
         .select()
@@ -968,6 +975,33 @@ export const SisService = {
         }
 
         const classChanged = targetClassId !== enr.classId;
+        let nextStudyGroupId: string | null | undefined = classChanged ? null : undefined;
+        if (input.studyGroupId !== undefined) {
+          if (!input.studyGroupId) {
+            nextStudyGroupId = null;
+          } else {
+            const [sg] = await tx
+              .select({ id: studyGroups.id })
+              .from(studyGroups)
+              .where(
+                and(
+                  eq(studyGroups.tenantId, tenantId),
+                  eq(studyGroups.id, input.studyGroupId),
+                  eq(studyGroups.classId, targetClassId)
+                )
+              )
+              .limit(1);
+            if (!sg) {
+              throw new DomainError(
+                "STUDY_GROUP_NOT_FOUND",
+                400,
+                "Selected study group does not belong to the chosen class."
+              );
+            }
+            nextStudyGroupId = sg.id;
+          }
+        }
+
         await tx
           .update(enrollments)
           .set({
@@ -975,7 +1009,7 @@ export const SisService = {
             classId: targetClassId,
             sectionId: targetSectionId,
             rollNumber: input.rollNumber?.trim() || enr.rollNumber,
-            ...(classChanged ? { studyGroupId: null } : {}),
+            ...(nextStudyGroupId !== undefined ? { studyGroupId: nextStudyGroupId } : {}),
             ...(reactivating ? { status: "ENROLLED" as const } : {}),
           })
           .where(and(eq(enrollments.tenantId, tenantId), eq(enrollments.id, enr.id)));

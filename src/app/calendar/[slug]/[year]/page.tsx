@@ -7,5 +7,11 @@ export default async function SchoolAcademicCalendarYearRoute({
   params: Promise<{ slug: string; year: string }>;
 }) {
   const { slug, year } = await params;
-  return <PublicAcademicCalendarPage slug={slug} initialYear={decodeURIComponent(year)} />;
+  let decodedYear = year;
+  try {
+    decodedYear = decodeURIComponent(year);
+  } catch {
+    decodedYear = year;
+  }
+  return <PublicAcademicCalendarPage slug={slug} initialYear={decodedYear.slice(0, 60)} />;
 }

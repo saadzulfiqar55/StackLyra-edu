@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { hasTenantPermission } from "@/core/auth/permissions";
 import { tenantRoute } from "@/core/http/tenant-route";
 import { isValidBillingMonth, isValidIsoDate } from "@/core/time";
 import { DomainError } from "@/core/db/http-errors";
@@ -42,6 +43,7 @@ export async function GET(req: NextRequest) {
       month: rawMonth,
       sectionId,
       sectionScope: scope,
+      includeSensitive: hasTenantPermission(actor.role, "sis:students:write"),
     });
   });
 }

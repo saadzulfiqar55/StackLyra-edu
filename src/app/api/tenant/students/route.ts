@@ -20,6 +20,7 @@ const OptionalIsoDate = z
 const AdmitStudentSchema = z.object({
   classId: z.string().uuid(),
   sectionId: z.string().uuid(),
+  studyGroupId: z.string().uuid().nullable().optional(),
   firstName: z.string().trim().min(1, "Enter the student's full name.").max(160),
   lastName: z.string().trim().max(80).optional().default(""),
   dateOfBirth: OptionalIsoDate,

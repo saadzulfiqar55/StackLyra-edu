@@ -526,117 +526,6 @@ export function downloadFamilyVoucherPdf(
   );
 }
 
-/** Fee Defaulters Register PDF. */
-export function downloadFeeDefaultersPdf(
-  school: PdfSchoolInfo,
-  rows: Array<{
-    challanNo: string;
-    studentName: string;
-    admissionNo: string;
-    className: string;
-    guardianName: string;
-    guardianPhone: string;
-    billingMonth: string;
-    dueDate: string;
-    netPayableMinor: number;
-    paidMinor: number;
-    balanceMinor: number;
-    status: string;
-  }>
-): void {
-  const totalBalance = rows.reduce((s, r) => s + r.balanceMinor, 0);
-  const totalBilled = rows.reduce((s, r) => s + r.netPayableMinor, 0);
-  const totalPaid = rows.reduce((s, r) => s + r.paidMinor, 0);
-
-  const { doc, cursorY, margin } = createBrandedPdf({
-    orientation: "landscape",
-    school,
-    title: "Fee Defaulters & Pending Receivables Report",
-    subtitle: `${rows.length} unpaid or partially paid challan(s)`,
-  });
-
-  let y = drawKpiStrip(doc, cursorY, margin, [
-    { label: "Pending Challans", value: String(rows.length), accent: "navy" },
-    { label: "Total Net Billed", value: formatPkrPlain(totalBilled), accent: "navy" },
-    { label: "Partial Paid", value: formatPkrPlain(totalPaid), accent: "mint" },
-    { label: "Total Outstanding", value: formatPkrPlain(totalBalance), accent: "red" },
-  ]);
-
-  const body = rows.map((r, i) => [
-    String(i + 1),
-    r.challanNo,
-    r.studentName,
-    r.admissionNo,
-    r.className || "—",
-    r.guardianName || "—",
-    r.guardianPhone || "—",
-    formatMonthShort(r.billingMonth),
-    r.dueDate,
-    formatNumPlain(r.netPayableMinor),
-    formatNumPlain(r.paidMinor),
-    formatNumPlain(r.balanceMinor),
-    r.status,
-  ]);
-
-  body.push([
-    "",
-    "TOTAL",
-    `${rows.length} record(s)`,
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    formatNumPlain(totalBilled),
-    formatNumPlain(totalPaid),
-    formatNumPlain(totalBalance),
-    "",
-  ]);
-
-  y = addBrandedTable(doc, y, margin, {
-    head: [
-      [
-        "#",
-        "Challan #",
-        "Student",
-        "Adm #",
-        "Class",
-        "Guardian",
-        "Phone",
-        "Month",
-        "Due Date",
-        "Net (PKR)",
-        "Paid",
-        "Balance",
-        "Status",
-      ],
-    ],
-    body,
-    styles: { fontSize: 7.5 },
-    columnStyles: {
-      0: { halign: "center", cellWidth: 8 },
-      9: { halign: "right" },
-      10: { halign: "right" },
-      11: { halign: "right", fontStyle: "bold", textColor: PDF_COLORS.red },
-    },
-    didParseCell: (data) => {
-      if (data.section === "body" && data.row.index === body.length - 1) {
-        data.cell.styles.fillColor = PDF_COLORS.sand;
-        data.cell.styles.fontStyle = "bold";
-      }
-    },
-  });
-
-  drawSignatureBlock(doc, y, margin, ["Fee Clerk", "Accountant", "Principal"]);
-  saveBrandedPdf(
-    doc,
-    `Fee-Defaulters-Report-${new Date().toISOString().slice(0, 10)}.pdf`,
-    school.name,
-    "Fee Defaulters Register"
-  );
-}
-
 /** Fee Challans Summary Register PDF. */
 export function downloadChallanRegisterPdf(
   school: PdfSchoolInfo,
@@ -806,5 +695,522 @@ export function downloadStudentAccountPdf(
     `Student-Account-${studentLabel}.pdf`,
     school.name,
     "Student Fee Account Statement"
+  );
+}
+
+export interface CategorizedDefaulterPdfChallanRow {
+  challanNo: string;
+  studentName: string;
+  admissionNo: string;
+  classSection: string;
+  guardianName: string;
+  guardianPhone: string;
+  billingMonth: string;
+  dueDate: string;
+  daysOverdue: number;
+  feeHeadsLabel: string;
+  headDueMinor: number;
+  netPayableMinor: number;
+  paidMinor: number;
+  balanceMinor: number;
+  status: string;
+}
+
+export interface CategorizedDefaulterPdfStudentRow {
+  studentName: string;
+  admissionNo: string;
+  classSection: string;
+  guardianName: string;
+  guardianPhone: string;
+  challanCount: number;
+  monthsLabel: string;
+  oldestDueDate: string;
+  maxDaysOverdue: number;
+  headDueMinor: number;
+  totalBalanceMinor: number;
+}
+
+/**
+ * Tailored A4 Landscape Fee Defaulters PDF for ANY specific fee head
+ * (Tuition, Admission, Registration, Annual Dues, AC Charges, Security, Late Fine, etc.)
+ * or defaulter category (Overdue, Unpaid, Partial, Chronic 2+ Months, Aging 1-30/31-60/60+d),
+ * in either Challan-by-Challan or Student-Summary layout.
+ */
+export function downloadCategorizedDefaultersPdf(
+  school: PdfSchoolInfo,
+  opts: {
+    reportTitle: string;
+    filterSubtitle: string;
+    asOfDate: string;
+    filenameSlug: string;
+    selectedHeadName?: string | null;
+    viewMode: "CHALLAN" | "STUDENT";
+    challanRows?: CategorizedDefaulterPdfChallanRow[];
+    studentRows?: CategorizedDefaulterPdfStudentRow[];
+  }
+): void {
+  const {
+    reportTitle,
+    filterSubtitle,
+    asOfDate,
+    filenameSlug,
+    selectedHeadName,
+    viewMode,
+    challanRows = [],
+    studentRows = [],
+  } = opts;
+
+  const { doc, cursorY, margin } = createBrandedPdf({
+    orientation: "landscape",
+    school,
+    title: reportTitle,
+    subtitle: `${filterSubtitle}  |  As of ${asOfDate}`,
+  });
+
+  if (viewMode === "STUDENT") {
+    const totalChallans = studentRows.reduce((s, r) => s + r.challanCount, 0);
+    const totalHeadDue = studentRows.reduce((s, r) => s + r.headDueMinor, 0);
+    const totalBalance = studentRows.reduce((s, r) => s + r.totalBalanceMinor, 0);
+
+    let y = drawKpiStrip(doc, cursorY, margin, [
+      { label: "Defaulter Students", value: String(studentRows.length), accent: "navy" },
+      { label: "Open Challans", value: String(totalChallans), accent: "amber" },
+      ...(selectedHeadName
+        ? [
+            {
+              label: `${selectedHeadName} Due`,
+              value: formatPkrPlain(totalHeadDue),
+              accent: "orange" as const,
+            },
+          ]
+        : []),
+      {
+        label: selectedHeadName ? "Total Student Arrears" : "Total Outstanding",
+        value: formatPkrPlain(totalBalance),
+        accent: "red",
+      },
+    ]);
+
+    const headRow = selectedHeadName
+      ? [
+          "#",
+          "Student",
+          "Adm #",
+          "Class · Sec",
+          "Guardian",
+          "Phone",
+          "Challans",
+          "Months Owed",
+          "Oldest Due",
+          "Overdue",
+          `${selectedHeadName} (PKR)`,
+          "Total Due (PKR)",
+        ]
+      : [
+          "#",
+          "Student",
+          "Adm #",
+          "Class · Sec",
+          "Guardian",
+          "Phone",
+          "Challans",
+          "Months Owed",
+          "Oldest Due",
+          "Overdue",
+          "Total Due (PKR)",
+        ];
+
+    const body = studentRows.map((r, i) =>
+      selectedHeadName
+        ? [
+            String(i + 1),
+            r.studentName,
+            r.admissionNo,
+            r.classSection || "—",
+            r.guardianName || "—",
+            r.guardianPhone || "—",
+            String(r.challanCount),
+            r.monthsLabel,
+            r.oldestDueDate,
+            r.maxDaysOverdue > 0 ? `${r.maxDaysOverdue}d` : "Current",
+            formatNumPlain(r.headDueMinor),
+            formatNumPlain(r.totalBalanceMinor),
+          ]
+        : [
+            String(i + 1),
+            r.studentName,
+            r.admissionNo,
+            r.classSection || "—",
+            r.guardianName || "—",
+            r.guardianPhone || "—",
+            String(r.challanCount),
+            r.monthsLabel,
+            r.oldestDueDate,
+            r.maxDaysOverdue > 0 ? `${r.maxDaysOverdue}d` : "Current",
+            formatNumPlain(r.totalBalanceMinor),
+          ]
+    );
+
+    body.push(
+      selectedHeadName
+        ? [
+            "",
+            "TOTAL",
+            `${studentRows.length} student(s)`,
+            "",
+            "",
+            "",
+            String(totalChallans),
+            "",
+            "",
+            "",
+            formatNumPlain(totalHeadDue),
+            formatNumPlain(totalBalance),
+          ]
+        : [
+            "",
+            "TOTAL",
+            `${studentRows.length} student(s)`,
+            "",
+            "",
+            "",
+            String(totalChallans),
+            "",
+            "",
+            "",
+            formatNumPlain(totalBalance),
+          ]
+    );
+
+    const lastCol = headRow.length - 1;
+    y = addBrandedTable(doc, y, margin, {
+      head: [headRow],
+      body,
+      styles: { fontSize: 7.2 },
+      columnStyles: {
+        0: { halign: "center", cellWidth: 8 },
+        6: { halign: "center", cellWidth: 14 },
+        9: { halign: "center", cellWidth: 16 },
+        ...(selectedHeadName
+          ? {
+              [lastCol - 1]: { halign: "right", fontStyle: "bold", textColor: PDF_COLORS.orange },
+              [lastCol]: { halign: "right", fontStyle: "bold", textColor: PDF_COLORS.red },
+            }
+          : {
+              [lastCol]: { halign: "right", fontStyle: "bold", textColor: PDF_COLORS.red },
+            }),
+      },
+      didParseCell: (data) => {
+        if (data.section === "body" && data.row.index === body.length - 1) {
+          data.cell.styles.fillColor = PDF_COLORS.sand;
+          data.cell.styles.fontStyle = "bold";
+        }
+      },
+    });
+
+    drawSignatureBlock(doc, y, margin, ["Fee Clerk", "Accountant", "Principal"]);
+    saveBrandedPdf(
+      doc,
+      `${filenameSlug}-Students-${asOfDate}.pdf`,
+      school.name,
+      reportTitle
+    );
+    return;
+  }
+
+  // CHALLAN-LEVEL REPORT
+  const uniqueStudents = new Set(challanRows.map((r) => r.admissionNo || r.studentName)).size;
+  const totalHeadDue = challanRows.reduce((s, r) => s + r.headDueMinor, 0);
+  const totalBalance = challanRows.reduce((s, r) => s + r.balanceMinor, 0);
+  const totalPaid = challanRows.reduce((s, r) => s + r.paidMinor, 0);
+
+  let y = drawKpiStrip(doc, cursorY, margin, [
+    { label: "Students", value: String(uniqueStudents), accent: "navy" },
+    { label: "Open Challans", value: String(challanRows.length), accent: "navy" },
+    ...(selectedHeadName
+      ? [
+          {
+            label: `${selectedHeadName} Due`,
+            value: formatPkrPlain(totalHeadDue),
+            accent: "orange" as const,
+          },
+        ]
+      : [{ label: "Partial Paid", value: formatPkrPlain(totalPaid), accent: "mint" as const }]),
+    {
+      label: selectedHeadName ? "Challan Total Balance" : "Total Outstanding",
+      value: formatPkrPlain(totalBalance),
+      accent: "red",
+    },
+  ]);
+
+  const headRow = selectedHeadName
+    ? [
+        "#",
+        "Challan #",
+        "Student",
+        "Class · Sec",
+        "Guardian & Phone",
+        "Month",
+        "Due Date",
+        "Overdue",
+        `${selectedHeadName} (PKR)`,
+        "Paid",
+        "Challan Bal.",
+        "Status",
+      ]
+    : [
+        "#",
+        "Challan #",
+        "Student",
+        "Class · Sec",
+        "Guardian & Phone",
+        "Fee Heads",
+        "Month",
+        "Due Date",
+        "Overdue",
+        "Paid",
+        "Balance (PKR)",
+        "Status",
+      ];
+
+  const body = challanRows.map((r, i) => {
+    const guardianDisplay = [r.guardianName, r.guardianPhone].filter(Boolean).join("\n") || "—";
+    const overdueDisplay = r.daysOverdue > 0 ? `${r.daysOverdue}d` : "Current";
+    return selectedHeadName
+      ? [
+          String(i + 1),
+          r.challanNo,
+          r.studentName,
+          r.classSection || "—",
+          guardianDisplay,
+          formatMonthShort(r.billingMonth),
+          r.dueDate,
+          overdueDisplay,
+          formatNumPlain(r.headDueMinor),
+          formatNumPlain(r.paidMinor),
+          formatNumPlain(r.balanceMinor),
+          r.status,
+        ]
+      : [
+          String(i + 1),
+          r.challanNo,
+          r.studentName,
+          r.classSection || "—",
+          guardianDisplay,
+          r.feeHeadsLabel || "—",
+          formatMonthShort(r.billingMonth),
+          r.dueDate,
+          overdueDisplay,
+          formatNumPlain(r.paidMinor),
+          formatNumPlain(r.balanceMinor),
+          r.status,
+        ];
+  });
+
+  body.push(
+    selectedHeadName
+      ? [
+          "",
+          "TOTAL",
+          `${challanRows.length} challan(s)`,
+          "",
+          "",
+          "",
+          "",
+          "",
+          formatNumPlain(totalHeadDue),
+          formatNumPlain(totalPaid),
+          formatNumPlain(totalBalance),
+          "",
+        ]
+      : [
+          "",
+          "TOTAL",
+          `${challanRows.length} challan(s)`,
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          formatNumPlain(totalPaid),
+          formatNumPlain(totalBalance),
+          "",
+        ]
+  );
+
+  y = addBrandedTable(doc, y, margin, {
+    head: [headRow],
+    body,
+    styles: { fontSize: 7 },
+    columnStyles: selectedHeadName
+      ? {
+          0: { halign: "center", cellWidth: 8 },
+          7: { halign: "center", cellWidth: 15 },
+          8: { halign: "right", fontStyle: "bold", textColor: PDF_COLORS.orange },
+          9: { halign: "right" },
+          10: { halign: "right", fontStyle: "bold", textColor: PDF_COLORS.red },
+          11: { halign: "center", cellWidth: 16 },
+        }
+      : {
+          0: { halign: "center", cellWidth: 8 },
+          8: { halign: "center", cellWidth: 15 },
+          9: { halign: "right" },
+          10: { halign: "right", fontStyle: "bold", textColor: PDF_COLORS.red },
+          11: { halign: "center", cellWidth: 16 },
+        },
+    didParseCell: (data) => {
+      if (data.section === "body" && data.row.index === body.length - 1) {
+        data.cell.styles.fillColor = PDF_COLORS.sand;
+        data.cell.styles.fontStyle = "bold";
+      }
+    },
+  });
+
+  drawSignatureBlock(doc, y, margin, ["Fee Clerk", "Accountant", "Principal"]);
+  saveBrandedPdf(
+    doc,
+    `${filenameSlug}-${asOfDate}.pdf`,
+    school.name,
+    reportTitle
+  );
+}
+
+/**
+ * Executive Multi-Section Fee Defaulters Summary PDF:
+ * 1) Breakdown by Fee Head (Tuition, Admission, Annual Dues, AC Charges, Security, Late Fine, etc.)
+ * 2) Breakdown by Defaulter Category & Aging (Overdue, Unpaid, Partial, Chronic, 1-30 / 31-60 / 60+d)
+ * 3) Breakdown by Class
+ */
+export function downloadDefaultersMasterSummaryPdf(
+  school: PdfSchoolInfo,
+  opts: {
+    asOfDate: string;
+    totalStudents: number;
+    totalChallans: number;
+    totalOutstandingMinor: number;
+    overdueOutstandingMinor: number;
+    byFeeHead: Array<{
+      name: string;
+      studentCount: number;
+      challanCount: number;
+      billedMinor: number;
+      outstandingMinor: number;
+    }>;
+    byCategory: Array<{
+      label: string;
+      studentCount: number;
+      challanCount: number;
+      outstandingMinor: number;
+    }>;
+    byClass: Array<{
+      className: string;
+      studentCount: number;
+      challanCount: number;
+      overdueMinor: number;
+      outstandingMinor: number;
+    }>;
+  }
+): void {
+  const { doc, cursorY, margin } = createBrandedPdf({
+    orientation: "portrait",
+    school,
+    title: "Master Fee Defaulters Summary Report",
+    subtitle: `Breakdown by Fee Kind, Default Category & Class  |  As of ${opts.asOfDate}`,
+  });
+
+  let y = drawKpiStrip(doc, cursorY, margin, [
+    { label: "Total Defaulters", value: String(opts.totalStudents), accent: "navy" },
+    { label: "Open Challans", value: String(opts.totalChallans), accent: "amber" },
+    { label: "Overdue Balance", value: formatPkrPlain(opts.overdueOutstandingMinor), accent: "orange" },
+    { label: "Total Receivables", value: formatPkrPlain(opts.totalOutstandingMinor), accent: "red" },
+  ]);
+
+  const pct = (part: number, whole: number) =>
+    whole > 0 ? `${Math.round((part / whole) * 1000) / 10}%` : "0%";
+
+  y = drawSectionHeading(doc, y, margin, "1. Defaulters by Fee Head / Charge Kind");
+  y = addBrandedTable(doc, y, margin, {
+    head: [["Fee Head / Kind", "Students", "Challans", "Billed (PKR)", "Outstanding (PKR)", "Share"]],
+    body: [
+      ...opts.byFeeHead.map((h) => [
+        h.name,
+        String(h.studentCount),
+        String(h.challanCount),
+        formatNumPlain(h.billedMinor),
+        formatNumPlain(h.outstandingMinor),
+        pct(h.outstandingMinor, opts.totalOutstandingMinor),
+      ]),
+      [
+        "TOTAL OUTSTANDING",
+        String(opts.totalStudents),
+        String(opts.totalChallans),
+        "—",
+        formatNumPlain(opts.totalOutstandingMinor),
+        "100%",
+      ],
+    ],
+    styles: { fontSize: 8 },
+    columnStyles: {
+      1: { halign: "center", cellWidth: 20 },
+      2: { halign: "center", cellWidth: 20 },
+      3: { halign: "right", cellWidth: 28 },
+      4: { halign: "right", fontStyle: "bold", textColor: PDF_COLORS.red, cellWidth: 32 },
+      5: { halign: "right", cellWidth: 18 },
+    },
+    didParseCell: (data) => {
+      if (data.section === "body" && data.row.index === opts.byFeeHead.length) {
+        data.cell.styles.fillColor = PDF_COLORS.sand;
+        data.cell.styles.fontStyle = "bold";
+      }
+    },
+  });
+
+  y = drawSectionHeading(doc, y, margin, "2. Defaulters by Status & Overdue Aging");
+  y = addBrandedTable(doc, y, margin, {
+    head: [["Defaulter Category", "Students", "Challans", "Outstanding (PKR)", "Share"]],
+    body: opts.byCategory.map((c) => [
+      c.label,
+      String(c.studentCount),
+      String(c.challanCount),
+      formatNumPlain(c.outstandingMinor),
+      pct(c.outstandingMinor, opts.totalOutstandingMinor),
+    ]),
+    styles: { fontSize: 8 },
+    columnStyles: {
+      1: { halign: "center", cellWidth: 22 },
+      2: { halign: "center", cellWidth: 22 },
+      3: { halign: "right", fontStyle: "bold", cellWidth: 34 },
+      4: { halign: "right", cellWidth: 20 },
+    },
+  });
+
+  if (opts.byClass.length > 0) {
+    y = drawSectionHeading(doc, y, margin, "3. Defaulters by Class");
+    y = addBrandedTable(doc, y, margin, {
+      head: [["Class", "Students", "Challans", "Overdue (PKR)", "Total Outstanding (PKR)"]],
+      body: opts.byClass.map((cl) => [
+        cl.className || "Unassigned",
+        String(cl.studentCount),
+        String(cl.challanCount),
+        formatNumPlain(cl.overdueMinor),
+        formatNumPlain(cl.outstandingMinor),
+      ]),
+      styles: { fontSize: 8 },
+      columnStyles: {
+        1: { halign: "center", cellWidth: 22 },
+        2: { halign: "center", cellWidth: 22 },
+        3: { halign: "right", cellWidth: 32 },
+        4: { halign: "right", fontStyle: "bold", textColor: PDF_COLORS.red, cellWidth: 36 },
+      },
+    });
+  }
+
+  drawSignatureBlock(doc, y, margin, ["Accountant", "Principal / School Owner"]);
+  saveBrandedPdf(
+    doc,
+    `Master-Fee-Defaulters-Summary-${opts.asOfDate}.pdf`,
+    school.name,
+    "Master Fee Defaulters Summary"
   );
 }

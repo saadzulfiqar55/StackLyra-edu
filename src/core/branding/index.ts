@@ -18,15 +18,16 @@ export const EMPTY_BRANDING: TenantBranding = {
   brandLogoUrl: "",
 };
 
+import { isValidTypedDataUrl } from "@/lib/bank-receipt";
+
 /** Max serialized data URI length (~215 KB raw image after base64 overhead). */
 export const MAX_BRAND_LOGO_LENGTH = 300_000;
 
-export const SAFE_RASTER_LOGO_RE =
-  /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const LOGO_MIMES = ["image/png", "image/jpeg", "image/webp"] as const;
 
 export function isValidBrandLogoDataUri(value: string): boolean {
   if (value === "") return true;
-  return value.length <= MAX_BRAND_LOGO_LENGTH && SAFE_RASTER_LOGO_RE.test(value);
+  return isValidTypedDataUrl(value, LOGO_MIMES, 225_000, MAX_BRAND_LOGO_LENGTH);
 }
 
 /**

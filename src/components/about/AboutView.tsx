@@ -48,7 +48,7 @@ const FAQS: FaqItem[] = [
     id: "editable-admission-fees",
     question: "Can our office adjust fees or allow 2–3 installments when admitting a student?",
     answer:
-      "Yes. While the online form displays your standard default values, admitting a student from Students or Admissions Inquiries pre-fills all charges (Monthly Tuition, Admission, Registration, Annual Dues, AC Charges, and Refundable Security Fee) as editable fields. You can adjust any amount for scholarships or discounts, split admission charges into 1–3 monthly installments, and choose a custom voucher due date.",
+      "Yes. While the online form displays your standard default values, admitting a student from Students or Admissions Inquiries pre-fills all charges (Monthly Tuition, Admission, Registration, Annual Dues, AC Charges, and Refundable Security Fee) as editable fields. You can adjust any amount for scholarships or discounts, split Annual Dues into 1–3 monthly installments (with other charges billed in full on Voucher #1), and choose a custom voucher due date.",
   },
   {
     id: "a4-hardcopy",

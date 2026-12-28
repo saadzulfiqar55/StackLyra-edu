@@ -120,7 +120,7 @@ async function main() {
         platform_users, platform_audit_logs, billing_webhook_events, tenants,
         rate_limit_buckets, revoked_sessions, _stacklyra_migrations
       FROM stacklyra_app;
-      REVOKE USAGE, SELECT ON SEQUENCE billing_invoice_no_seq FROM stacklyra_app;
+      REVOKE USAGE, SELECT ON SEQUENCE billing_invoice_no_seq, _stacklyra_migrations_id_seq FROM stacklyra_app;
 
       -- Append-only audit logs: tenant code may read & append, never mutate or delete.
       REVOKE UPDATE, DELETE ON tenant_audit_logs FROM stacklyra_app;

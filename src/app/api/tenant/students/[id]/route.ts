@@ -9,9 +9,10 @@ const UpdateStudentSchema = z.object({
   gender: z.enum(["MALE", "FEMALE", "OTHER"]).nullable().optional(),
   bFormNo: z.string().max(40).optional(),
   bloodGroup: z.string().max(10).optional(),
-  status: z.enum(["ACTIVE", "TRANSFERRED", "GRADUATED", "WITHDRAWN"]).optional(),
+  status: z.literal("ACTIVE").optional(),
   classId: z.string().uuid().optional(),
   sectionId: z.string().uuid().optional(),
+  studyGroupId: z.string().uuid().nullable().optional(),
   rollNumber: z.string().max(20).optional(),
   guardian: z
     .object({

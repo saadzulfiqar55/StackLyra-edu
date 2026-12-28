@@ -971,6 +971,7 @@ export default function EduWorkspaceShell({
               onNotify={setSnackbar}
               onEnqueueOffline={enqueueOffline}
               searchJump={feeSearchJump}
+              onConsumeSearchJump={() => setFeeSearchJump(null)}
             />
           )}
           {tab === "attendance" && (

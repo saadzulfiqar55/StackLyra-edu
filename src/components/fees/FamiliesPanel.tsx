@@ -7,6 +7,7 @@ import { hasTenantPermission } from "@/core/auth/permissions";
 import { schoolInfoFromBootstrap, withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import { isAbortError } from "@/components/exams/exam-api";
+import { BankReceiptField, type BankReceiptAttachment } from "./BankReceiptField";
 import {
   COUNTER_MODES,
   feeApi,
@@ -232,6 +233,7 @@ function FamilyDetailCard({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [form, setForm] = useState({ amount: "", mode: "CASH", ref: "" });
+  const [bankReceipt, setBankReceipt] = useState<BankReceiptAttachment | null>(null);
   const [key, setKey] = useState(newIdempotencyKey);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -280,9 +282,24 @@ function FamilyDetailCard({
     try {
       const res = await feeApi<{ receipts: Array<{ challanNo: string; receiptNo: string; amountMinor: number }> }>(
         `/api/tenant/fees/families/${guardianId}/collect`,
-        { method: "POST", json: { amountPkr: amount / 100, paymentMode: form.mode, referenceNo: form.ref || undefined, idempotencyKey: key } }
+        {
+          method: "POST",
+          json: {
+            amountPkr: amount / 100,
+            paymentMode: form.mode,
+            referenceNo: form.ref || undefined,
+            ...(bankReceipt
+              ? {
+                  bankReceiptUrl: bankReceipt.dataUrl,
+                  bankReceiptName: bankReceipt.fileName,
+                }
+              : {}),
+            idempotencyKey: key,
+          },
+        }
       );
       onNotify(`Collected ${pkr(amount)}: ${res.receipts.map((r) => r.receiptNo).join(", ")}.`);
+      setBankReceipt(null);
       setKey(newIdempotencyKey());
       await Promise.all([load(), onChanged()]);
     } catch (e) {
@@ -443,6 +460,12 @@ function FamilyDetailCard({
               <input value={form.ref} maxLength={80} onChange={(e) => setForm({ ...form, ref: e.target.value })} className={`${inputClass} w-full`} />
             </label>
           </div>
+          <BankReceiptField
+            value={bankReceipt}
+            onChange={setBankReceipt}
+            recommended={form.mode !== "CASH"}
+            compact
+          />
           {error && <p className="text-sm text-md-error font-medium" role="alert">{error}</p>}
           <div className="flex justify-end">
             <Button variant="filled" size="sm" disabled={busy} icon={<Wallet className="w-4 h-4" />} onClick={collect}>

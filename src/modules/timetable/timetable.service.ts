@@ -14,7 +14,6 @@ import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
 
 export const DAY_NAMES = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
-export const DEFAULT_WORKING_DAYS = [1, 2, 3, 4, 5, 6];
 const TEACHING_ROLES = ["TEACHER", "PRINCIPAL", "TENANT_OWNER"] as const;
 
 export const toMinutes = (hhmm: string) => {

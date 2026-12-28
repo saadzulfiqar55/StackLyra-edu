@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import dotenv from "dotenv";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { getDb, createPgPool } from "../src/db";
 import { plans, tenants } from "../src/db/schema/platform";
 import { campuses, users } from "../src/db/schema/tenant";
-import { academicYears, classes, sections, students } from "../src/db/schema/sis";
+import { academicYears, classes, students } from "../src/db/schema/sis";
+import { academicCalendarEvents } from "../src/db/schema/calendar";
 import { accounts, journalEntries, journalLines } from "../src/db/schema/finance";
 import { PlanLimitError, TenantBoundaryError, withTenantDb } from "../src/core/db/tenant-db";
 import { resolveTenantEntitlements } from "../src/core/saas/entitlements";
@@ -78,7 +79,7 @@ async function main() {
       0,
       `RLS Leak: School A saw ${alphaStudents.length} students belonging to School B!`
     );
-    console.log("PASS [1/5] Unfiltered SELECT * under Tenant A returned 0 Tenant B rows.");
+    console.log("PASS [1/9] Unfiltered SELECT * under Tenant A returned 0 Tenant B rows.");
 
     // 3. Cross-tenant INSERT under School A's RLS context MUST fail
     let crossInsertBlocked = false;
@@ -98,7 +99,7 @@ async function main() {
       crossInsertBlocked = true;
     }
     assert.equal(crossInsertBlocked, true, "RLS failed to reject cross-tenant INSERT!");
-    console.log("PASS [2/5] Cross-tenant INSERT rejected by PostgreSQL RLS WITH CHECK.");
+    console.log("PASS [2/9] Cross-tenant INSERT rejected by PostgreSQL RLS WITH CHECK.");
 
     // 4. Unbalanced double-entry journal MUST be rejected by deferred DB trigger
     let unbalancedRejected = false;
@@ -138,7 +139,7 @@ async function main() {
       true,
       "Deferred DB trigger failed to reject unbalanced journal entry!"
     );
-    console.log("PASS [3/5] Unbalanced journal entry rejected by deferred DB trigger.");
+    console.log("PASS [3/9] Unbalanced journal entry rejected by deferred DB trigger.");
 
     // 5. SUSPENDED tenant blocks writes (403) while allowing reads
     const db = getDb();
@@ -171,7 +172,7 @@ async function main() {
       tx.select({ id: users.id }).from(users)
     );
     assert.equal(readableUsers.length, 1, "SUSPENDED tenant blocked read access!");
-    console.log("PASS [4/5] SUSPENDED tenant blocks writes (403) while preserving read access.");
+    console.log("PASS [4/9] SUSPENDED tenant blocks writes (403) while preserving read access.");
 
     // 6. Verify PlanLimitError shape exists
     const quotaErr = new PlanLimitError("PLAN_LIMIT_REACHED", {
@@ -180,7 +181,7 @@ async function main() {
       limit: 300,
     });
     assert.equal(quotaErr.code, "PLAN_LIMIT_REACHED");
-    console.log("PASS [5/8] PlanLimitError (402) guard verified.");
+    console.log("PASS [5/9] PlanLimitError (402) guard verified.");
 
     // 7. Verify `plans` RLS policy allows stacklyra_app to read plan catalog & resolve GROWTH entitlements
     const { catalogCount, growthEnt } = await withTenantDb(schoolB.tenant.id, async (tx) => {
@@ -189,7 +190,7 @@ async function main() {
       return { catalogCount: planRows.length, growthEnt: ent };
     });
     assert.ok(catalogCount >= 3, `Expected >= 3 plans under stacklyra_app RLS, got ${catalogCount}`);
-    console.log(`PASS [6/8] stacklyra_app can read public.plans catalog (${catalogCount} plans).`);
+    console.log(`PASS [6/9] stacklyra_app can read public.plans catalog (${catalogCount} plans).`);
 
     assert.equal(
       growthEnt.planCode,
@@ -202,7 +203,7 @@ async function main() {
       growthEnt.maxStudents === null || growthEnt.maxStudents >= 1000,
       `GROWTH tenant maxStudents should be >= 1000, got ${growthEnt.maxStudents}`
     );
-    console.log("PASS [7/8] GROWTH tenant resolves real plan entitlements under stacklyra_app.");
+    console.log("PASS [7/9] GROWTH tenant resolves real plan entitlements under stacklyra_app.");
 
     // 8. Verify host parsing for Vercel shared hosts vs tenant subdomains vs custom domains
     const vercelHost = parseHostHeader("stack-lyra-edu.vercel.app");
@@ -219,11 +220,58 @@ async function main() {
     assert.equal(customHost.kind, "tenant");
     assert.equal(customHost.slug, null);
     assert.equal(customHost.customDomain, "portal.school.edu.pk");
-    console.log("PASS [8/8] Host header parser handles Vercel, subdomain, and custom domains cleanly.");
+    console.log("PASS [8/9] Host header parser handles Vercel, subdomain, and custom domains cleanly.");
 
-    // Check sections & unused imports clean
-    void sections;
-    void sql;
+    // 9. Verify academic_calendar_events RLS isolation & CHECK constraint under stacklyra_app
+    await withTenantDb(
+      schoolB.tenant.id,
+      async (tx, tenant) => {
+        await tx.insert(academicCalendarEvents).values({
+          tenantId: tenant.id,
+          title: "Beta Internal Staff Meeting",
+          category: "TEACHER_MEETING",
+          startDate: "2026-12-29",
+          endDate: "2026-12-29",
+          isDayOff: false,
+          isPublic: false,
+        });
+      },
+      { mode: "write" }
+    );
+    const alphaCalendarRows = await withTenantDb(schoolA.tenant.id, async (tx) =>
+      tx.select({ id: academicCalendarEvents.id }).from(academicCalendarEvents)
+    );
+    assert.equal(
+      alphaCalendarRows.length,
+      0,
+      `RLS Leak: School A saw ${alphaCalendarRows.length} calendar events belonging to School B!`
+    );
+    let internalPublicRejected = false;
+    try {
+      await withTenantDb(
+        schoolB.tenant.id,
+        async (tx, tenant) => {
+          await tx.insert(academicCalendarEvents).values({
+            tenantId: tenant.id,
+            title: "Disallowed Public Staff Meeting",
+            category: "TEACHER_MEETING",
+            startDate: "2026-12-30",
+            endDate: "2026-12-30",
+            isDayOff: false,
+            isPublic: true,
+          });
+        },
+        { mode: "write" }
+      );
+    } catch {
+      internalPublicRejected = true;
+    }
+    assert.equal(
+      internalPublicRejected,
+      true,
+      "DB CHECK constraint failed to reject TEACHER_MEETING with is_public=true!"
+    );
+    console.log("PASS [9/9] academic_calendar_events enforces RLS isolation and private-category DB CHECK.");
   } finally {
     // Cleanup temporary test tenants using migration pool
     const cleanupPool = createPgPool(migrationUrl);

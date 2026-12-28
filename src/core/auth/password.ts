@@ -120,7 +120,3 @@ const DUMMY_HASH =
 export async function burnPasswordCheck(plain: string): Promise<void> {
   await verifyPassword(plain || "x", DUMMY_HASH);
 }
-
-export function hashOpaqueToken(token: string): string {
-  return crypto.createHash("sha256").update(token).digest("hex");
-}

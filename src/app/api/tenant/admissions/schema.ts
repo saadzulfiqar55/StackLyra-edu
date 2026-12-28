@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isValidIsoDate } from "@/core/time";
+import { isValidTypedDataUrl } from "@/lib/bank-receipt";
 
 const phone = z.string().trim().min(7, "Enter a valid phone number.").max(30).regex(/^[0-9+\-\s()]+$/, "Enter a valid phone number.");
 const optionalPhone = z
@@ -9,12 +10,15 @@ const optionalPhone = z
   .refine((v) => v === "" || (v.replace(/\D/g, "").length >= 7 && /^[0-9+\-\s()]+$/.test(v)), "Enter a valid contact number.")
   .optional();
 const isoDate = z.string().refine(isValidIsoDate, "Use a valid calendar date.");
-const SAFE_PHOTO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const PHOTO_MIMES = ["image/png", "image/jpeg", "image/webp"] as const;
 const optionalPhoto = z
   .string()
   .trim()
   .max(180_000, "Student picture is too large (max ~100 KB after optimization).")
-  .refine((v) => v === "" || SAFE_PHOTO_RE.test(v), "Picture must be a valid PNG, JPEG, or WebP image.")
+  .refine(
+    (v) => v === "" || isValidTypedDataUrl(v, PHOTO_MIMES, 135_000, 180_000),
+    "Picture must be a valid PNG, JPEG, or WebP image."
+  )
   .optional();
 
 export const InquiryBody = z.object({

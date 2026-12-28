@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, or } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import {
   academicCalendarEvents,
@@ -281,7 +281,16 @@ export const CalendarService = {
       .where(
         and(
           eq(academicCalendarEvents.tenantId, tenantId),
-          options.publicOnly ? eq(academicCalendarEvents.isPublic, true) : undefined
+          options.publicOnly ? eq(academicCalendarEvents.isPublic, true) : undefined,
+          activeYear
+            ? or(
+                eq(academicCalendarEvents.academicYearId, activeYear.id),
+                and(
+                  gte(academicCalendarEvents.endDate, activeYear.startDate),
+                  lte(academicCalendarEvents.startDate, activeYear.endDate)
+                )
+              )
+            : undefined
         )
       )
       .orderBy(asc(academicCalendarEvents.startDate), asc(academicCalendarEvents.title));
@@ -293,13 +302,10 @@ export const CalendarService = {
             return false;
           }
         }
-        if (!activeYear) return true;
-        if (ev.academicYearId === activeYear.id) return true;
-        // Include events whose date range overlaps the active academic year
-        return ev.endDate >= activeYear.startDate && ev.startDate <= activeYear.endDate;
+        return true;
       })
-      .map((ev) => ({
-        id: ev.id,
+      .map((ev, idx) => ({
+        id: options.publicOnly ? `ev-${idx + 1}` : ev.id,
         source: "CALENDAR",
         title: ev.title,
         category: ev.category,
@@ -311,6 +317,7 @@ export const CalendarService = {
       }));
 
     // 2. Live Exam Terms & Dated Papers created through the Exams portal
+    // Public calendar only exposes PUBLISHED exam terms (never unpublished DRAFT exams).
     const termRows = activeYear
       ? await tx
           .select()
@@ -318,14 +325,20 @@ export const CalendarService = {
           .where(
             and(
               eq(examTerms.tenantId, tenantId),
-              eq(examTerms.academicYearId, activeYear.id)
+              eq(examTerms.academicYearId, activeYear.id),
+              options.publicOnly ? eq(examTerms.status, "PUBLISHED") : undefined
             )
           )
           .orderBy(asc(examTerms.startDate), asc(examTerms.displayOrder), asc(examTerms.name))
       : await tx
           .select()
           .from(examTerms)
-          .where(eq(examTerms.tenantId, tenantId))
+          .where(
+            and(
+              eq(examTerms.tenantId, tenantId),
+              options.publicOnly ? eq(examTerms.status, "PUBLISHED") : undefined
+            )
+          )
           .orderBy(asc(examTerms.startDate), asc(examTerms.displayOrder), asc(examTerms.name));
 
     const termIds = termRows.map((t) => t.id);
@@ -357,12 +370,14 @@ export const CalendarService = {
 
     const papersByTerm = new Map<string, CalendarExamPaperBrief[]>();
     const totalPaperCountByTerm = new Map<string, number>();
+    let publicPaperSeq = 0;
     for (const p of paperRows) {
       totalPaperCountByTerm.set(p.termId, (totalPaperCountByTerm.get(p.termId) ?? 0) + 1);
       if (p.examDate) {
+        publicPaperSeq += 1;
         const list = papersByTerm.get(p.termId) ?? [];
         list.push({
-          id: p.id,
+          id: options.publicOnly ? `paper-${publicPaperSeq}` : p.id,
           examDate: p.examDate,
           className: p.className,
           subjectName: p.subjectName,
@@ -375,6 +390,7 @@ export const CalendarService = {
     }
 
     const examItems: UnifiedCalendarItem[] = [];
+    let publicExamSeq = 0;
     for (const term of termRows) {
       const datedPapers = papersByTerm.get(term.id) ?? [];
       const paperDates = datedPapers.map((p) => p.examDate).sort();
@@ -385,6 +401,7 @@ export const CalendarService = {
       // Only plot exams that have at least a start date or scheduled paper date
       if (!startDate || !endDate) continue;
 
+      publicExamSeq += 1;
       const totalPapers = totalPaperCountByTerm.get(term.id) ?? 0;
       const distinctClasses = Array.from(new Set(datedPapers.map((p) => p.className)));
       const description =
@@ -397,7 +414,7 @@ export const CalendarService = {
           : "Scheduled examination term from Exams portal.";
 
       examItems.push({
-        id: `exam-term:${term.id}`,
+        id: options.publicOnly ? `exam-${publicExamSeq}` : `exam-term:${term.id}`,
         source: "EXAM",
         title: term.name,
         category: "EXAM",
@@ -406,7 +423,7 @@ export const CalendarService = {
         isDayOff: false,
         description,
         isPublic: true,
-        examStatus: term.status,
+        ...(options.publicOnly ? {} : { examStatus: term.status }),
         paperCount: totalPapers,
         papers: datedPapers,
       });
@@ -418,14 +435,23 @@ export const CalendarService = {
       return a.title.localeCompare(b.title);
     });
 
+    const exposedYears = options.publicOnly
+      ? yearRows.map((y) => ({ ...y, id: y.name }))
+      : yearRows;
+    const exposedActiveYear = activeYear
+      ? options.publicOnly
+        ? { ...activeYear, id: activeYear.name }
+        : activeYear
+      : null;
+
     return {
       school,
       settings: {
         publicCalendarEnabled,
         publicCalendarNote: pref?.publicCalendarNote ?? "",
       },
-      academicYears: yearRows,
-      activeYear,
+      academicYears: exposedYears,
+      activeYear: exposedActiveYear,
       events,
     };
   },

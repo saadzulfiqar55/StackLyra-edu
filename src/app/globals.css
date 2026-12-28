@@ -324,8 +324,21 @@ select:-webkit-autofill {
 
 /* Print Rules: 80mm Fee Receipt, A4 Challan, Student ID Card, and /print/* Pages */
 @media print {
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
   body * {
     visibility: hidden;
+  }
+  .md-anim-dialog,
+  .md-anim-fade,
+  .md-anim-rise,
+  .md-anim-sheet {
+    animation: none !important;
+    transform: none !important;
   }
   #printable-receipt,
   #printable-receipt *,
@@ -342,27 +355,60 @@ select:-webkit-autofill {
     display: none !important;
     visibility: hidden !important;
   }
-  #printable-receipt {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 80mm;
+  aside,
+  header {
+    display: none !important;
+  }
+  .print-root {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
     background: #ffffff !important;
     color: #0e1b3d !important;
-    padding: 4mm;
-    font-family: var(--font-mono);
+    padding: 4mm !important;
+  }
+  .print-root * {
+    color: #0e1b3d !important;
+    box-shadow: none !important;
+  }
+  #printable-receipt {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 72mm !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    margin: 0 !important;
+    padding: 2.5mm 2mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-family: "Courier New", Consolas, var(--font-mono), monospace !important;
+    font-size: 10.5px !important;
+    line-height: 1.35 !important;
+    overflow: visible !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
     box-shadow: none !important;
     border: none !important;
+    border-radius: 0 !important;
+  }
+  #printable-receipt * {
+    color: #000000 !important;
+    border-color: #000000 !important;
   }
   #printable-challan,
   #printable-id-card {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
     background: #ffffff !important;
     color: #0e1b3d !important;
-    padding: 8mm;
+    padding: 8mm !important;
     box-shadow: none !important;
   }
 }

@@ -1,10 +1,12 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { hasTenantPermission } from "@/core/auth/permissions";
-import { toApiErrorResponse } from "@/core/db/http-errors";
+import { withAuthenticatedTenantDb } from "@/core/auth/session";
+import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
 import { resolveIdempotencyKey, runIdempotent } from "@/core/db/idempotency";
 import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { toMinorUnits } from "@/core/money";
+import { assertFeatureEnabled } from "@/core/saas/entitlements";
 import { isValidIsoDate } from "@/core/time";
 import { AccountingService } from "@/modules/accounting/accounting.service";
 
@@ -49,60 +51,67 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  let body: Record<string, unknown>;
   try {
-    body = (await readJson(req, 64 * 1024)) as Record<string, unknown>;
+    // Authenticate and enforce tenant write-lock BEFORE reading/parsing request body.
+    const data = await withAuthenticatedTenantDb(
+      { mode: "write" },
+      async ({ tx, actor }) => {
+        await assertFeatureEnabled(tx, actor.tenantId, "ledger", "Growth");
+        const body = (await readJson(req, 64 * 1024)) as Record<string, unknown>;
+
+        if (body?.action === "REVERSE") {
+          if (!hasTenantPermission(actor.role, "accounting:journal:reverse")) {
+            throw new DomainError(
+              "FORBIDDEN",
+              403,
+              "Your role does not have permission to reverse journal entries."
+            );
+          }
+          const parsed = ReverseJournalSchema.parse(body);
+          const entry = await AccountingService.reverseJournalEntry(
+            tx,
+            actor.tenantId,
+            parsed.entryId,
+            parsed.reason,
+            actor,
+            // Fee-generated journals must be reversed via the Fees module (void / payment reversal).
+            { allowedSourceTypes: ["MANUAL_VOUCHER"] }
+          );
+          return { entry };
+        }
+
+        if (!hasTenantPermission(actor.role, "accounting:journal:post")) {
+          throw new DomainError(
+            "FORBIDDEN",
+            403,
+            "Your role does not have permission to post manual journal vouchers."
+          );
+        }
+        const parsed = ManualJournalSchema.parse(body);
+        const idempotencyKey = resolveIdempotencyKey(req, parsed.idempotencyKey);
+        return runIdempotent(tx, actor.tenantId, "MANUAL_JOURNAL", idempotencyKey, 201, async () => {
+          const entry = await AccountingService.postJournalEntry(
+            tx,
+            {
+              tenantId: actor.tenantId,
+              entryDate: parsed.entryDate,
+              description: parsed.description,
+              sourceType: "MANUAL_VOUCHER",
+              lines: parsed.lines.map((l) => ({
+                accountId: l.accountId,
+                debitMinor: toMinorUnits(l.debitPkr),
+                creditMinor: toMinorUnits(l.creditPkr),
+                memo: l.memo,
+              })),
+            },
+            actor
+          );
+          return { entry };
+        });
+      }
+    );
+    return NextResponse.json(data, { status: 201 });
   } catch (err) {
     return toApiErrorResponse(err);
   }
-
-  if (body?.action === "REVERSE") {
-    return tenantRoute(
-      "accounting:journal:reverse",
-      "write",
-      async ({ tx, actor }) => {
-        const parsed = ReverseJournalSchema.parse(body);
-        const entry = await AccountingService.reverseJournalEntry(
-          tx,
-          actor.tenantId,
-          parsed.entryId,
-          parsed.reason,
-          actor,
-          // Fee-generated journals must be reversed via the Fees module (void / payment reversal).
-          { allowedSourceTypes: ["MANUAL_VOUCHER"] }
-        );
-        return { entry };
-      },
-      201
-    );
-  }
-
-  return tenantRoute(
-    "accounting:journal:post",
-    "write",
-    async ({ tx, actor }) => {
-      const parsed = ManualJournalSchema.parse(body);
-      const idempotencyKey = resolveIdempotencyKey(req, parsed.idempotencyKey);
-      return runIdempotent(tx, actor.tenantId, "MANUAL_JOURNAL", idempotencyKey, 201, async () => {
-        const entry = await AccountingService.postJournalEntry(
-          tx,
-          {
-            tenantId: actor.tenantId,
-            entryDate: parsed.entryDate,
-            description: parsed.description,
-            sourceType: "MANUAL_VOUCHER",
-            lines: parsed.lines.map((l) => ({
-              accountId: l.accountId,
-              debitMinor: toMinorUnits(l.debitPkr),
-              creditMinor: toMinorUnits(l.creditPkr),
-              memo: l.memo,
-            })),
-          },
-          actor
-        );
-        return { entry };
-      });
-    },
-    201
-  );
 }
