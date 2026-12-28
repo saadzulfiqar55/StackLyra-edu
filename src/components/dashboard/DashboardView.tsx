@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { hasTenantPermission, type EduPermission } from "@/core/auth/permissions";
+import { formatStudentName } from "@/lib/student-name";
 import {
   AlertCircle,
   CalendarClock,
@@ -593,7 +594,7 @@ export default function DashboardView({
                         </td>
                         <td className="py-3 px-3 font-medium text-md-on-surface whitespace-nowrap">
                           {stu
-                            ? `${stu.firstName} ${stu.lastName}`
+                            ? formatStudentName(stu.firstName, stu.lastName)
                             : "Student"}
                         </td>
                         <td className="py-3 px-3 text-md-on-surface-variant text-xs font-mono whitespace-nowrap">

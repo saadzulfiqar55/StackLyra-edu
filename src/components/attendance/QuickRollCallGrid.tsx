@@ -8,7 +8,7 @@ export interface RollCallStudent {
   id: string;
   name: string;
   rollNumber: string;
-  admissionNo: string;
+  guardianPhone: string;
 }
 
 const ROW_TINT: Record<AttendanceStatus, string> = {
@@ -19,7 +19,7 @@ const ROW_TINT: Record<AttendanceStatus, string> = {
 };
 
 /**
- * Minimalist 2-column Material 3 attendance list with visual parity to
+ * Minimalist single-column Material 3 attendance list with visual parity to
  * the Fee Counter and Student List tables (editorial tonal header strip +
  * flat hairline-separated rows, no card borders around each student).
  */
@@ -37,21 +37,13 @@ export function QuickRollCallGrid({
   return (
     <div className="space-y-1">
       {/* Editorial column header strip matching .md-table thead */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 xl:gap-x-6">
-        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-md-surface-container-low text-[11px] font-semibold uppercase tracking-[0.03em] text-md-on-surface-variant">
-          <span>Roll · Student</span>
-          <span>Attendance</span>
-        </div>
-        {students.length > 1 && (
-          <div className="hidden xl:flex items-center justify-between px-3 py-2 rounded-xl bg-md-surface-container-low text-[11px] font-semibold uppercase tracking-[0.03em] text-md-on-surface-variant">
-            <span>Roll · Student</span>
-            <span>Attendance</span>
-          </div>
-        )}
+      <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-md-surface-container-low text-[11px] font-semibold uppercase tracking-[0.03em] text-md-on-surface-variant">
+        <span>Roll · Student &amp; Contact</span>
+        <span>Attendance</span>
       </div>
 
-      {/* Borderless 2-column hairline rows */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 xl:gap-x-6">
+      {/* Borderless single-column hairline rows */}
+      <div>
         {students.map((s) => {
           const status: AttendanceStatus = marks[s.id] ?? "PRESENT";
           return (
@@ -76,7 +68,7 @@ export function QuickRollCallGrid({
                     {s.name}
                   </div>
                   <div className="text-[11px] font-mono text-md-on-surface-variant truncate">
-                    {s.admissionNo}
+                    {s.guardianPhone || "No parent contact"}
                   </div>
                 </div>
               </button>

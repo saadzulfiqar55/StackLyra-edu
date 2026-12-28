@@ -1,11 +1,15 @@
 "use client";
 
 import React from "react";
+import { RotateCcw } from "lucide-react";
 import { Checkbox, SegmentedButton, StatusChip } from "@/components/ui/m3";
+import { fromMinorUnits } from "@/core/money";
 import { schoolTodayIso } from "@/core/time";
+import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import { inputClass } from "./fee-extras-api";
 
 export interface AdmissionFeePackageFormState {
+  tuitionFeePkr: string;
   admissionFeePkr: string;
   registrationFeePkr: string;
   annualDuesPkr: string;
@@ -27,6 +31,7 @@ export function defaultAdmissionPackageState(): AdmissionFeePackageFormState {
     due.getUTCDate()
   ).padStart(2, "0")}`;
   return {
+    tuitionFeePkr: "",
     admissionFeePkr: "",
     registrationFeePkr: "",
     annualDuesPkr: "",
@@ -40,32 +45,100 @@ export function defaultAdmissionPackageState(): AdmissionFeePackageFormState {
   };
 }
 
+function minorToEditablePkr(minor: number | undefined | null): string {
+  if (!minor || minor <= 0) return "";
+  const pkr = fromMinorUnits(minor);
+  return Number.isInteger(pkr) ? String(pkr) : String(pkr);
+}
+
+/**
+ * Builds an editable AdmissionFeePackageFormState pre-filled with the selected class's
+ * configured Fee Structure defaults (Monthly Tuition, Admission, Registration, Annual Dues,
+ * AC Charges, Security Fee), falling back to school-wide fee-head defaults when set.
+ */
+export function defaultAdmissionPackageForClass(
+  data: Pick<WorkspaceBootstrapData, "classes" | "fees">,
+  classId: string | undefined | null,
+  preserveSchedule?: Pick<
+    AdmissionFeePackageFormState,
+    "installments" | "startMonth" | "dueDate" | "issueFirstVoucherNow"
+  >
+): AdmissionFeePackageFormState {
+  const base = defaultAdmissionPackageState();
+  const next: AdmissionFeePackageFormState = preserveSchedule
+    ? { ...base, ...preserveSchedule }
+    : base;
+
+  if (!classId) return next;
+
+  const cls = data.classes.find((c) => c.id === classId);
+  const headById = new Map(data.fees.feeHeads.map((h) => [h.id, h]));
+  const headByCode = new Map(data.fees.feeHeads.map((h) => [h.code, h]));
+
+  const amountByCode = new Map<string, number>();
+  for (const st of data.fees.structures) {
+    if (st.classId !== classId || st.amountMinor <= 0) continue;
+    const head = headById.get(st.feeHeadId);
+    if (!head) continue;
+    // Prefer MONTHLY for TUITION if multiple frequencies exist
+    if (!amountByCode.has(head.code) || (head.code === "TUITION" && st.frequency === "MONTHLY")) {
+      amountByCode.set(head.code, st.amountMinor);
+    }
+  }
+
+  const getDefaultMinor = (code: string, fallbackMinor = 0): number => {
+    const classVal = amountByCode.get(code);
+    if (classVal && classVal > 0) return classVal;
+    if (fallbackMinor > 0) return fallbackMinor;
+    const headDefault = headByCode.get(code)?.defaultAmountMinor ?? 0;
+    return headDefault > 0 ? headDefault : 0;
+  };
+
+  next.tuitionFeePkr = minorToEditablePkr(
+    getDefaultMinor("TUITION", cls?.monthlyTuitionMinor ?? 0)
+  );
+  next.admissionFeePkr = minorToEditablePkr(getDefaultMinor("ADMISSION"));
+  next.registrationFeePkr = minorToEditablePkr(getDefaultMinor("REGISTRATION"));
+  next.annualDuesPkr = minorToEditablePkr(getDefaultMinor("ANNUAL_DUES"));
+  next.acChargesPkr = minorToEditablePkr(getDefaultMinor("AC_CHARGES"));
+  next.securityFeePkr = minorToEditablePkr(getDefaultMinor("SECURITY"));
+
+  return next;
+}
+
+function parsePkr(raw: string): number {
+  const n = Number(raw || 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+export function computeAdmissionChargesOnlyPkr(state: AdmissionFeePackageFormState): number {
+  return (
+    parsePkr(state.admissionFeePkr) +
+    parsePkr(state.registrationFeePkr) +
+    parsePkr(state.annualDuesPkr) +
+    parsePkr(state.acChargesPkr) +
+    parsePkr(state.securityFeePkr)
+  );
+}
+
 export function computeAdmissionPackageTotalPkr(state: AdmissionFeePackageFormState): number {
-  const vals = [
-    state.admissionFeePkr,
-    state.registrationFeePkr,
-    state.annualDuesPkr,
-    state.acChargesPkr,
-    state.securityFeePkr,
-  ];
-  return vals.reduce((sum, raw) => {
-    const n = Number(raw || 0);
-    return sum + (Number.isFinite(n) && n > 0 ? n : 0);
-  }, 0);
+  return parsePkr(state.tuitionFeePkr) + computeAdmissionChargesOnlyPkr(state);
 }
 
 export function buildAdmissionPackagePayload(state: AdmissionFeePackageFormState) {
+  const tuitionFeePkr = parsePkr(state.tuitionFeePkr);
   return {
-    admissionFeePkr: Math.max(0, Number(state.admissionFeePkr || 0) || 0),
-    registrationFeePkr: Math.max(0, Number(state.registrationFeePkr || 0) || 0),
-    annualDuesPkr: Math.max(0, Number(state.annualDuesPkr || 0) || 0),
-    acChargesPkr: Math.max(0, Number(state.acChargesPkr || 0) || 0),
-    securityFeePkr: Math.max(0, Number(state.securityFeePkr || 0) || 0),
+    tuitionFeePkr,
+    admissionFeePkr: parsePkr(state.admissionFeePkr),
+    registrationFeePkr: parsePkr(state.registrationFeePkr),
+    annualDuesPkr: parsePkr(state.annualDuesPkr),
+    acChargesPkr: parsePkr(state.acChargesPkr),
+    securityFeePkr: parsePkr(state.securityFeePkr),
     installments: state.installments,
     startMonth: state.startMonth,
     dueDate: state.issueFirstVoucherNow ? state.dueDate : undefined,
     issueFirstVoucherNow: state.issueFirstVoucherNow,
-    includeMonthlyTuition: state.includeMonthlyTuition,
+    includeMonthlyTuition: tuitionFeePkr > 0 ? false : state.includeMonthlyTuition,
   };
 }
 
@@ -80,16 +153,26 @@ export default function AdmissionFeePackageFields({
   value,
   onChange,
   compact = false,
+  defaultsLabel,
+  onResetDefaults,
 }: {
   value: AdmissionFeePackageFormState;
   onChange: (next: AdmissionFeePackageFormState) => void;
   compact?: boolean;
+  defaultsLabel?: string;
+  onResetDefaults?: () => void;
 }) {
-  const totalPkr = computeAdmissionPackageTotalPkr(value);
+  const tuitionPkr = parsePkr(value.tuitionFeePkr);
+  const admissionChargesPkr = computeAdmissionChargesOnlyPkr(value);
+  const totalPkr = tuitionPkr + admissionChargesPkr;
   const perInst =
-    totalPkr > 0 ? Math.floor(totalPkr / value.installments) : 0;
+    admissionChargesPkr > 0 ? Math.floor(admissionChargesPkr / value.installments) : 0;
   const lastInst =
-    totalPkr > 0 ? totalPkr - perInst * (value.installments - 1) : 0;
+    admissionChargesPkr > 0
+      ? admissionChargesPkr - perInst * (value.installments - 1)
+      : 0;
+  const voucherOnePkr =
+    tuitionPkr + (value.installments === 1 ? admissionChargesPkr : perInst);
 
   const setNum = (field: keyof AdmissionFeePackageFormState) => (raw: string) => {
     const clean = raw.replace(/[^0-9.]/g, "");
@@ -98,11 +181,42 @@ export default function AdmissionFeePackageFields({
 
   return (
     <div className="space-y-3">
+      {(defaultsLabel || onResetDefaults) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-md-on-surface-variant">
+          <span>
+            {defaultsLabel || "Class fee defaults pre-filled — edit any amount below for this student."}
+          </span>
+          {onResetDefaults && (
+            <button
+              type="button"
+              onClick={onResetDefaults}
+              className="inline-flex items-center gap-1 font-semibold text-md-primary hover:underline cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Reset to defaults</span>
+            </button>
+          )}
+        </div>
+      )}
+
       <div
         className={`grid grid-cols-1 sm:grid-cols-2 ${
-          compact ? "lg:grid-cols-3" : "lg:grid-cols-5"
+          compact ? "lg:grid-cols-3" : "lg:grid-cols-3"
         } gap-2.5`}
       >
+        <label className="block text-xs space-y-1">
+          <span className="text-md-on-surface-variant font-medium">
+            Monthly Tuition Fee (PKR)
+          </span>
+          <input
+            type="text"
+            inputMode="decimal"
+            placeholder="0"
+            value={value.tuitionFeePkr}
+            onChange={(e) => setNum("tuitionFeePkr")(e.target.value)}
+            className={`${inputClass} w-full font-mono`}
+          />
+        </label>
         <label className="block text-xs space-y-1">
           <span className="text-md-on-surface-variant font-medium">Admission Fee (PKR)</span>
           <input
@@ -163,7 +277,7 @@ export default function AdmissionFeePackageFields({
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
           <span className="block text-xs text-md-on-surface-variant font-medium">
-            Payment Plan
+            Admission Charges Plan
           </span>
           <SegmentedButton
             value={String(value.installments)}
@@ -211,44 +325,49 @@ export default function AdmissionFeePackageFields({
           />
           <span>Issue Voucher #1 now (with selected due date)</span>
         </label>
-
-        {value.issueFirstVoucherNow && (
-          <label className="inline-flex items-center gap-2 text-xs text-md-on-surface-variant cursor-pointer select-none">
-            <Checkbox
-              checked={value.includeMonthlyTuition}
-              onChange={(next) => onChange({ ...value, includeMonthlyTuition: next })}
-              ariaLabel="Include monthly tuition on voucher"
-            />
-            <span>Also include monthly class tuition on Voucher #1</span>
-          </label>
-        )}
       </div>
 
       {totalPkr > 0 && (
         <div className="rounded-xl bg-md-surface-container-low px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="space-y-0.5">
             <div className="font-semibold text-md-on-surface">
-              Package Total:{" "}
+              Total Charges:{" "}
               <span className="font-mono text-md-primary">
                 PKR {totalPkr.toLocaleString("en-PK")}
               </span>
+              {value.issueFirstVoucherNow && value.installments > 1 && admissionChargesPkr > 0 && (
+                <span className="ml-2 font-normal text-md-on-surface-variant">
+                  (Voucher #1 now:{" "}
+                  <strong className="font-mono text-md-on-surface">
+                    PKR {voucherOnePkr.toLocaleString("en-PK")}
+                  </strong>
+                  )
+                </span>
+              )}
             </div>
             <div className="text-md-on-surface-variant">
-              {value.installments === 1
-                ? `Single payment billed in ${value.startMonth}${
-                    value.issueFirstVoucherNow ? ` · Due ${value.dueDate}` : ""
-                  }`
-                : `${value.installments} monthly instalments: ${Array.from(
-                    { length: value.installments },
-                    (_, i) =>
-                      `${addMonthIso(value.startMonth, i)}: PKR ${(i === value.installments - 1
-                        ? lastInst
-                        : perInst
-                      ).toLocaleString("en-PK")}`
-                  ).join(" · ")}`}
+              {tuitionPkr > 0 && (
+                <span>
+                  Month-1 Tuition: PKR {tuitionPkr.toLocaleString("en-PK")}
+                  {admissionChargesPkr > 0 ? " · " : ""}
+                </span>
+              )}
+              {admissionChargesPkr > 0 &&
+                (value.installments === 1
+                  ? `Admission charges billed in ${value.startMonth}${
+                      value.issueFirstVoucherNow ? ` · Due ${value.dueDate}` : ""
+                    }`
+                  : `Admission charges in ${value.installments} monthly instalments: ${Array.from(
+                      { length: value.installments },
+                      (_, i) =>
+                        `${addMonthIso(value.startMonth, i)}: PKR ${(i === value.installments - 1
+                          ? lastInst
+                          : perInst
+                        ).toLocaleString("en-PK")}`
+                    ).join(" · ")}`)}
             </div>
           </div>
-          {Number(value.securityFeePkr || 0) > 0 && (
+          {parsePkr(value.securityFeePkr) > 0 && (
             <StatusChip label="Security tracked as Refundable Deposit" variant="success" />
           )}
         </div>

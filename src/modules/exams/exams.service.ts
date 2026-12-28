@@ -18,6 +18,7 @@ import { isValidBrandLogoDataUri } from "@/core/branding";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
 import { AcademicsService } from "@/modules/academics/academics.service";
+import { formatStudentName } from "@/lib/student-name";
 import { SisService } from "@/modules/sis/sis.service";
 import {
   computeClassResults,
@@ -94,7 +95,7 @@ async function classRoster(
   return rows
     .map((r) => ({
       studentId: r.studentId,
-      name: `${r.firstName} ${r.lastName}`.trim(),
+      name: formatStudentName(r.firstName, r.lastName),
       admissionNo: r.admissionNo,
       rollNumber: r.rollNumber,
       sectionId: r.sectionId,

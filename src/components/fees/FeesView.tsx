@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { formatPkr, fromMinorUnits } from "@/core/money";
+import { formatStudentName } from "@/lib/student-name";
 import { schoolTodayIso } from "@/core/time";
 import {
   schoolInfoFromBootstrap,
@@ -48,6 +49,7 @@ export default function FeesView({
   onReload,
   onNotify,
   onEnqueueOffline,
+  searchJump,
 }: {
   data: WorkspaceBootstrapData;
   onReload: () => Promise<void>;
@@ -59,10 +61,18 @@ export default function FeesView({
     idempotencyKey: string;
     label: string;
   }) => void;
+  searchJump?: { query: string; nonce: number } | null;
 }) {
   const [subTab, setSubTab] = useState<FeeSubTab>("POS");
   const [statusFilter, setStatusFilter] = useState("OPEN");
   const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    if (!searchJump?.query) return;
+    setSubTab("POS");
+    setStatusFilter("ALL");
+    setSearch(searchJump.query);
+  }, [searchJump]);
   const [saving, setSaving] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
 
@@ -164,7 +174,7 @@ export default function FeesView({
       }
       if (q) {
         const stu = studentById.get(c.studentId);
-        const hay = `${c.challanNo} ${c.billingMonth} ${stu?.firstName || ""} ${stu?.lastName || ""} ${stu?.admissionNo || ""}`.toLowerCase();
+        const hay = `${c.challanNo} ${c.billingMonth} ${stu ? formatStudentName(stu.firstName, stu.lastName, "") : ""} ${stu?.admissionNo || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -214,7 +224,7 @@ export default function FeesView({
       paidMinor: c.paidMinor,
       balanceMinor: c.balanceMinor,
       student: {
-        name: stu ? `${stu.firstName} ${stu.lastName}`.trim() : "Student",
+        name: stu ? formatStudentName(stu.firstName, stu.lastName) : "Student",
         admissionNo: stu?.admissionNo ?? "",
         rollNumber: stu?.rollNumber ?? "",
         className: stu?.className ?? "",
@@ -347,7 +357,7 @@ export default function FeesView({
             const stu = studentById.get(c.studentId);
             return {
               challanNo: c.challanNo,
-              studentName: stu ? `${stu.firstName} ${stu.lastName}`.trim() : "Student",
+              studentName: stu ? formatStudentName(stu.firstName, stu.lastName) : "Student",
               admissionNo: stu?.admissionNo ?? "",
               className: stu?.className ?? "",
               billingMonth: c.billingMonth,
@@ -375,7 +385,7 @@ export default function FeesView({
             const stu = studentById.get(c.studentId);
             return {
               challanNo: c.challanNo,
-              studentName: stu ? `${stu.firstName} ${stu.lastName}`.trim() : "Student",
+              studentName: stu ? formatStudentName(stu.firstName, stu.lastName) : "Student",
               admissionNo: stu?.admissionNo ?? "",
               className: stu?.className ?? "",
               guardianName: stu?.guardianName ?? "",
@@ -494,7 +504,7 @@ export default function FeesView({
     };
 
     const stu = studentById.get(payChallan.studentId);
-    const stuName = stu ? `${stu.firstName} ${stu.lastName}` : "Student";
+    const stuName = stu ? formatStudentName(stu.firstName, stu.lastName) : "Student";
 
     setSaving(true);
     try {
@@ -558,25 +568,42 @@ export default function FeesView({
   async function handleSaveStructure(e: React.FormEvent) {
     e.preventDefault();
     if (!structClassId || !structHeadId) return;
+    const isAllClasses = structClassId === "ALL_CLASSES";
     setSaving(true);
     try {
       const res = await fetch("/api/tenant/fees/structures", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          classId: structClassId,
-          feeHeadId: structHeadId,
-          amountPkr: Number(structAmountPkr),
-          frequency: structFreq,
-        }),
+        body: JSON.stringify(
+          isAllClasses
+            ? {
+                applyToAllClasses: true,
+                feeHeadId: structHeadId,
+                amountPkr: Number(structAmountPkr),
+                frequency: structFreq,
+              }
+            : {
+                classId: structClassId,
+                feeHeadId: structHeadId,
+                amountPkr: Number(structAmountPkr),
+                frequency: structFreq,
+              }
+        ),
       });
-      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        updatedCount?: number;
+      };
       if (!res.ok) {
         onNotify(json.error || `Failed to save fee structure (HTTP ${res.status}).`);
         return;
       }
       await onReload();
-      onNotify("Class fee structure saved.");
+      onNotify(
+        isAllClasses
+          ? `Default fee structure applied to all ${json.updatedCount ?? data.classes.length} class(es).`
+          : "Class fee structure saved."
+      );
     } catch {
       onNotify("Network error while saving fee structure. Please try again.");
     } finally {
@@ -783,7 +810,7 @@ export default function FeesView({
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
                           <div className="font-medium">
-                            {stu ? `${stu.firstName} ${stu.lastName}` : "Student"}
+                            {stu ? formatStudentName(stu.firstName, stu.lastName) : "Student"}
                           </div>
                           <div className="text-xs text-md-on-surface-variant">
                             {stu?.className} · {stu?.admissionNo}
@@ -973,22 +1000,46 @@ export default function FeesView({
       {subTab === "STRUCTURES" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <Card className="space-y-4">
-            <h3 className="text-base font-semibold">Class Fee Structures</h3>
+            <div className="space-y-1">
+              <h3 className="text-base font-semibold">Class Fee Structures</h3>
+              <p className="text-xs text-md-on-surface-variant">
+                Set default Tuition Fee, Security Fee, AC Charges, Admission Fee, Registration Fee, and Annual Dues. These defaults appear on the online admission form and pre-fill editable charges during in-app admission.
+              </p>
+            </div>
             {canManageStructures && (
             <form onSubmit={handleSaveStructure} className="space-y-3">
               <OutlinedTextField
                 label="Class"
                 value={structClassId}
                 onChange={setStructClassId}
-                options={data.classes.map((c) => ({
-                  value: c.id,
-                  label: c.name,
-                }))}
+                options={[
+                  { value: "ALL_CLASSES", label: "All Classes (Apply as default to every class)" },
+                  ...data.classes.map((c) => ({
+                    value: c.id,
+                    label: c.name,
+                  })),
+                ]}
               />
               <OutlinedTextField
                 label="Fee Head"
                 value={structHeadId}
-                onChange={setStructHeadId}
+                onChange={(nextHeadId) => {
+                  setStructHeadId(nextHeadId);
+                  const head = headById.get(nextHeadId);
+                  if (head) {
+                    if (head.code === "TUITION" || head.code === "AC_CHARGES") {
+                      setStructFreq("MONTHLY");
+                    } else if (head.code === "ANNUAL_DUES") {
+                      setStructFreq("ANNUAL");
+                    } else if (
+                      head.code === "ADMISSION" ||
+                      head.code === "REGISTRATION" ||
+                      head.code === "SECURITY"
+                    ) {
+                      setStructFreq("ONE_TIME");
+                    }
+                  }
+                }}
                 options={data.fees.feeHeads.map((h) => ({
                   value: h.id,
                   label: `${h.code} · ${h.name}`,
@@ -1044,14 +1095,29 @@ export default function FeesView({
                           {formatPkr(st.amountMinor)}
                         </span>
                         {canManageStructures && (
-                        <button
-                          type="button"
-                          aria-label="Delete structure"
-                          onClick={() => setDeletingStructureId(st.id)}
-                          className="p-1 rounded-lg hover:bg-md-error-container text-md-on-surface-variant hover:text-md-error"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                          <>
+                            <button
+                              type="button"
+                              aria-label="Edit structure"
+                              onClick={() => {
+                                setStructClassId(st.classId);
+                                setStructHeadId(st.feeHeadId);
+                                setStructAmountPkr(String(fromMinorUnits(st.amountMinor)));
+                                setStructFreq(st.frequency);
+                              }}
+                              className="p-1 rounded-lg hover:bg-md-secondary-container text-md-on-surface-variant hover:text-md-on-surface"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Delete structure"
+                              onClick={() => setDeletingStructureId(st.id)}
+                              className="p-1 rounded-lg hover:bg-md-error-container text-md-on-surface-variant hover:text-md-error"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -1083,7 +1149,7 @@ export default function FeesView({
                     onChange={setDiscStudentId}
                     options={data.students.map((s) => ({
                       value: s.id,
-                      label: `${s.admissionNo} · ${s.firstName} ${s.lastName}`,
+                      label: `${s.admissionNo} · ${formatStudentName(s.firstName, s.lastName)}`,
                     }))}
                   />
                 )}
@@ -1146,7 +1212,7 @@ export default function FeesView({
                         <div className="min-w-0">
                           <div className="font-medium truncate">
                             {stu
-                              ? `${stu.firstName} ${stu.lastName} (${stu.admissionNo})`
+                              ? `${formatStudentName(stu.firstName, stu.lastName)} (${stu.admissionNo})`
                               : "Student"}
                           </div>
                           <div className="text-md-on-surface-variant truncate">
@@ -1245,7 +1311,7 @@ export default function FeesView({
                     return (
                       <tr key={c.id}>
                         <td className="py-2.5 px-3 font-medium whitespace-nowrap">
-                          {stu ? `${stu.firstName} ${stu.lastName}` : "Student"}
+                          {stu ? formatStudentName(stu.firstName, stu.lastName) : "Student"}
                         </td>
                         <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">
                           {stu?.guardianPhone || "-"}

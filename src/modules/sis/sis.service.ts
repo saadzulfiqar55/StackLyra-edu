@@ -8,25 +8,29 @@ import {
   sections,
   studentGuardians,
   students,
+  studyGroups,
   type GuardianRelationship,
   type StudentStatus,
 } from "@/db/schema/sis";
 import { feeChallans, feePayments } from "@/db/schema/finance";
 import { certificatesIssued, studentFeeItems, studentWalletEntries } from "@/db/schema/admissions";
 import { campuses } from "@/db/schema/tenant";
+import { ensureDefaultMatricStudyGroups } from "@/core/academics/matric-groups";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
 import { nextDocumentNumber, nextDocumentNumbers, nextFamilyCode } from "@/core/db/sequences";
 import { schoolTodayIso } from "@/core/time";
 import { assertStudentQuota } from "@/core/saas/entitlements";
+import { formatStudentName } from "@/lib/student-name";
 
 export interface CreateStudentInput {
   campusId?: string;
   classId: string;
   sectionId: string;
+  studyGroupId?: string | null;
   firstName: string;
-  lastName: string;
+  lastName?: string;
   dateOfBirth?: string;
   gender?: "MALE" | "FEMALE" | "OTHER";
   bFormNo?: string;
@@ -122,6 +126,8 @@ export const SisService = {
       )
       .returning();
 
+    await ensureDefaultMatricStudyGroups(tx, tenantId, created.id, created.name);
+
     await appendTenantAuditLog(tx, {
       tenantId,
       actorUserId: actor.id,
@@ -208,6 +214,29 @@ export const SisService = {
       );
     }
 
+    let validatedStudyGroupId: string | null = null;
+    if (input.studyGroupId) {
+      const [sg] = await tx
+        .select({ id: studyGroups.id })
+        .from(studyGroups)
+        .where(
+          and(
+            eq(studyGroups.tenantId, tenantId),
+            eq(studyGroups.id, input.studyGroupId),
+            eq(studyGroups.classId, input.classId)
+          )
+        )
+        .limit(1);
+      if (!sg) {
+        throw new DomainError(
+          "STUDY_GROUP_NOT_FOUND",
+          400,
+          "Selected study group does not belong to the chosen class."
+        );
+      }
+      validatedStudyGroupId = sg.id;
+    }
+
     const ay = await this.getCurrentAcademicYear(tx, tenantId);
     const campusId = input.campusId || section.campusId;
     const admissionNo = await nextDocumentNumber(tx, tenantId, "ADM", "ADM");
@@ -220,7 +249,7 @@ export const SisService = {
         campusId,
         admissionNo,
         firstName: input.firstName.trim(),
-        lastName: input.lastName.trim(),
+        lastName: (input.lastName ?? "").trim(),
         dateOfBirth: input.dateOfBirth || null,
         gender: input.gender || null,
         bFormNo: input.bFormNo?.trim() || "",
@@ -305,6 +334,7 @@ export const SisService = {
         academicYearId: ay.id,
         classId: input.classId,
         sectionId: section.id,
+        studyGroupId: validatedStudyGroupId,
         rollNumber,
         status: "ENROLLED",
       })
@@ -319,7 +349,7 @@ export const SisService = {
       action: "ADMIT_STUDENT",
       entityType: "Student",
       entityId: student.id,
-      summary: `Admitted ${student.firstName} ${student.lastName} (${admissionNo}, Roll #${rollNumber}).`,
+      summary: `Admitted ${formatStudentName(student.firstName, student.lastName)} (${admissionNo}, Roll #${rollNumber}).`,
     });
 
     return { student, guardian, enrollment };
@@ -539,6 +569,8 @@ export const SisService = {
       })
       .where(and(eq(classes.tenantId, tenantId), eq(classes.id, classId)))
       .returning();
+
+    await ensureDefaultMatricStudyGroups(tx, tenantId, updated.id, updated.name);
 
     await appendTenantAuditLog(tx, {
       tenantId,
@@ -771,6 +803,8 @@ export const SisService = {
         secSet.add(cleanSec.toLowerCase());
         createdSections += 1;
       }
+
+      await ensureDefaultMatricStudyGroups(tx, tenantId, cls.id, cls.name);
     }
 
     await appendTenantAuditLog(tx, {
@@ -836,7 +870,8 @@ export const SisService = {
       .update(students)
       .set({
         firstName: input.firstName?.trim() || existing.firstName,
-        lastName: input.lastName?.trim() || existing.lastName,
+        lastName:
+          input.lastName !== undefined ? input.lastName.trim() : existing.lastName,
         gender: input.gender !== undefined ? input.gender : existing.gender,
         bFormNo: input.bFormNo !== undefined ? input.bFormNo.trim() : existing.bFormNo,
         bloodGroup:
@@ -956,7 +991,7 @@ export const SisService = {
       action: "UPDATE_STUDENT",
       entityType: "Student",
       entityId: studentId,
-      summary: `Updated student profile ${updated.admissionNo} (${updated.firstName} ${updated.lastName}).`,
+      summary: `Updated student profile ${updated.admissionNo} (${formatStudentName(updated.firstName, updated.lastName)}).`,
     });
 
     return updated;
@@ -1054,7 +1089,7 @@ export const SisService = {
       action: "DELETE_STUDENT",
       entityType: "Student",
       entityId: studentId,
-      summary: `Deleted student ${existing.admissionNo} (${existing.firstName} ${existing.lastName}).`,
+      summary: `Deleted student ${existing.admissionNo} (${formatStudentName(existing.firstName, existing.lastName)}).`,
     });
 
     return { ok: true };
@@ -1065,7 +1100,7 @@ export const SisService = {
     tenantId: string,
     rows: Array<{
       firstName: string;
-      lastName: string;
+      lastName?: string;
       className: string;
       sectionName: string;
       rollNumber?: string;
@@ -1159,7 +1194,7 @@ export const SisService = {
         if (!autoCreateMissingClasses) {
           skipped += 1;
           errors.push(
-            `Row ${i + 1} (${r.firstName} ${r.lastName}): Class "${r.className}" not found.`
+            `Row ${i + 1} (${formatStudentName(r.firstName, r.lastName)}): Class "${r.className}" not found.`
           );
           continue;
         }
@@ -1173,6 +1208,7 @@ export const SisService = {
             monthlyTuitionMinor: 0,
           })
           .returning();
+        await ensureDefaultMatricStudyGroups(tx, tenantId, cls.id, cls.name);
         classByName.set(clsKey, cls);
       }
 
@@ -1184,7 +1220,7 @@ export const SisService = {
         if (!autoCreateMissingClasses) {
           skipped += 1;
           errors.push(
-            `Row ${i + 1} (${r.firstName} ${r.lastName}): Section "${secClean}" not found in "${cls.name}".`
+            `Row ${i + 1} (${formatStudentName(r.firstName, r.lastName)}): Section "${secClean}" not found in "${cls.name}".`
           );
           continue;
         }
@@ -1223,7 +1259,7 @@ export const SisService = {
           campusId: sec.campusId,
           admissionNo,
           firstName: r.firstName.trim(),
-          lastName: r.lastName.trim(),
+          lastName: (r.lastName ?? "").trim(),
           gender: r.gender || null,
           bFormNo: r.bFormNo?.trim() || "",
           admissionDate: today,

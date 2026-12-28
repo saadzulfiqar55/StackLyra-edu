@@ -17,6 +17,7 @@ import { DomainError } from "@/core/db/http-errors";
 import { schoolTodayIso } from "@/core/time";
 import { SisService } from "@/modules/sis/sis.service";
 import { assertSectionInScope, teacherSectionScope } from "./teacher-scope";
+import { formatStudentName } from "@/lib/student-name";
 import { DAY_NAMES, isoWeekday } from "./timetable.service";
 
 /** Students currently in a section (and study group, when the class is group-wise). */
@@ -45,7 +46,7 @@ async function sectionRoster(tx: DbTransaction, tenantId: string, sectionId: str
   return rows
     .map((r) => ({
       studentId: r.studentId,
-      name: `${r.firstName} ${r.lastName}`.trim(),
+      name: formatStudentName(r.firstName, r.lastName),
       admissionNo: r.admissionNo,
       rollNumber: r.rollNumber,
     }))

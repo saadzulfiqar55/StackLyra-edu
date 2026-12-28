@@ -9,6 +9,7 @@ import {
   inputClass,
   isAbortError,
   ordinal,
+  sanitizeObtainedMarkInput,
   type ClassMarksSheet,
   type ExamTerm,
   type GradeBand,
@@ -101,6 +102,7 @@ export default function ClassMarksSheetPanel({
   const [applyAllMax, setApplyAllMax] = useState("100");
   const [applyAllPassPct, setApplyAllPassPct] = useState("33");
   const [busyMax, setBusyMax] = useState(false);
+  const [rejectedCellKey, setRejectedCellKey] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -168,6 +170,28 @@ export default function ClassMarksSheetPanel({
       next.add(key);
       return next;
     });
+  };
+
+  const handleObtainedChange = (
+    paperId: string,
+    subjectName: string,
+    maxMarks: number,
+    studentId: string,
+    raw: string
+  ) => {
+    const check = sanitizeObtainedMarkInput(raw, maxMarks);
+    if (!check.ok) {
+      if (check.exceededMax) {
+        const key = `${paperId}:${studentId}`;
+        setRejectedCellKey(key);
+        onNotify(`${subjectName}: obtained marks cannot exceed total marks (${maxMarks}).`);
+        setTimeout(() => {
+          setRejectedCellKey((cur) => (cur === key ? null : cur));
+        }, 1200);
+      }
+      return;
+    }
+    updateCell(paperId, studentId, { obtained: check.value });
   };
 
   // Validate all dirty editable cells + live student totals, %, grade, and tie-safe positions.
@@ -798,22 +822,27 @@ export default function ClassMarksSheetPanel({
                             <td key={p.id} className="py-1.5 px-1.5 text-center whitespace-nowrap">
                               <div className="inline-flex items-center gap-1">
                                 <input
-                                  type="number"
+                                  type="text"
                                   inputMode="decimal"
-                                  min={0}
-                                  max={p.totalMarks}
-                                  step="0.5"
+                                  autoComplete="off"
                                   disabled={disabled || cell.isAbsent}
                                   value={cell.isAbsent ? "" : cell.obtained}
-                                  placeholder={cell.isAbsent ? "ABS" : ""}
-                                  aria-label={`${p.subjectName} marks for ${stu.name}`}
-                                  aria-invalid={isBad || undefined}
+                                  placeholder={cell.isAbsent ? "ABS" : `0–${p.totalMarks}`}
+                                  title={`${p.subjectName}: 0 to ${p.totalMarks} marks`}
+                                  aria-label={`${p.subjectName} marks for ${stu.name} (max ${p.totalMarks})`}
+                                  aria-invalid={isBad || rejectedCellKey === key || undefined}
                                   onChange={(ev) =>
-                                    updateCell(p.id, stu.studentId, { obtained: ev.target.value })
+                                    handleObtainedChange(
+                                      p.id,
+                                      p.subjectName,
+                                      p.totalMarks,
+                                      stu.studentId,
+                                      ev.target.value
+                                    )
                                   }
                                   className={`${inputClass} w-16 px-1.5 text-center font-mono text-xs h-8 ${
-                                    isBad
-                                      ? "border-md-error ring-2 ring-md-error/15"
+                                    isBad || rejectedCellKey === key
+                                      ? "border-md-error ring-2 ring-md-error/20"
                                       : isFail
                                       ? "text-md-error font-semibold"
                                       : ""

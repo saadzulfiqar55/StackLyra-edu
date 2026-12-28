@@ -29,6 +29,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
           actor.tenantId,
           {
             studentId: id,
+            tuitionFeeMinor: toMinorUnits(parsed.tuitionFeePkr),
             admissionFeeMinor: toMinorUnits(parsed.admissionFeePkr),
             registrationFeeMinor: toMinorUnits(parsed.registrationFeePkr),
             annualDuesMinor: toMinorUnits(parsed.annualDuesPkr),

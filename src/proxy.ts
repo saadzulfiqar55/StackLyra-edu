@@ -29,6 +29,7 @@ const TENANT_PATHS = [
   "/api/auth/tenant/",
   "/api/saas/",
   "/apply",
+  "/calendar",
   "/api/public/",
 ];
 

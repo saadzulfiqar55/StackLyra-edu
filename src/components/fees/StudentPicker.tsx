@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
+import { formatStudentName } from "@/lib/student-name";
 import { inputClass } from "./fee-extras-api";
 
 type Student = WorkspaceBootstrapData["students"][number];
@@ -30,7 +31,7 @@ export default function StudentPicker({
       .filter((s) => includeLeft || s.status === "ACTIVE")
       .filter(
         (s) =>
-          `${s.firstName} ${s.lastName}`.toLowerCase().includes(t) ||
+          formatStudentName(s.firstName, s.lastName, "").toLowerCase().includes(t) ||
           s.admissionNo.toLowerCase().includes(t) ||
           (s.guardianPhone ?? "").replace(/\D/g, "").includes(t.replace(/\D/g, "") || "~")
       )
@@ -44,7 +45,7 @@ export default function StudentPicker({
         <div className="flex items-center gap-2 rounded-xl border border-md-outline-variant px-3 py-2 bg-md-surface-container-lowest">
           <div className="flex-1 min-w-0 text-sm">
             <span className="font-medium">
-              {selected.firstName} {selected.lastName}
+              {formatStudentName(selected.firstName, selected.lastName)}
             </span>{" "}
             <span className="text-xs text-md-on-surface-variant">
               {selected.admissionNo} · {selected.className}-{selected.sectionName}
@@ -85,7 +86,7 @@ export default function StudentPicker({
                 className="w-full text-left px-3 py-2 text-sm hover:bg-md-surface-container-high"
               >
                 <span className="font-medium">
-                  {s.firstName} {s.lastName}
+                  {formatStudentName(s.firstName, s.lastName)}
                 </span>{" "}
                 <span className="text-xs text-md-on-surface-variant">
                   {s.admissionNo} · {s.className}-{s.sectionName}

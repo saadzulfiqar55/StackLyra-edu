@@ -5,6 +5,7 @@ const NonNegPkr = z.coerce.number().finite().min(0).max(50_000_000).default(0);
 
 export const AdmissionFeePackageSchema = z
   .object({
+    tuitionFeePkr: NonNegPkr,
     admissionFeePkr: NonNegPkr,
     registrationFeePkr: NonNegPkr,
     annualDuesPkr: NonNegPkr,
@@ -21,13 +22,14 @@ export const AdmissionFeePackageSchema = z
   })
   .refine(
     (d) =>
-      d.admissionFeePkr +
+      d.tuitionFeePkr +
+        d.admissionFeePkr +
         d.registrationFeePkr +
         d.annualDuesPkr +
         d.acChargesPkr +
         d.securityFeePkr >
       0,
-    { message: "Enter at least one admission fee amount." }
+    { message: "Enter at least one admission or tuition fee amount." }
   )
   .refine((d) => !d.issueFirstVoucherNow || Boolean(d.dueDate), {
     message: "Select a due date for the fee voucher.",

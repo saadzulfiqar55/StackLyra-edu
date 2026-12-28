@@ -6,6 +6,7 @@ import {
   CalendarDays,
   CheckCircle2,
   FileDown,
+  Save,
   Users,
   XCircle,
 } from "lucide-react";
@@ -18,6 +19,7 @@ import {
   StatCard,
   StatusChip,
 } from "@/components/ui/m3";
+import { hasTenantPermission } from "@/core/auth/permissions";
 import type { AttendanceStatus } from "@/db/schema/attendance";
 import type {
   AttendanceReportPayload,
@@ -64,9 +66,12 @@ export default function AttendanceReportsPanel({
     ];
   }, [data.classes, data.sections]);
 
+  const canMark = hasTenantPermission(data.actor.role, "attendance:mark");
   const [report, setReport] = useState<AttendanceReportPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [remarkDrafts, setRemarkDrafts] = useState<Record<string, string>>({});
+  const [savingRemarks, setSavingRemarks] = useState(false);
   const abortRef = React.useRef<AbortController | null>(null);
 
   const loadReport = useCallback(async () => {
@@ -96,6 +101,7 @@ export default function AttendanceReportsPanel({
         return;
       }
       setReport(json);
+      setRemarkDrafts({});
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       const msg = "Could not load attendance report. Check your connection.";
@@ -111,6 +117,54 @@ export default function AttendanceReportsPanel({
     void loadReport();
     return () => abortRef.current?.abort();
   }, [loadReport]);
+
+  const dirtyRemarkRows = useMemo(() => {
+    if (!report || period !== "DAILY") return [];
+    return report.students.filter((st) => {
+      if (!st.dailyStatus) return false;
+      if (!(st.studentId in remarkDrafts)) return false;
+      return remarkDrafts[st.studentId].trim() !== (st.dailyRemarks || "").trim();
+    });
+  }, [report, period, remarkDrafts]);
+
+  async function handleSaveDailyRemarks() {
+    if (!report || period !== "DAILY" || dirtyRemarkRows.length === 0 || savingRemarks) return;
+    setSavingRemarks(true);
+    try {
+      const bySection = new Map<string, typeof dirtyRemarkRows>();
+      for (const st of dirtyRemarkRows) {
+        const arr = bySection.get(st.sectionId) ?? [];
+        arr.push(st);
+        bySection.set(st.sectionId, arr);
+      }
+      for (const [secId, rows] of bySection.entries()) {
+        const res = await fetch("/api/tenant/attendance", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sectionId: secId,
+            attendanceDate: report.fromDate,
+            records: rows.map((st) => ({
+              studentId: st.studentId,
+              status: st.dailyStatus!,
+              remarks: remarkDrafts[st.studentId]?.trim() ?? "",
+            })),
+          }),
+        });
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          onNotify(json.error || `Failed to save remarks (HTTP ${res.status}).`);
+          return;
+        }
+      }
+      onNotify(`Saved remarks for ${dirtyRemarkRows.length} student(s).`);
+      await loadReport();
+    } catch {
+      onNotify("Could not save remarks. Check your connection.");
+    } finally {
+      setSavingRemarks(false);
+    }
+  }
 
   async function handleDownloadPdf() {
     if (!report) return;
@@ -307,14 +361,29 @@ export default function AttendanceReportsPanel({
                     : " · Daily PDF downloads as an A4 Portrait roll call sheet."}
                 </p>
               </div>
-              <Button
-                variant="tonal"
-                size="sm"
-                icon={<FileDown className="w-4 h-4" />}
-                onClick={handleDownloadPdf}
-              >
-                Download PDF
-              </Button>
+              <div className="flex items-center flex-wrap gap-2">
+                {period === "DAILY" && canMark && dirtyRemarkRows.length > 0 && (
+                  <Button
+                    variant="filled"
+                    size="sm"
+                    icon={<Save className="w-4 h-4" />}
+                    disabled={savingRemarks}
+                    onClick={() => void handleSaveDailyRemarks()}
+                  >
+                    {savingRemarks
+                      ? "Saving…"
+                      : `Save Remarks (${dirtyRemarkRows.length})`}
+                  </Button>
+                )}
+                <Button
+                  variant="tonal"
+                  size="sm"
+                  icon={<FileDown className="w-4 h-4" />}
+                  onClick={handleDownloadPdf}
+                >
+                  Download PDF
+                </Button>
+              </div>
             </div>
 
             {report.students.length === 0 ? (
@@ -328,19 +397,28 @@ export default function AttendanceReportsPanel({
                   <thead>
                     <tr className="border-b border-md-divider text-xs text-md-on-surface-variant">
                       <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Roll #</th>
+                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Parent Contact</th>
                       <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Student</th>
                       <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Class · Sec</th>
                       <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Status</th>
-                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Remarks</th>
+                      <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap min-w-[200px]">Remarks</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-md-divider/60">
                     {report.students.map((st) => (
                       <tr key={st.studentId}>
                         <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">#{st.rollNumber || "—"}</td>
+                        <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">
+                          {st.guardianPhone ? (
+                            <a href={`tel:${st.guardianPhone}`} className="hover:underline text-md-on-surface">
+                              {st.guardianPhone}
+                            </a>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <div className="font-medium">{st.name}</div>
-                          <div className="text-xs font-mono text-md-on-surface-variant">{st.admissionNo}</div>
                         </td>
                         <td className="py-2.5 px-3 text-xs whitespace-nowrap">
                           {st.className}-{st.sectionName}
@@ -359,8 +437,31 @@ export default function AttendanceReportsPanel({
                             }
                           />
                         </td>
-                        <td className="py-2.5 px-3 text-xs text-md-on-surface-variant">
-                          {st.dailyRemarks || "—"}
+                        <td className="py-2 px-3 text-xs text-md-on-surface-variant min-w-[220px]">
+                          {canMark &&
+                          (st.dailyStatus === "ABSENT" ||
+                            st.dailyStatus === "EXCUSED" ||
+                            st.dailyStatus === "LATE") ? (
+                            <input
+                              type="text"
+                              maxLength={240}
+                              value={
+                                st.studentId in remarkDrafts
+                                  ? remarkDrafts[st.studentId]
+                                  : st.dailyRemarks || ""
+                              }
+                              onChange={(e) =>
+                                setRemarkDrafts((prev) => ({
+                                  ...prev,
+                                  [st.studentId]: e.target.value,
+                                }))
+                              }
+                              placeholder="Add remark (e.g. called parent, sick leave)…"
+                              className="w-full h-8 px-2.5 rounded-lg bg-md-surface-container-lowest border border-md-outline-variant focus:border-md-primary text-xs text-md-on-surface placeholder:text-md-on-surface-variant/65 outline-none"
+                            />
+                          ) : (
+                            st.dailyRemarks || "—"
+                          )}
                         </td>
                       </tr>
                     ))}

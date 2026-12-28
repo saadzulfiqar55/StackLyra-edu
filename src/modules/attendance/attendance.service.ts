@@ -6,18 +6,20 @@ import {
   type AttendanceStatus,
 } from "@/db/schema/attendance";
 import { schoolPreferences } from "@/db/schema/admissions";
-import { academicYears, classes, enrollments, sections, students } from "@/db/schema/sis";
+import { academicYears, classes, enrollments, guardians, sections, studentGuardians, students } from "@/db/schema/sis";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import type { TenantRow } from "@/core/db/tenant-db";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
 import { isValidBillingMonth, isValidIsoDate, schoolTodayIso } from "@/core/time";
+import { formatStudentName } from "@/lib/student-name";
 
 export type AttendanceReportPeriod = "DAILY" | "WEEKLY" | "MONTHLY";
 
 export interface AttendanceReportStudentRow {
   studentId: string;
   admissionNo: string;
+  guardianPhone: string;
   rollNumber: string;
   name: string;
   classId: string;
@@ -468,6 +470,35 @@ export const AttendanceService = {
       return a.rollNumber.localeCompare(b.rollNumber, undefined, { numeric: true });
     });
 
+    // Load primary guardian contact number for each student (single batched query)
+    const studentIds = sortedStudents.map((s) => s.studentId);
+    const guardianPhoneByStudent = new Map<string, string>();
+    if (studentIds.length > 0) {
+      const guardianLinks = await tx
+        .select({
+          studentId: studentGuardians.studentId,
+          phone: guardians.phone,
+          whatsappPhone: guardians.whatsappPhone,
+        })
+        .from(studentGuardians)
+        .innerJoin(guardians, eq(studentGuardians.guardianId, guardians.id))
+        .where(
+          and(
+            eq(studentGuardians.tenantId, tenantId),
+            eq(guardians.tenantId, tenantId),
+            inArray(studentGuardians.studentId, studentIds)
+          )
+        )
+        .orderBy(desc(studentGuardians.isPrimary));
+
+      for (const link of guardianLinks) {
+        if (!guardianPhoneByStudent.has(link.studentId)) {
+          const phone = link.phone?.trim() || link.whatsappPhone?.trim() || "";
+          if (phone) guardianPhoneByStudent.set(link.studentId, phone);
+        }
+      }
+    }
+
     // Load sessions & records in [fromDate, toDate]
     const sessionRows = await tx
       .select()
@@ -598,8 +629,9 @@ export const AttendanceService = {
       return {
         studentId: st.studentId,
         admissionNo: st.admissionNo,
+        guardianPhone: guardianPhoneByStudent.get(st.studentId) ?? "",
         rollNumber: st.rollNumber,
-        name: `${st.firstName} ${st.lastName}`.trim(),
+        name: formatStudentName(st.firstName, st.lastName),
         classId: st.classId,
         className: clsName,
         sectionId: st.sectionId,

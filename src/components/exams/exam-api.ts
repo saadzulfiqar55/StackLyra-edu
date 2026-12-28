@@ -296,3 +296,28 @@ export const ordinal = (n: number | null) => {
   const v = n % 100;
   return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
 };
+
+/**
+ * Strictly validates an obtained-marks keystroke/paste against a specific subject's totalMarks.
+ * Prevents entering negative numbers, non-numeric characters, >2 decimal places, or any
+ * value greater than the subject's totalMarks.
+ */
+export function sanitizeObtainedMarkInput(
+  raw: string,
+  maxMarks: number
+): { ok: true; value: string } | { ok: false; exceededMax: boolean } {
+  const trimmed = raw.trim();
+  if (trimmed === "") return { ok: true, value: "" };
+  if (!/^\d*(?:\.\d{0,2})?$/.test(trimmed)) {
+    return { ok: false, exceededMax: false };
+  }
+  const normalized = trimmed === "." ? "0." : trimmed;
+  const num = Number(normalized);
+  if (!Number.isFinite(num) || num < 0) {
+    return { ok: false, exceededMax: false };
+  }
+  if (num > maxMarks) {
+    return { ok: false, exceededMax: true };
+  }
+  return { ok: true, value: normalized };
+}

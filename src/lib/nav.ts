@@ -48,6 +48,12 @@ export const EDU_NAV_ITEMS: EduNavItemConfig[] = [
     section: "PRIMARY",
   },
   {
+    key: "calendar",
+    label: "Academic Calendar",
+    permission: "sis:students:view",
+    section: "PRIMARY",
+  },
+  {
     key: "staff",
     label: "Staff & Payroll",
     permission: "staff:view",

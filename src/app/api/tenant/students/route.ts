@@ -20,8 +20,8 @@ const OptionalIsoDate = z
 const AdmitStudentSchema = z.object({
   classId: z.string().uuid(),
   sectionId: z.string().uuid(),
-  firstName: z.string().trim().min(1).max(80),
-  lastName: z.string().trim().min(1).max(80),
+  firstName: z.string().trim().min(1, "Enter the student's full name.").max(160),
+  lastName: z.string().trim().max(80).optional().default(""),
   dateOfBirth: OptionalIsoDate,
   gender: z.enum(["MALE", "FEMALE", "OTHER"]).optional(),
   bFormNo: z.string().trim().max(40).optional(),
@@ -72,6 +72,7 @@ export async function POST(req: NextRequest) {
           actor.tenantId,
           {
             studentId: admitted.student.id,
+            tuitionFeeMinor: toMinorUnits(admissionFeePackage.tuitionFeePkr),
             admissionFeeMinor: toMinorUnits(admissionFeePackage.admissionFeePkr),
             registrationFeeMinor: toMinorUnits(admissionFeePackage.registrationFeePkr),
             annualDuesMinor: toMinorUnits(admissionFeePackage.annualDuesPkr),

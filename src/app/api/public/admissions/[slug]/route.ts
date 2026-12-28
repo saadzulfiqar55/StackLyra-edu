@@ -56,6 +56,7 @@ export async function GET(req: NextRequest, ctx: Ctx) {
         studyGroups: catalog.studyGroups,
         classSubjects: catalog.classSubjects,
         feeStructures: catalog.feeStructures,
+        feeHeads: catalog.feeHeads,
       };
     });
     return NextResponse.json(data);

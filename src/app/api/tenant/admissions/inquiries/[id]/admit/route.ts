@@ -14,8 +14,9 @@ type Ctx = { params: Promise<{ id: string }> };
 const Body = z.object({
   classId: z.string().uuid({ message: "Choose a class." }),
   sectionId: z.string().uuid({ message: "Choose a section." }),
-  firstName: z.string().trim().min(1, "Enter the first name.").max(80),
-  lastName: z.string().trim().min(1, "Enter the last name.").max(80),
+  studyGroupId: z.string().uuid().nullable().optional().or(z.literal("")),
+  firstName: z.string().trim().min(1, "Enter the student's full name.").max(160),
+  lastName: z.string().trim().max(80).optional().default(""),
   gender: z.enum(["MALE", "FEMALE", "OTHER"]).optional(),
   dateOfBirth: z
     .string()
@@ -45,7 +46,12 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         tx,
         actor.tenantId,
         z.string().uuid().parse(id),
-        { ...admitInput, dateOfBirth: admitInput.dateOfBirth || undefined },
+        {
+          ...admitInput,
+          studyGroupId:
+            admitInput.studyGroupId === "" ? null : admitInput.studyGroupId,
+          dateOfBirth: admitInput.dateOfBirth || undefined,
+        },
         actor
       );
       let feePackage = null;
@@ -55,6 +61,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
           actor.tenantId,
           {
             studentId: res.student.id,
+            tuitionFeeMinor: toMinorUnits(admissionFeePackage.tuitionFeePkr),
             admissionFeeMinor: toMinorUnits(admissionFeePackage.admissionFeePkr),
             registrationFeeMinor: toMinorUnits(admissionFeePackage.registrationFeePkr),
             annualDuesMinor: toMinorUnits(admissionFeePackage.annualDuesPkr),

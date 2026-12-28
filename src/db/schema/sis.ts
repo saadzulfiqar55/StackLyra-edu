@@ -134,7 +134,7 @@ export const students = pgTable(
       .references(() => campuses.id, { onDelete: "restrict" }),
     admissionNo: text("admission_no").notNull(),
     firstName: text("first_name").notNull(),
-    lastName: text("last_name").notNull(),
+    lastName: text("last_name").notNull().default(""),
     dateOfBirth: date("date_of_birth"),
     gender: text("gender").$type<"MALE" | "FEMALE" | "OTHER">(),
     bFormNo: text("b_form_no").notNull().default(""),

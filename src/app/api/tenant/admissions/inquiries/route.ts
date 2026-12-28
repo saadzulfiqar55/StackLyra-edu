@@ -11,6 +11,7 @@ export async function GET() {
       inquiries,
       summary: AdmissionsService.summarise(inquiries, schoolTodayIso()),
       classes: await AdmissionsService.classesForForm(tx, actor.tenantId),
+      studyGroups: await AdmissionsService.studyGroupsForForm(tx, actor.tenantId),
     };
   });
 }
@@ -21,7 +22,20 @@ export async function POST(req: NextRequest) {
     "write",
     async ({ tx, actor }) => {
       const b = InquiryBody.parse(await readJson(req));
-      return AdmissionsService.createInquiry(tx, actor.tenantId, { ...b, classId: b.classId || null, dateOfBirth: b.dateOfBirth || null, nextFollowUp: b.nextFollowUp || null, guardianEmail: b.guardianEmail || "" }, actor);
+      return AdmissionsService.createInquiry(
+        tx,
+        actor.tenantId,
+        {
+          ...b,
+          classId: b.classId || null,
+          sectionId: b.sectionId || null,
+          studyGroupId: b.studyGroupId || null,
+          dateOfBirth: b.dateOfBirth || null,
+          nextFollowUp: b.nextFollowUp || null,
+          guardianEmail: b.guardianEmail || "",
+        },
+        actor
+      );
     },
     201
   );

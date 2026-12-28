@@ -8,6 +8,7 @@ import {
   BookOpen,
   CalendarCheck2,
   CalendarClock,
+  CalendarDays,
   UserPlus,
   CreditCard,
   GraduationCap,
@@ -58,12 +59,14 @@ import AttendanceView from "@/components/attendance/AttendanceView";
 import ExamsView from "@/components/exams/ExamsView";
 import StaffView from "@/components/staff/StaffView";
 import TimetableView from "@/components/timetable/TimetableView";
+import AcademicCalendarView from "@/components/calendar/AcademicCalendarView";
 import AdmissionsView from "@/components/admissions/AdmissionsView";
 import LedgerView from "@/components/ledger/LedgerView";
 import StaffUsersView from "@/components/users/StaffUsersView";
 import BrandingSettingsView from "@/components/settings/BrandingSettingsView";
 import BillingView from "@/components/billing/BillingView";
 import AboutView from "@/components/about/AboutView";
+import StudentProfileModal from "@/components/sis/StudentProfileModal";
 
 const TAB_ICON: Record<WorkspaceTab, React.ReactNode> = {
   dashboard: <LayoutDashboard className="w-5 h-5" strokeWidth={1.8} />,
@@ -72,6 +75,7 @@ const TAB_ICON: Record<WorkspaceTab, React.ReactNode> = {
   attendance: <CalendarCheck2 className="w-5 h-5" strokeWidth={1.8} />,
   exams: <Award className="w-5 h-5" strokeWidth={1.8} />,
   timetable: <CalendarClock className="w-5 h-5" strokeWidth={1.8} />,
+  calendar: <CalendarDays className="w-5 h-5" strokeWidth={1.8} />,
   admissions: <UserPlus className="w-5 h-5" strokeWidth={1.8} />,
   staff: <Banknote className="w-5 h-5" strokeWidth={1.8} />,
   ledger: <BookOpen className="w-5 h-5" strokeWidth={1.8} />,
@@ -95,6 +99,8 @@ export default function EduWorkspaceShell({
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [quickProfileStudentId, setQuickProfileStudentId] = useState<string | null>(null);
+  const [feeSearchJump, setFeeSearchJump] = useState<{ query: string; nonce: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
@@ -964,6 +970,7 @@ export default function EduWorkspaceShell({
               onReload={loadBootstrap}
               onNotify={setSnackbar}
               onEnqueueOffline={enqueueOffline}
+              searchJump={feeSearchJump}
             />
           )}
           {tab === "attendance" && (
@@ -976,6 +983,13 @@ export default function EduWorkspaceShell({
           )}
           {tab === "exams" && <ExamsView data={data} onNotify={setSnackbar} />}
           {tab === "timetable" && <TimetableView data={data} onNotify={setSnackbar} />}
+          {tab === "calendar" && (
+            <AcademicCalendarView
+              data={data}
+              onNotify={setSnackbar}
+              onNavigate={navigateTo}
+            />
+          )}
           {tab === "admissions" && <AdmissionsView data={data} onReload={loadBootstrap} onNotify={setSnackbar} />}
           {tab === "staff" && <StaffView data={data} onNotify={setSnackbar} />}
           {tab === "ledger" && (
@@ -1015,8 +1029,20 @@ export default function EduWorkspaceShell({
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onNavigate={navigateTo}
+        onSelectStudent={(studentId) => setQuickProfileStudentId(studentId)}
+        onSelectChallan={(challanNo) => {
+          setFeeSearchJump({ query: challanNo, nonce: Date.now() });
+          navigateTo("fees");
+        }}
         data={data}
       />
+      {quickProfileStudentId && (
+        <StudentProfileModal
+          studentId={quickProfileStudentId}
+          onClose={() => setQuickProfileStudentId(null)}
+          onNotify={setSnackbar}
+        />
+      )}
       <Snackbar message={snackbar} onClose={() => setSnackbar("")} />
     </div>
   );

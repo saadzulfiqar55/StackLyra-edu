@@ -6,6 +6,7 @@ import { schoolPreferences } from "@/db/schema/admissions";
 import { classes, enrollments, guardians, sections, studentGuardians, students } from "@/db/schema/sis";
 import { tenantRoute } from "@/core/http/tenant-route";
 import { isValidBillingMonth } from "@/core/time";
+import { formatStudentName } from "@/lib/student-name";
 
 /**
  * Returns complete, enriched fee challan data (single or batch up to 1,000)
@@ -208,7 +209,7 @@ export async function GET(req: NextRequest) {
         balanceMinor: c.balanceMinor,
         student: {
           id: c.studentId,
-          name: `${stu.firstName} ${stu.lastName}`.trim() || "Student",
+          name: formatStudentName(stu.firstName, stu.lastName),
           admissionNo: stu.admissionNo,
           rollNumber: enr?.rollNumber ?? "",
           classId: enr?.classId ?? "",

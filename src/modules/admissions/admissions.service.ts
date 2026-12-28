@@ -19,6 +19,7 @@ import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
 import { nextDocumentNumber } from "@/core/db/sequences";
 import { isValidIsoDate, schoolTodayIso } from "@/core/time";
+import { formatStudentName } from "@/lib/student-name";
 import { SisService, type CreateStudentInput } from "@/modules/sis/sis.service";
 import { FeeExtrasService } from "@/modules/fees/fee-extras.service";
 
@@ -149,10 +150,12 @@ export const AdmissionsService = {
         createdAt: admissionInquiries.createdAt,
         updatedAt: admissionInquiries.updatedAt,
         className: classes.name,
+        studyGroupName: studyGroups.name,
         followUps: sql<number>`(SELECT count(*)::int FROM inquiry_followups f WHERE f.tenant_id = ${tenantId}::uuid AND f.inquiry_id = ${admissionInquiries.id})`,
       })
       .from(admissionInquiries)
       .leftJoin(classes, eq(admissionInquiries.classId, classes.id))
+      .leftJoin(studyGroups, eq(admissionInquiries.studyGroupId, studyGroups.id))
       .where(eq(admissionInquiries.tenantId, tenantId))
       .orderBy(desc(admissionInquiries.createdAt))
       .limit(200);
@@ -166,6 +169,15 @@ export const AdmissionsService = {
       .where(and(eq(admissionInquiries.tenantId, tenantId), eq(admissionInquiries.id, id)))
       .limit(1);
     if (!row) throw new DomainError("INQUIRY_NOT_FOUND", 404, "Inquiry not found.");
+    let studyGroupName: string | null = null;
+    if (row.studyGroupId) {
+      const [sg] = await tx
+        .select({ name: studyGroups.name })
+        .from(studyGroups)
+        .where(and(eq(studyGroups.tenantId, tenantId), eq(studyGroups.id, row.studyGroupId)))
+        .limit(1);
+      studyGroupName = sg?.name ?? null;
+    }
     const followUps = await tx
       .select({ id: inquiryFollowups.id, note: inquiryFollowups.note, createdAt: inquiryFollowups.createdAt, by: users.fullName })
       .from(inquiryFollowups)
@@ -173,7 +185,7 @@ export const AdmissionsService = {
       .where(and(eq(inquiryFollowups.tenantId, tenantId), eq(inquiryFollowups.inquiryId, row.id)))
       .orderBy(desc(inquiryFollowups.createdAt));
     const siblings = await FeeExtrasService.findFamiliesByPhone(tx, tenantId, row.guardianPhone);
-    return { inquiry: row, followUps, siblings };
+    return { inquiry: { ...row, studyGroupName }, followUps, siblings };
   },
 
   /** Other open inquiries and existing families with the same phone number. */
@@ -405,11 +417,18 @@ export const AdmissionsService = {
     if (!inquiry) throw new DomainError("INQUIRY_NOT_FOUND", 404, "Inquiry not found.");
     if (inquiry.admittedStudentId) throw new DomainError("ALREADY_ADMITTED", 409, `${inquiry.studentName} has already been admitted.`);
     const fullAddress = [inquiry.address, inquiry.city, inquiry.province].filter(Boolean).join(", ");
+    const effectiveStudyGroupId =
+      input.studyGroupId !== undefined
+        ? input.studyGroupId
+        : input.classId === inquiry.classId
+        ? inquiry.studyGroupId
+        : null;
     const admitted = await SisService.admitStudent(
       tx,
       tenantId,
       {
         ...input,
+        studyGroupId: effectiveStudyGroupId,
         gender: input.gender ?? inquiry.gender ?? undefined,
         dateOfBirth: input.dateOfBirth ?? inquiry.dateOfBirth ?? undefined,
         bFormNo: input.bFormNo ?? (inquiry.bFormNo || undefined),
@@ -540,7 +559,7 @@ export const AdmissionsService = {
       .limit(1);
     const siblings = family
       ? await tx
-          .select({ id: students.id, name: sql<string>`${students.firstName} || ' ' || ${students.lastName}`, admissionNo: students.admissionNo, status: students.status })
+          .select({ id: students.id, name: sql<string>`btrim(concat_ws(' ', ${students.firstName}, nullif(nullif(trim(${students.lastName}), ''), '-')))`, admissionNo: students.admissionNo, status: students.status })
           .from(studentGuardians)
           .innerJoin(students, eq(studentGuardians.studentId, students.id))
           .where(and(eq(studentGuardians.tenantId, tenantId), eq(studentGuardians.guardianId, family.guardianId), ne(students.id, stu.id)))
@@ -590,7 +609,7 @@ export const AdmissionsService = {
         certificateNo: certificatesIssued.certificateNo,
         title: certificatesIssued.title,
         issuedAt: certificatesIssued.issuedAt,
-        studentName: sql<string>`${students.firstName} || ' ' || ${students.lastName}`,
+        studentName: sql<string>`btrim(concat_ws(' ', ${students.firstName}, nullif(nullif(trim(${students.lastName}), ''), '-')))`,
         admissionNo: students.admissionNo,
         issuedBy: users.fullName,
       })
@@ -719,7 +738,7 @@ export const AdmissionsService = {
     }
     const female = stu.gender === "FEMALE";
     return {
-      student_name: `${stu.firstName} ${stu.lastName}`.trim(),
+      student_name: formatStudentName(stu.firstName, stu.lastName),
       father_name: g?.fullName ?? "—",
       son_daughter: female ? "daughter" : "son",
       he_she: female ? "she" : "he",
@@ -801,7 +820,7 @@ export const AdmissionsService = {
     const [row] = await tx
       .select({
         cert: certificatesIssued,
-        studentName: sql<string>`${students.firstName} || ' ' || ${students.lastName}`,
+        studentName: sql<string>`btrim(concat_ws(' ', ${students.firstName}, nullif(nullif(trim(${students.lastName}), ''), '-')))`,
         admissionNo: students.admissionNo,
       })
       .from(certificatesIssued)
@@ -815,6 +834,14 @@ export const AdmissionsService = {
   /** Inquiry counts per class, used to show demand on the online form list. */
   async classesForForm(tx: DbTransaction, tenantId: string) {
     return tx.select({ id: classes.id, name: classes.name }).from(classes).where(eq(classes.tenantId, tenantId)).orderBy(asc(classes.displayOrder), asc(classes.name));
+  },
+
+  async studyGroupsForForm(tx: DbTransaction, tenantId: string) {
+    return tx
+      .select({ id: studyGroups.id, classId: studyGroups.classId, name: studyGroups.name })
+      .from(studyGroups)
+      .where(eq(studyGroups.tenantId, tenantId))
+      .orderBy(asc(studyGroups.name));
   },
 
   /** Full read-only catalog for the public online admission form (classes, sections, groups, subjects, fee structures, primary campus). */
@@ -895,6 +922,18 @@ export const AdmissionsService = {
       )
       .orderBy(asc(feeHeads.name));
 
+    const feeHeadRows = await tx
+      .select({
+        id: feeHeads.id,
+        code: feeHeads.code,
+        name: feeHeads.name,
+        isRecurring: feeHeads.isRecurring,
+        defaultAmountMinor: feeHeads.defaultAmountMinor,
+      })
+      .from(feeHeads)
+      .where(and(eq(feeHeads.tenantId, tenantId), eq(feeHeads.isActive, true)))
+      .orderBy(asc(feeHeads.name));
+
     return {
       campusAddress: primaryCampus?.address ?? "",
       campusPhone: primaryCampus?.phone ?? "",
@@ -903,6 +942,7 @@ export const AdmissionsService = {
       studyGroups: groupRows,
       classSubjects: subjectRows,
       feeStructures: feeRows,
+      feeHeads: feeHeadRows,
     };
   },
 

@@ -6,11 +6,13 @@ import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatusChip } from "@
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { schoolTodayIso } from "@/core/time";
 import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
+import { formatStudentName } from "@/lib/student-name";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import { isAbortError } from "@/components/exams/exam-api";
 import AdmissionFeePackageFields, {
   buildAdmissionPackagePayload,
   computeAdmissionPackageTotalPkr,
+  defaultAdmissionPackageForClass,
   defaultAdmissionPackageState,
   type AdmissionFeePackageFormState,
 } from "./AdmissionFeePackageFields";
@@ -90,6 +92,15 @@ export default function StudentAccountPanel({
     void load();
     return () => abortRef.current?.abort();
   }, [load]);
+
+  useEffect(() => {
+    if (!studentId) {
+      setAdmPkg(defaultAdmissionPackageState());
+      return;
+    }
+    const stu = data.students.find((s) => s.id === studentId);
+    setAdmPkg(defaultAdmissionPackageForClass(data, stu?.classId));
+  }, [studentId, data]);
 
   async function run(key: string, fn: () => Promise<string>) {
     setBusy(true);
@@ -220,7 +231,9 @@ export default function StudentAccountPanel({
               icon={<FileDown className="w-4 h-4" />}
               onClick={async () => {
                 const stu = data.students.find((s) => s.id === studentId);
-                const label = stu ? `${stu.firstName} ${stu.lastName} (${stu.admissionNo})` : "Student";
+                const label = stu
+                  ? `${formatStudentName(stu.firstName, stu.lastName)} (${stu.admissionNo})`
+                  : "Student";
                 const ok = await withPdfModule(
                   (pdf) =>
                     pdf.downloadStudentAccountPdf(schoolInfoFromBootstrap(data), label, {

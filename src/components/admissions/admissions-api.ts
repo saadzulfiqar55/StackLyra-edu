@@ -41,6 +41,7 @@ export interface Inquiry {
   className: string | null;
   sectionId?: string | null;
   studyGroupId?: string | null;
+  studyGroupName?: string | null;
   photoUrl?: string;
   previousSchool: string;
   guardianName: string;

@@ -1,4 +1,5 @@
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
+import { formatStudentName } from "@/lib/student-name";
 import {
   PDF_COLORS,
   addBrandedTable,
@@ -200,7 +201,7 @@ export function downloadStudentDirectoryPdf(
       String(idx + 1),
       s.admissionNo,
       s.rollNumber || "—",
-      `${s.firstName} ${s.lastName}`.trim(),
+      formatStudentName(s.firstName, s.lastName),
       [s.className, s.sectionName].filter(Boolean).join("-") || "—",
       s.gender || "—",
       s.guardianName || "—",

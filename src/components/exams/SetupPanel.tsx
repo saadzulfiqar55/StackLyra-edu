@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Plus, Save, Trash2, X } from "lucide-react";
 import { Button, Card, M3Select, StatusChip } from "@/components/ui/m3";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
+import { formatStudentName } from "@/lib/student-name";
 import { examApi, inputClass, type AcademicsOverview, type GradeBand } from "./exam-api";
 
 export default function SetupPanel({
@@ -213,6 +214,30 @@ function ClassSubjectsCard({
     }
   }
 
+  async function addMatricGroups() {
+    if (busy || !classId) return;
+    const existingLower = new Set(groups.map((g) => g.name.trim().toLowerCase()));
+    const missing = ["Biology Science", "Computer Science", "Arts"].filter(
+      (name) => !existingLower.has(name.toLowerCase())
+    );
+    if (missing.length === 0) return;
+    setBusy(true);
+    try {
+      for (const name of missing) {
+        await examApi("/api/tenant/academics/study-groups", {
+          method: "POST",
+          json: { classId, name },
+        });
+      }
+      onNotify(`Added Matric study groups (${missing.join(", ")}).`);
+      await onChanged();
+    } catch (e) {
+      onNotify((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function removeGroup(id: string, name: string) {
     if (busy || !window.confirm(`Delete study group "${name}"? Its students move to "no group".`)) return;
     setBusy(true);
@@ -262,8 +287,17 @@ function ClassSubjectsCard({
       </div>
 
       <div className="rounded-xl bg-md-surface-container-low p-3 space-y-2">
-        <div className="text-xs font-semibold text-md-on-surface-variant">
-          Study groups in this class (optional, e.g. Science / Arts)
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-semibold text-md-on-surface-variant">
+            Study groups in this class (e.g. Biology Science, Computer Science, Arts)
+          </div>
+          {["Biology Science", "Computer Science", "Arts"].some(
+            (n) => !groups.some((g) => g.name.trim().toLowerCase() === n.toLowerCase())
+          ) && (
+            <Button variant="tonal" size="sm" onClick={addMatricGroups} disabled={busy}>
+              Add Matric Groups
+            </Button>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {groups.map((g) => (
@@ -412,11 +446,11 @@ function StudyGroupStudentsCard({
             <div key={s.id} className="flex items-center justify-between gap-3 text-sm">
               <span className="truncate">
                 <span className="font-mono text-xs text-md-on-surface-variant mr-2">{s.rollNumber}</span>
-                {s.firstName} {s.lastName}
+                {formatStudentName(s.firstName, s.lastName)}
               </span>
               <div className="w-40 shrink-0">
                 <M3Select
-                  ariaLabel={`Study group for ${s.firstName}`}
+                  ariaLabel={`Study group for ${formatStudentName(s.firstName, s.lastName)}`}
                   value={membership[s.id] ?? ""}
                   disabled={busyId === s.id}
                   onChange={(v) => setGroup(s.id, v)}

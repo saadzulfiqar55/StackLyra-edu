@@ -8,3 +8,4 @@ export * from "./payroll";
 export * from "./timetable";
 export * from "./admissions";
 export * from "./portfolio";
+export * from "./calendar";

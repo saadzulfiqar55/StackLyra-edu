@@ -15,6 +15,7 @@ export type WorkspaceTab =
   | "billing"
   | "exams"
   | "timetable"
+  | "calendar"
   | "admissions"
   | "staff"
   | "about";
@@ -130,6 +131,7 @@ export interface WorkspaceBootstrapData {
       code: string;
       name: string;
       isRecurring: boolean;
+      defaultAmountMinor?: number;
     }>;
     structures: Array<{
       id: string;

@@ -53,6 +53,13 @@ interface PublicFeeStructure {
   frequency: "MONTHLY" | "ANNUAL" | "ONE_TIME";
   amountMinor: number;
 }
+interface PublicFeeHead {
+  id: string;
+  code: string;
+  name: string;
+  isRecurring: boolean;
+  defaultAmountMinor: number;
+}
 
 interface FormInfo {
   schoolName: string;
@@ -65,7 +72,17 @@ interface FormInfo {
   studyGroups: PublicStudyGroup[];
   classSubjects: PublicClassSubject[];
   feeStructures: PublicFeeStructure[];
+  feeHeads?: PublicFeeHead[];
 }
+
+const FEE_CODE_ORDER: Record<string, number> = {
+  TUITION: 0,
+  ADMISSION: 1,
+  REGISTRATION: 2,
+  ANNUAL_DUES: 3,
+  AC_CHARGES: 4,
+  SECURITY: 5,
+};
 
 const EMPTY_FORM = {
   studentName: "",
@@ -190,6 +207,7 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [submittedAt, setSubmittedAt] = useState<string>("");
 
   // Camera capture state
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -327,29 +345,68 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
 
   const applicableFees = useMemo(() => {
     if (!f.classId || !info) return [];
-    const rows = info.feeStructures.filter(
-      (fs) => fs.classId === f.classId && fs.amountMinor > 0
-    );
-    if (rows.length > 0) return rows;
     const cls = info.classes.find((c) => c.id === f.classId);
-    if (cls && cls.monthlyTuitionMinor > 0) {
-      return [
-        {
-          classId: cls.id,
-          feeHeadId: "tuition-fallback",
-          feeHeadName: "Monthly Tuition Fee",
-          feeHeadCode: "TUITION",
-          frequency: "MONTHLY" as const,
-          amountMinor: cls.monthlyTuitionMinor,
-        },
-      ];
+    const items: PublicFeeStructure[] = info.feeStructures
+      .filter((fs) => fs.classId === f.classId && fs.amountMinor > 0)
+      .map((fs) => ({ ...fs }));
+
+    const coveredCodes = new Set(items.map((i) => i.feeHeadCode));
+
+    // Always include Monthly Tuition Fee from class defaults if not already in class_fee_structures
+    if (!coveredCodes.has("TUITION") && cls && cls.monthlyTuitionMinor > 0) {
+      items.push({
+        classId: cls.id,
+        feeHeadId: "tuition-default",
+        feeHeadName: "Monthly Tuition Fee",
+        feeHeadCode: "TUITION",
+        frequency: "MONTHLY",
+        amountMinor: cls.monthlyTuitionMinor,
+      });
+      coveredCodes.add("TUITION");
     }
-    return [];
+
+    // Merge school-wide default fee heads (e.g. Security Fee, AC Charges, Admission Fee)
+    for (const head of info.feeHeads ?? []) {
+      if (head.defaultAmountMinor <= 0 || coveredCodes.has(head.code)) continue;
+      items.push({
+        classId: f.classId,
+        feeHeadId: head.id,
+        feeHeadName: head.name,
+        feeHeadCode: head.code,
+        frequency: head.isRecurring
+          ? "MONTHLY"
+          : head.code === "ANNUAL_DUES"
+          ? "ANNUAL"
+          : "ONE_TIME",
+        amountMinor: head.defaultAmountMinor,
+      });
+      coveredCodes.add(head.code);
+    }
+
+    return items.sort((a, b) => {
+      const oa = FEE_CODE_ORDER[a.feeHeadCode] ?? 99;
+      const ob = FEE_CODE_ORDER[b.feeHeadCode] ?? 99;
+      if (oa !== ob) return oa - ob;
+      return a.feeHeadName.localeCompare(b.feeHeadName);
+    });
   }, [info, f.classId]);
 
   const totalPayableMinor = useMemo(
     () => applicableFees.reduce((sum, item) => sum + item.amountMinor, 0),
     [applicableFees]
+  );
+
+  const monthlyFeesMinor = useMemo(
+    () =>
+      applicableFees
+        .filter((item) => item.frequency === "MONTHLY")
+        .reduce((sum, item) => sum + item.amountMinor, 0),
+    [applicableFees]
+  );
+
+  const oneTimeFeesMinor = useMemo(
+    () => totalPayableMinor - monthlyFeesMinor,
+    [totalPayableMinor, monthlyFeesMinor]
   );
 
   const provinceCities = useMemo(
@@ -364,9 +421,9 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
       ...prev,
       classId: nextClassId,
       sectionId: secs.length > 0 ? secs[0].id : "",
-      studyGroupId: groups.length > 0 ? groups[0].id : "",
+      studyGroupId: groups.length === 1 ? groups[0].id : "",
     }));
-    setErrors((prev) => ({ ...prev, classId: "" }));
+    setErrors((prev) => ({ ...prev, classId: "", studyGroupId: "" }));
   }
 
   function handleReset() {
@@ -389,6 +446,7 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
     if (!f.gender) errs.gender = "Select gender.";
     if (!f.dateOfBirth) errs.dateOfBirth = "Enter date of birth.";
     if (info && info.classes.length > 0 && !f.classId) errs.classId = "Choose a class to apply.";
+    if (classGroups.length > 0 && !f.studyGroupId) errs.studyGroupId = "Choose a study group.";
     if (f.guardianName.trim().length < 2) errs.guardianName = "Enter father / guardian's name.";
     if (f.guardianPhone.replace(/\D/g, "").length < 10) {
       errs.guardianPhone = "Enter a valid WhatsApp / mobile number (e.g. 0300-1234567).";
@@ -432,7 +490,18 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(body.error || "Couldn't submit the form. Please try again.");
       stopCamera();
+      setSubmittedAt(
+        new Date().toLocaleString("en-GB", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+        })
+      );
       setDone(body.inquiryNo || "");
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       setErrors({ form: (err as Error).message });
     } finally {
@@ -487,84 +556,412 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
             <p className="text-sm text-md-on-surface-variant">Loading admission form…</p>
           </div>
         ) : done !== null ? (
-          <Card className="print-root max-w-xl mx-auto text-center space-y-5 md-anim-rise">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-md-success-container text-md-on-success-container flex items-center justify-center">
-              <CheckCircle2 className="w-8 h-8" />
-            </div>
-            <div className="space-y-1.5">
-              <h1 className="font-display text-2xl font-extrabold">
-                Application Submitted Successfully
-              </h1>
-              <p className="text-sm text-md-on-surface-variant">
-                Thank you! <strong>{info.schoolName}</strong> has received your admission form and
-                will contact you on <strong className="font-mono">{f.guardianPhone}</strong>.
-              </p>
-            </div>
+          <div className="max-w-4xl mx-auto space-y-5 md-anim-rise">
+            {/* Scoped A4 Print Styles (always crisp black-on-white A4 portrait even in Dark Mode) */}
+            <style>{`
+              @page {
+                size: A4 portrait;
+                margin: 10mm;
+              }
+              @media print {
+                html, body {
+                  background: #ffffff !important;
+                  color: #0e1b3d !important;
+                  -webkit-print-color-adjust: exact !important;
+                  print-color-adjust: exact !important;
+                }
+                .a4-admission-sheet {
+                  position: absolute !important;
+                  left: 0 !important;
+                  top: 0 !important;
+                  width: 100% !important;
+                  max-width: none !important;
+                  margin: 0 !important;
+                  padding: 0 !important;
+                  border: none !important;
+                  border-radius: 0 !important;
+                  box-shadow: none !important;
+                  background: #ffffff !important;
+                  color: #0e1b3d !important;
+                  font-size: 11px !important;
+                  line-height: 1.35 !important;
+                }
+                .a4-admission-sheet .a4-surface {
+                  background: #f8fafc !important;
+                  border-color: #cbd5e1 !important;
+                  color: #0e1b3d !important;
+                }
+                .a4-admission-sheet .a4-border {
+                  border-color: #cbd5e1 !important;
+                }
+                .a4-admission-sheet .a4-muted {
+                  color: #475569 !important;
+                }
+                .a4-admission-sheet .a4-section {
+                  break-inside: avoid;
+                }
+              }
+            `}</style>
 
-            {done && (
-              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-md-primary-container text-md-on-primary-container font-mono text-sm font-bold">
-                Reference No: {done}
+            {/* On-screen confirmation banner & print actions (hidden on A4 hardcopy) */}
+            <Card className="no-print print:hidden flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-md-success/30 bg-md-success-container/35">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-md-success-container text-md-on-success-container flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <div className="min-w-0 space-y-0.5">
+                  <h1 className="font-display text-lg sm:text-xl font-extrabold text-md-on-surface">
+                    Application Submitted Successfully
+                  </h1>
+                  <p className="text-xs sm:text-sm text-md-on-surface-variant">
+                    <strong>{info.schoolName}</strong> has received your application
+                    {done ? (
+                      <>
+                        {" "}
+                        (Ref <strong className="font-mono text-md-on-surface">{done}</strong>)
+                      </>
+                    ) : null}{" "}
+                    and will contact you on{" "}
+                    <strong className="font-mono text-md-on-surface">{f.guardianPhone}</strong>.
+                    Print or save an A4 hardcopy below for your records.
+                  </p>
+                </div>
               </div>
-            )}
+              <div className="flex items-center flex-wrap gap-2 shrink-0">
+                <Button
+                  variant="filled"
+                  size="sm"
+                  icon={<Printer className="w-4 h-4" />}
+                  onClick={() => window.print()}
+                >
+                  Print A4 Hardcopy
+                </Button>
+                <Button
+                  variant="outlined"
+                  size="sm"
+                  onClick={() => {
+                    setDone(null);
+                    setSubmittedAt("");
+                    handleReset();
+                  }}
+                >
+                  Submit Another
+                </Button>
+              </div>
+            </Card>
 
-            <div className="text-left rounded-2xl bg-md-surface-container-low border border-md-outline-variant/60 p-4 flex items-start gap-4">
-              {f.photoUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={f.photoUrl}
-                  alt={f.studentName}
-                  className="w-16 h-16 rounded-xl object-cover border border-md-outline-variant shrink-0"
-                />
-              )}
-              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs flex-1 min-w-0">
-                <div>
-                  <dt className="text-md-on-surface-variant">Student</dt>
-                  <dd className="font-semibold text-sm">{f.studentName}</dd>
+            {/* Official A4 Printable Application Hardcopy */}
+            <Card className="print-root a4-admission-sheet p-5 sm:p-8 space-y-4 sm:space-y-5 border border-md-outline-variant/80">
+              {/* Institutional A4 Header */}
+              <div className="a4-border border-b-2 border-md-on-surface/20 pb-3.5 flex flex-col sm:flex-row print:flex-row sm:items-center print:items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {info.logoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={info.logoUrl}
+                      alt={info.schoolName}
+                      className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-contain bg-white border border-md-outline-variant/60 p-1 shrink-0"
+                    />
+                  ) : (
+                    <BrandLogo
+                      alt={info.schoolName}
+                      size={52}
+                      className="shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <h2 className="font-display text-lg sm:text-xl font-extrabold leading-tight">
+                      {info.schoolName}
+                    </h2>
+                    {(info.schoolAddress || info.schoolPhone) && (
+                      <p className="a4-muted text-[11px] text-md-on-surface-variant mt-0.5">
+                        {[info.schoolAddress, info.schoolPhone ? `Tel: ${info.schoolPhone}` : ""]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    )}
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-md-primary mt-1">
+                      Online Admission Application Form
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <dt className="text-md-on-surface-variant">Father / Guardian</dt>
-                  <dd className="font-semibold text-sm">{f.guardianName}</dd>
+
+                <div className="a4-surface rounded-xl bg-md-surface-container-low border border-md-outline-variant/70 px-3.5 py-2 text-xs space-y-0.5 shrink-0 sm:text-right">
+                  {done && (
+                    <div>
+                      <span className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                        Application Ref:{" "}
+                      </span>
+                      <span className="font-mono font-bold text-sm">{done}</span>
+                    </div>
+                  )}
+                  {submittedAt && (
+                    <div className="a4-muted text-[11px] font-mono text-md-on-surface-variant">
+                      Submitted: {submittedAt}
+                    </div>
+                  )}
+                  <div className="text-[11px] font-semibold">Status: Received (Online)</div>
                 </div>
-                {selectedClassName && (
+              </div>
+
+              {/* Section 1: Student Details + Passport Photo Box */}
+              <div className="a4-section space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-md-primary">
+                  1. Student Information
+                </div>
+                <div className="flex flex-col-reverse sm:flex-row print:flex-row gap-4 items-start">
+                  <dl className="flex-1 w-full grid grid-cols-2 sm:grid-cols-3 print:grid-cols-3 gap-x-4 gap-y-2 text-xs a4-surface rounded-xl bg-md-surface-container-low/70 border border-md-outline-variant/60 p-3.5">
+                    <div>
+                      <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                        Student Full Name
+                      </dt>
+                      <dd className="font-semibold text-sm mt-0.5">{f.studentName}</dd>
+                    </div>
+                    <div>
+                      <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                        Gender
+                      </dt>
+                      <dd className="font-semibold mt-0.5">
+                        {f.gender === "MALE"
+                          ? "Male"
+                          : f.gender === "FEMALE"
+                          ? "Female"
+                          : f.gender === "OTHER"
+                          ? "Other"
+                          : "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                        Date of Birth
+                      </dt>
+                      <dd className="font-mono font-semibold mt-0.5">{f.dateOfBirth || "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                        NADRA B-Form / CNIC
+                      </dt>
+                      <dd className="font-mono font-semibold mt-0.5">{f.bFormNo || "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                        Class Applied For
+                      </dt>
+                      <dd className="font-semibold mt-0.5">{selectedClassName || "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                        Section
+                      </dt>
+                      <dd className="font-semibold mt-0.5">
+                        {selectedSectionName ? `Section ${selectedSectionName}` : "Assigned by office"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                        Study Group
+                      </dt>
+                      <dd className="font-semibold mt-0.5">
+                        {selectedGroupName || "General"}
+                      </dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                        Previous School
+                      </dt>
+                      <dd className="font-semibold mt-0.5">{f.previousSchool || "—"}</dd>
+                    </div>
+                  </dl>
+
+                  {/* Passport Photo (or affix box for hardcopy) */}
+                  <div className="a4-border w-24 h-28 sm:w-28 sm:h-32 rounded-xl border border-dashed border-md-outline-variant bg-white flex items-center justify-center overflow-hidden shrink-0 self-center sm:self-start">
+                    {f.photoUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={f.photoUrl}
+                        alt={f.studentName}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="a4-muted text-[10px] text-center text-md-on-surface-variant px-2 leading-snug">
+                        Affix Passport Photo
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 2: Parent / Guardian & Address Info */}
+              <div className="a4-section space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-md-primary">
+                  2. Parent / Guardian &amp; Address Information
+                </div>
+                <dl className="grid grid-cols-2 sm:grid-cols-3 print:grid-cols-3 gap-x-4 gap-y-2 text-xs a4-surface rounded-xl bg-md-surface-container-low/70 border border-md-outline-variant/60 p-3.5">
                   <div>
-                    <dt className="text-md-on-surface-variant">Applied Class</dt>
-                    <dd className="font-semibold">
-                      {selectedClassName}
-                      {selectedSectionName ? ` · Section ${selectedSectionName}` : ""}
-                      {selectedGroupName ? ` (${selectedGroupName})` : ""}
+                    <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                      Father / Guardian Name
+                    </dt>
+                    <dd className="font-semibold text-sm mt-0.5">{f.guardianName}</dd>
+                  </div>
+                  <div>
+                    <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                      WhatsApp / Mobile #
+                    </dt>
+                    <dd className="font-mono font-semibold mt-0.5">{f.guardianPhone}</dd>
+                  </div>
+                  <div>
+                    <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                      Alternate / Emergency #
+                    </dt>
+                    <dd className="font-mono font-semibold mt-0.5">{f.alternatePhone || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                      Father Occupation
+                    </dt>
+                    <dd className="font-semibold mt-0.5">{f.guardianOccupation || "—"}</dd>
+                  </div>
+                  <div className="col-span-2">
+                    <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                      Email Address
+                    </dt>
+                    <dd className="font-semibold mt-0.5 break-all">{f.guardianEmail || "—"}</dd>
+                  </div>
+                  <div className="col-span-2 sm:col-span-2">
+                    <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                      Current Residence Address
+                    </dt>
+                    <dd className="font-semibold mt-0.5">{f.address || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                      City / Province
+                    </dt>
+                    <dd className="font-semibold mt-0.5">
+                      {[f.city, f.province].filter(Boolean).join(", ") || "—"}
                     </dd>
                   </div>
-                )}
-                {totalPayableMinor > 0 && (
-                  <div>
-                    <dt className="text-md-on-surface-variant">Estimated Fee Structure Total</dt>
-                    <dd className="font-mono font-semibold">{formatPkr(totalPayableMinor)}</dd>
-                  </div>
-                )}
-              </dl>
-            </div>
+                  {f.message.trim() && (
+                    <div className="col-span-2 sm:col-span-3 pt-1 a4-border border-t border-md-divider">
+                      <dt className="a4-muted text-[10px] uppercase tracking-wider text-md-on-surface-variant">
+                        Additional Notes / Message
+                      </dt>
+                      <dd className="mt-0.5 whitespace-pre-wrap">{f.message.trim()}</dd>
+                    </div>
+                  )}
+                </dl>
+              </div>
 
-            <div className="flex items-center justify-center flex-wrap gap-2.5 pt-1 print:hidden no-print">
-              <Button
-                variant="tonal"
-                size="sm"
-                icon={<Printer className="w-4 h-4" />}
-                onClick={() => window.print()}
-              >
-                Print Receipt
-              </Button>
-              <Button
-                variant="outlined"
-                size="sm"
-                onClick={() => {
-                  setDone(null);
-                  handleReset();
-                }}
-              >
-                Submit Another Application
-              </Button>
-            </div>
-          </Card>
+              {/* Section 3: Subjects Offered */}
+              {applicableSubjects.length > 0 && (
+                <div className="a4-section space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-md-primary">
+                    3. Subjects ({selectedClassName}
+                    {selectedGroupName ? ` · ${selectedGroupName}` : ""})
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {applicableSubjects.map((sub) => (
+                      <span
+                        key={sub.subjectId}
+                        className="a4-surface px-2.5 py-1 rounded-lg bg-md-surface-container-low border border-md-outline-variant/60 text-xs font-medium"
+                      >
+                        {sub.subjectName}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Section 4: Applicable Default Fee Structure */}
+              {applicableFees.length > 0 && (
+                <div className="a4-section space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-md-primary">
+                    {applicableSubjects.length > 0 ? "4" : "3"}. Standard Fee Structure (Default Values)
+                  </div>
+                  <div className="a4-border rounded-xl border border-md-outline-variant/70 overflow-hidden">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="a4-surface bg-md-surface-container-low a4-border border-b border-md-divider">
+                          <th className="py-1.5 px-3 font-semibold">Fee Component</th>
+                          <th className="py-1.5 px-3 font-semibold">Billing Cycle / Type</th>
+                          <th className="py-1.5 px-3 font-semibold text-right">Default Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-md-divider/60">
+                        {applicableFees.map((fee) => (
+                          <tr key={`${fee.feeHeadId}-${fee.frequency}`}>
+                            <td className="py-1.5 px-3 font-medium">{fee.feeHeadName}</td>
+                            <td className="py-1.5 px-3 a4-muted text-md-on-surface-variant">
+                              {FREQ_LABEL[fee.frequency]}
+                              {fee.feeHeadCode === "SECURITY" ? " · Refundable" : ""}
+                            </td>
+                            <td className="py-1.5 px-3 font-mono font-semibold text-right tabular-nums">
+                              {formatPkr(fee.amountMinor)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="a4-surface bg-md-surface-container-low a4-border border-t border-md-divider font-bold">
+                          <td className="py-2 px-3" colSpan={2}>
+                            Total Payable at Admission
+                            {monthlyFeesMinor > 0 && oneTimeFeesMinor > 0 && (
+                              <span className="a4-muted font-normal font-mono text-[10px] ml-2 text-md-on-surface-variant">
+                                (Monthly: {formatPkr(monthlyFeesMinor)} · One-Time &amp; Security:{" "}
+                                {formatPkr(oneTimeFeesMinor)})
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 font-mono text-right tabular-nums text-sm">
+                            {formatPkr(totalPayableMinor)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                  <p className="a4-muted text-[10px] text-md-on-surface-variant">
+                    Default fee schedule shown above. Final payable charges and instalment plans (if applicable) are confirmed by the school office upon admission.
+                  </p>
+                </div>
+              )}
+
+              {/* Section 5: Declaration & Hardcopy Signature Block */}
+              <div className="a4-section a4-border border-t border-md-divider pt-3 space-y-5">
+                <p className="a4-muted text-[11px] text-md-on-surface-variant">
+                  <strong>Declaration:</strong> I hereby certify that the information provided in this
+                  admission application is accurate and complete to the best of my knowledge, and I
+                  agree to abide by the rules and policies of <strong>{info.schoolName}</strong>.
+                </p>
+
+                <div className="grid grid-cols-3 gap-6 pt-5 text-center text-[11px]">
+                  <div className="space-y-1">
+                    <div className="a4-border border-t border-md-on-surface/40 pt-1 font-semibold">
+                      Parent / Guardian Signature
+                    </div>
+                    <div className="a4-muted text-[10px] text-md-on-surface-variant">
+                      Date: _______________
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="a4-border border-t border-md-on-surface/40 pt-1 font-semibold">
+                      Admission Office
+                    </div>
+                    <div className="a4-muted text-[10px] text-md-on-surface-variant">
+                      Verified By &amp; Date
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="a4-border border-t border-md-on-surface/40 pt-1 font-semibold">
+                      Principal Signature
+                    </div>
+                    <div className="a4-muted text-[10px] text-md-on-surface-variant">
+                      School Stamp
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </Card>
+          </div>
         ) : (
           <div className="space-y-5 md-anim-rise">
             {/* Formal School Letterhead Header */}
@@ -734,15 +1131,22 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
                             ariaLabel="Choose Study Group"
                             value={f.studyGroupId}
                             disabled={!f.classId || classGroups.length === 0}
-                            onChange={(v) => setF((prev) => ({ ...prev, studyGroupId: v }))}
+                            onChange={(v) => {
+                              setF((prev) => ({ ...prev, studyGroupId: v }));
+                              setErrors((prev) => ({ ...prev, studyGroupId: "" }));
+                            }}
                             options={
                               !f.classId
                                 ? [{ value: "", label: "- Select class first -" }]
                                 : classGroups.length === 0
                                 ? [{ value: "", label: "General (No groups)" }]
-                                : classGroups.map((g) => ({ value: g.id, label: g.name }))
+                                : [
+                                    { value: "", label: "- Select Study Group -" },
+                                    ...classGroups.map((g) => ({ value: g.id, label: g.name })),
+                                  ]
                             }
-                          />
+                          />,
+                          { required: classGroups.length > 0 }
                         )}
 
                         {/* Picture Upload + Camera Capture */}
@@ -1000,7 +1404,7 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
                         </p>
                       ) : (
                         <div className="space-y-4">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                             {applicableFees.map((fee) => (
                               <div
                                 key={`${fee.feeHeadId}-${fee.frequency}`}
@@ -1011,26 +1415,49 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
                                     {fee.feeHeadName}
                                   </span>
                                   <StatusChip
-                                    label={FREQ_LABEL[fee.frequency]}
-                                    variant={fee.frequency === "MONTHLY" ? "primary" : "neutral"}
+                                    label={
+                                      fee.feeHeadCode === "SECURITY"
+                                        ? "Refundable"
+                                        : FREQ_LABEL[fee.frequency]
+                                    }
+                                    variant={
+                                      fee.feeHeadCode === "SECURITY"
+                                        ? "success"
+                                        : fee.frequency === "MONTHLY"
+                                        ? "primary"
+                                        : "neutral"
+                                    }
                                   />
                                 </div>
-                                <div className="font-mono text-base font-bold text-md-on-surface tabular-nums">
-                                  {formatPkr(fee.amountMinor)}
+                                <div className="flex items-baseline justify-between gap-2">
+                                  <div className="font-mono text-base font-bold text-md-on-surface tabular-nums">
+                                    {formatPkr(fee.amountMinor)}
+                                  </div>
+                                  <span className="text-[11px] text-md-on-surface-variant">
+                                    {FREQ_LABEL[fee.frequency]}
+                                  </span>
                                 </div>
                               </div>
                             ))}
                           </div>
 
-                          <div className="flex items-center justify-center">
-                            <div className="inline-flex items-center gap-3 px-6 py-2.5 rounded-full bg-md-primary-container text-md-on-primary-container">
+                          <div className="flex flex-col items-center gap-2">
+                            <div className="inline-flex flex-wrap items-center justify-center gap-3 px-6 py-2.5 rounded-full bg-md-primary-container text-md-on-primary-container">
                               <span className="text-xs font-semibold uppercase tracking-wider">
-                                Total Payable
+                                Total Payable at Admission
                               </span>
                               <span className="font-mono text-lg font-extrabold tabular-nums">
                                 {formatPkr(totalPayableMinor)}
                               </span>
                             </div>
+                            {monthlyFeesMinor > 0 && oneTimeFeesMinor > 0 && (
+                              <p className="text-[11px] font-mono text-md-on-surface-variant text-center">
+                                Monthly Charges: {formatPkr(monthlyFeesMinor)} · Admission / One-Time &amp; Security: {formatPkr(oneTimeFeesMinor)}
+                              </p>
+                            )}
+                            <p className="text-[11px] text-md-on-surface-variant text-center">
+                              Standard default fee structure for <strong>{selectedClassName}</strong>. Final charges &amp; installment options are confirmed by the school office upon admission.
+                            </p>
                           </div>
                         </div>
                       )}

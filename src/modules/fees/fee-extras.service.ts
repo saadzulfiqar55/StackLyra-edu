@@ -14,6 +14,7 @@ import { DomainError } from "@/core/db/http-errors";
 import { claimIdempotencyKey, completeIdempotencyKey } from "@/core/db/idempotency";
 import { nextDocumentNumber, nextFamilyCode } from "@/core/db/sequences";
 export { nextFamilyCode };
+import { formatStudentName } from "@/lib/student-name";
 import { AccountingService } from "@/modules/accounting/accounting.service";
 import { schoolTodayIso } from "@/core/time";
 import { FeesService } from "./fees.service";
@@ -232,7 +233,7 @@ export const FeeExtrasService = {
         lateFeeMinor: feeChallans.lateFeeMinor,
         lateFeeWaivedMinor: feeChallans.lateFeeWaivedMinor,
         studentId: students.id,
-        studentName: sql<string>`${students.firstName} || ' ' || ${students.lastName}`,
+        studentName: sql<string>`btrim(concat_ws(' ', ${students.firstName}, nullif(nullif(trim(${students.lastName}), ''), '-')))`,
         admissionNo: students.admissionNo,
       })
       .from(feeChallans)
@@ -421,7 +422,7 @@ export const FeeExtrasService = {
     input: { studentId: string; feeHeadId: string; totalMinor: number; startMonth: string; instalments: number; description?: string },
     actor: AuthenticatedTenantActor
   ) {
-    const [stu] = await tx.select({ id: students.id, name: sql<string>`${students.firstName} || ' ' || ${students.lastName}` }).from(students).where(and(eq(students.tenantId, tenantId), eq(students.id, input.studentId))).limit(1);
+    const [stu] = await tx.select({ id: students.id, name: sql<string>`btrim(concat_ws(' ', ${students.firstName}, nullif(nullif(trim(${students.lastName}), ''), '-')))` }).from(students).where(and(eq(students.tenantId, tenantId), eq(students.id, input.studentId))).limit(1);
     if (!stu) throw new DomainError("STUDENT_NOT_FOUND", 404, "Student not found.");
     const [head] = await tx.select().from(feeHeads).where(and(eq(feeHeads.tenantId, tenantId), eq(feeHeads.id, input.feeHeadId))).limit(1);
     if (!head) throw new DomainError("FEE_HEAD_NOT_FOUND", 404, "Fee head not found.");
@@ -468,6 +469,7 @@ export const FeeExtrasService = {
     tenantId: string,
     input: {
       studentId: string;
+      tuitionFeeMinor?: number;
       admissionFeeMinor?: number;
       registrationFeeMinor?: number;
       annualDuesMinor?: number;
@@ -484,7 +486,7 @@ export const FeeExtrasService = {
     const [stu] = await tx
       .select({
         id: students.id,
-        name: sql<string>`${students.firstName} || ' ' || ${students.lastName}`,
+        name: sql<string>`btrim(concat_ws(' ', ${students.firstName}, nullif(nullif(trim(${students.lastName}), ''), '-')))`,
       })
       .from(students)
       .where(and(eq(students.tenantId, tenantId), eq(students.id, input.studentId)))
@@ -501,6 +503,7 @@ export const FeeExtrasService = {
       );
     }
 
+    const tuitionMinor = Math.max(0, Math.round(input.tuitionFeeMinor ?? 0));
     const headSpecs = [
       { code: "ADMISSION", name: "Admission Fee", accountCode: "4020", minor: Math.max(0, Math.round(input.admissionFeeMinor ?? 0)) },
       { code: "REGISTRATION", name: "Registration Fee", accountCode: "4020", minor: Math.max(0, Math.round(input.registrationFeeMinor ?? 0)) },
@@ -509,11 +512,11 @@ export const FeeExtrasService = {
       { code: "SECURITY", name: "Security Deposit (refundable)", accountCode: "2030", minor: Math.max(0, Math.round(input.securityFeeMinor ?? 0)) },
     ].filter((h) => h.minor > 0);
 
-    if (headSpecs.length === 0) {
+    if (headSpecs.length === 0 && tuitionMinor === 0) {
       throw new DomainError(
         "EMPTY_ADMISSION_PACKAGE",
         400,
-        "Enter at least one non-zero admission fee component."
+        "Enter at least one non-zero admission or tuition fee component."
       );
     }
 
@@ -534,7 +537,18 @@ export const FeeExtrasService = {
     const headByCode = new Map(existingHeads.map((h) => [h.code, h]));
 
     // Ensure all needed standard fee heads exist even on older tenants
-    const missingSpecs = headSpecs.filter((s) => !headByCode.has(s.code));
+    const neededSpecs = [
+      ...(tuitionMinor > 0
+        ? [{ code: "TUITION", name: "Monthly Tuition Fee", accountCode: "4010", isRecurring: true }]
+        : []),
+      ...headSpecs.map((s) => ({
+        code: s.code,
+        name: s.name,
+        accountCode: s.accountCode,
+        isRecurring: false,
+      })),
+    ];
+    const missingSpecs = neededSpecs.filter((s) => !headByCode.has(s.code));
     if (missingSpecs.length > 0) {
       const accMap = await AccountingService.getAccountMap(tx, tenantId);
       const fallbackAcc = accMap.get("4030") ?? accMap.get("4020") ?? accMap.get("4010");
@@ -550,7 +564,7 @@ export const FeeExtrasService = {
             code: spec.code,
             name: spec.name,
             revenueAccountId: revAcc.id,
-            isRecurring: false,
+            isRecurring: spec.isRecurring,
             defaultAmountMinor: 0,
           })
           .onConflictDoNothing()
@@ -579,6 +593,24 @@ export const FeeExtrasService = {
     }> = [];
 
     let totalMinor = 0;
+    // Editable Month-1 Tuition Fee is billed in full in startMonth (not split across instalments).
+    if (tuitionMinor > 0) {
+      const tuitionHead = headByCode.get("TUITION");
+      if (!tuitionHead) {
+        throw new DomainError("FEE_HEAD_NOT_FOUND", 500, "Fee head TUITION is unavailable.");
+      }
+      totalMinor += tuitionMinor;
+      toInsert.push({
+        tenantId,
+        studentId: stu.id,
+        feeHeadId: tuitionHead.id,
+        billingMonth: input.startMonth,
+        amountMinor: tuitionMinor,
+        description: `Monthly Tuition Fee (${input.startMonth})`,
+        createdByUserId: actor.id,
+      });
+    }
+
     for (const spec of headSpecs) {
       const head = headByCode.get(spec.code);
       if (!head) {
@@ -606,6 +638,9 @@ export const FeeExtrasService = {
 
     if (input.issueFirstVoucherNow) {
       const dueDate = input.dueDate || `${input.startMonth}-10`;
+      // When an explicit editable tuitionFeeMinor was supplied, bill only the scheduled
+      // items so Month-1 tuition isn't double-charged from class_fee_structures.
+      const onlyScheduledItems = tuitionMinor > 0 ? true : !input.includeMonthlyTuition;
       const gen = await FeesService.generateChallans(
         tx,
         tenantId,
@@ -613,7 +648,7 @@ export const FeeExtrasService = {
           billingMonth: input.startMonth,
           dueDate,
           studentId: stu.id,
-          onlyScheduledItems: !input.includeMonthlyTuition,
+          onlyScheduledItems,
         },
         actor
       );
@@ -796,7 +831,7 @@ export const FeeExtrasService = {
         tenantId,
         campusId: stu.campusId,
         entryDate: today(),
-        description: `Advance fee ${receiptNo} from ${stu.firstName} ${stu.lastName} (${stu.admissionNo})`,
+        description: `Advance fee ${receiptNo} from ${formatStudentName(stu.firstName, stu.lastName)} (${stu.admissionNo})`,
         sourceType: "FEE_ADVANCE",
         sourceId: stu.id,
         lines: [
@@ -859,7 +894,7 @@ export const FeeExtrasService = {
         tenantId,
         campusId: stu.campusId,
         entryDate: today(),
-        description: `${input.kind === "ADVANCE" ? "Advance" : "Security deposit"} refunded to ${stu.firstName} ${stu.lastName} (${stu.admissionNo})`,
+        description: `${input.kind === "ADVANCE" ? "Advance" : "Security deposit"} refunded to ${formatStudentName(stu.firstName, stu.lastName)} (${stu.admissionNo})`,
         sourceType: input.kind === "ADVANCE" ? "FEE_ADVANCE" : "DEPOSIT_REFUND",
         sourceId: stu.id,
         lines: [
@@ -903,7 +938,7 @@ export const FeeExtrasService = {
         guardianName: guardians.fullName,
         phone: guardians.phone,
         studentId: students.id,
-        studentName: sql<string>`${students.firstName} || ' ' || ${students.lastName}`,
+        studentName: sql<string>`btrim(concat_ws(' ', ${students.firstName}, nullif(nullif(trim(${students.lastName}), ''), '-')))`,
         admissionNo: students.admissionNo,
         status: students.status,
       })
@@ -946,7 +981,7 @@ export const FeeExtrasService = {
     const rawChildren = await tx
       .select({
         studentId: students.id,
-        name: sql<string>`${students.firstName} || ' ' || ${students.lastName}`,
+        name: sql<string>`btrim(concat_ws(' ', ${students.firstName}, nullif(nullif(trim(${students.lastName}), ''), '-')))`,
         admissionNo: students.admissionNo,
         status: students.status,
         className: classes.name,
@@ -1106,7 +1141,7 @@ export const FeeExtrasService = {
     const out = [];
     for (const r of rows) {
       const kids = await tx
-        .select({ name: sql<string>`${students.firstName} || ' ' || ${students.lastName}` })
+        .select({ name: sql<string>`btrim(concat_ws(' ', ${students.firstName}, nullif(nullif(trim(${students.lastName}), ''), '-')))` })
         .from(studentGuardians)
         .innerJoin(students, eq(studentGuardians.studentId, students.id))
         .where(and(eq(studentGuardians.tenantId, tenantId), eq(studentGuardians.guardianId, r.guardianId), ne(students.status, "WITHDRAWN")));

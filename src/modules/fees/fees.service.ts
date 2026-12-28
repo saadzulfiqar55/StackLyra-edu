@@ -18,6 +18,7 @@ import { classes, enrollments, students } from "@/db/schema/sis";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
+import { formatStudentName } from "@/lib/student-name";
 import {
   claimIdempotencyKey,
   completeIdempotencyKey,
@@ -132,6 +133,105 @@ export const FeesService = {
     });
 
     return row;
+  },
+
+  /**
+   * Sets a fee structure across every class in the school at once (e.g. school-wide
+   * Security Fee, AC Charges, Admission Fee, Registration Fee, Annual Dues) and updates
+   * `fee_heads.default_amount_minor` so new classes inherit the same default.
+   */
+  async upsertClassFeeStructureForAllClasses(
+    tx: DbTransaction,
+    tenantId: string,
+    input: {
+      feeHeadId: string;
+      amountMinor: number;
+      frequency: FeeFrequency;
+    },
+    actor: AuthenticatedTenantActor
+  ) {
+    const ay = await SisService.getCurrentAcademicYear(tx, tenantId);
+    const [head] = await tx
+      .select()
+      .from(feeHeads)
+      .where(and(eq(feeHeads.tenantId, tenantId), eq(feeHeads.id, input.feeHeadId)))
+      .limit(1);
+    if (!head) {
+      throw new DomainError("FEE_HEAD_NOT_FOUND", 404, "Fee head not found.");
+    }
+
+    const amountMinor = Math.max(0, Math.round(input.amountMinor));
+
+    await tx
+      .update(feeHeads)
+      .set({ defaultAmountMinor: amountMinor })
+      .where(and(eq(feeHeads.tenantId, tenantId), eq(feeHeads.id, head.id)));
+
+    const allClasses = await tx
+      .select()
+      .from(classes)
+      .where(eq(classes.tenantId, tenantId))
+      .orderBy(asc(classes.displayOrder), asc(classes.name));
+
+    const existingRows = await tx
+      .select()
+      .from(classFeeStructures)
+      .where(
+        and(
+          eq(classFeeStructures.tenantId, tenantId),
+          eq(classFeeStructures.academicYearId, ay.id),
+          eq(classFeeStructures.feeHeadId, head.id),
+          eq(classFeeStructures.frequency, input.frequency)
+        )
+      );
+    const existingByClass = new Map(existingRows.map((r) => [r.classId, r]));
+
+    let updatedCount = 0;
+    for (const cls of allClasses) {
+      const existing = existingByClass.get(cls.id);
+      if (existing) {
+        await tx
+          .update(classFeeStructures)
+          .set({ amountMinor })
+          .where(
+            and(
+              eq(classFeeStructures.tenantId, tenantId),
+              eq(classFeeStructures.id, existing.id)
+            )
+          );
+      } else {
+        await tx.insert(classFeeStructures).values({
+          tenantId,
+          campusId: cls.campusId,
+          academicYearId: ay.id,
+          classId: cls.id,
+          feeHeadId: head.id,
+          amountMinor,
+          frequency: input.frequency,
+        });
+      }
+      if (head.code === "TUITION" && input.frequency === "MONTHLY") {
+        await tx
+          .update(classes)
+          .set({ monthlyTuitionMinor: amountMinor })
+          .where(and(eq(classes.tenantId, tenantId), eq(classes.id, cls.id)));
+      }
+      updatedCount += 1;
+    }
+
+    await appendTenantAuditLog(tx, {
+      tenantId,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      module: "FEES",
+      action: "UPSERT_FEE_STRUCTURE_ALL",
+      entityType: "FeeHead",
+      entityId: head.id,
+      summary: `Set ${head.name} (${input.frequency}) to ${amountMinor} paisa across all ${updatedCount} class(es).`,
+    });
+
+    return { updatedCount, defaultAmountMinor: amountMinor };
   },
 
   async assignStudentDiscount(
@@ -406,28 +506,33 @@ export const FeesService = {
       }
 
       const classLines = structuresByClass.get(enr.classId) ?? [];
+      const hasExplicitTuition = classLines.some(
+        (s) => headMap.get(s.feeHeadId)?.code === "TUITION"
+      );
 
-      // Fallback to class.monthlyTuitionMinor if no explicit fee structure row exists yet
+      // Include class.monthlyTuitionMinor whenever no explicit TUITION structure row exists
+      // (so adding monthly AC Charges or other heads never drops Tuition Fee).
       const candidateLines = input.onlyScheduledItems
         ? []
-        : classLines.length > 0
-          ? classLines.map((s) => ({
+        : [
+            ...(!hasExplicitTuition && enr.classMonthlyTuitionMinor > 0 && tuitionHead
+              ? [
+                  {
+                    feeHeadId: tuitionHead.id,
+                    description: `${tuitionHead.name} (${input.billingMonth})`,
+                    grossMinor: enr.classMonthlyTuitionMinor,
+                    revenueAccountId: tuitionHead.revenueAccountId,
+                  },
+                ]
+              : []),
+            ...classLines.map((s) => ({
               feeHeadId: s.feeHeadId,
               description: `${headMap.get(s.feeHeadId)?.name || "Fee"} (${input.billingMonth})`,
               grossMinor: s.amountMinor,
               revenueAccountId:
                 headMap.get(s.feeHeadId)?.revenueAccountId || fallbackRevAcc.id,
-            }))
-          : enr.classMonthlyTuitionMinor > 0 && tuitionHead
-          ? [
-              {
-                feeHeadId: tuitionHead.id,
-                description: `${tuitionHead.name} (${input.billingMonth})`,
-                grossMinor: enr.classMonthlyTuitionMinor,
-                revenueAccountId: tuitionHead.revenueAccountId,
-              },
-            ]
-          : [];
+            })),
+          ];
 
       const itemsForStudent = pendingByStudent.get(enr.studentId) ?? [];
       const allLines: Array<{
@@ -601,7 +706,7 @@ export const FeesService = {
         voucherNo,
         entryDate: issueDate,
         fiscalPeriodKey,
-        description: `Challan ${challanNo} issued for ${p.enr.firstName} ${p.enr.lastName} (${input.billingMonth})`,
+        description: `Challan ${challanNo} issued for ${formatStudentName(p.enr.firstName, p.enr.lastName)} (${input.billingMonth})`,
         sourceType: "CHALLAN_ISSUE",
         sourceId: null,
         postedByUserId: actor.id,

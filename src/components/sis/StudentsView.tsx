@@ -41,6 +41,7 @@ import {
   mapStatusToChipVariant,
 } from "@/components/ui/m3";
 import { pickField } from "@/lib/csv-import";
+import { formatStudentName, studentInitials } from "@/lib/student-name";
 import { formatPkr, fromMinorUnits } from "@/core/money";
 import { schoolInfoFromBootstrap, withPdfModule } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData, WorkspaceTab } from "@/lib/workspace-types";
@@ -49,6 +50,7 @@ import StudentProfileModal from "./StudentProfileModal";
 import AdmissionFeePackageFields, {
   buildAdmissionPackagePayload,
   computeAdmissionPackageTotalPkr,
+  defaultAdmissionPackageForClass,
   defaultAdmissionPackageState,
   type AdmissionFeePackageFormState,
 } from "@/components/fees/AdmissionFeePackageFields";
@@ -159,8 +161,7 @@ export default function StudentsView({
   const [saving, setSaving] = useState(false);
 
   // Student form (Admit + Edit)
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
+  const [fullName, setFullName] = useState("");
   const [classId, setClassId] = useState(data.classes[0]?.id || "");
   const [sectionId, setSectionId] = useState("");
   const [rollNumber, setRollNumber] = useState("");
@@ -336,8 +337,7 @@ export default function StudentsView({
         ? sectionFilter
         : data.sections.find((s) => s.classId === targetClsId)?.id || "");
     setEditingStudent(null);
-    setFirstName("");
-    setLastName("");
+    setFullName("");
     setClassId(targetClsId);
     setSectionId(targetSecId);
     setRollNumber("");
@@ -348,8 +348,11 @@ export default function StudentsView({
     setGuardianAddress("");
     setFamilyMatches([]);
     setJoinFamilyId("");
-    setEnableAdmissionFees(false);
-    setAdmissionFeePkg(defaultAdmissionPackageState());
+    const prefilledPkg = defaultAdmissionPackageForClass(data, targetClsId);
+    setEnableAdmissionFees(
+      canIssueAdmissionFees && computeAdmissionPackageTotalPkr(prefilledPkg) > 0
+    );
+    setAdmissionFeePkg(prefilledPkg);
     setShowAdmitModal(true);
   }
 
@@ -409,8 +412,7 @@ export default function StudentsView({
 
   function openEditStudent(s: WorkspaceBootstrapData["students"][number]) {
     setEditingStudent(s);
-    setFirstName(s.firstName);
-    setLastName(s.lastName);
+    setFullName(formatStudentName(s.firstName, s.lastName, ""));
     setClassId(s.classId || data.classes[0]?.id || "");
     setSectionId(s.sectionId || "");
     setRollNumber(s.rollNumber === "-" ? "" : s.rollNumber);
@@ -533,8 +535,8 @@ export default function StudentsView({
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            firstName,
-            lastName,
+            firstName: fullName.trim(),
+            lastName: "",
             classId: targetClassId,
             sectionId: targetSectionId,
             rollNumber: rollNumber || undefined,
@@ -567,8 +569,8 @@ export default function StudentsView({
             classId: targetClassId,
             sectionId: targetSectionId,
             rollNumber: rollNumber || undefined,
-            firstName,
-            lastName,
+            firstName: fullName.trim(),
+            lastName: "",
             gender,
             bFormNo,
             existingGuardianId: joinFamilyId || undefined,
@@ -1170,7 +1172,8 @@ export default function StudentsView({
                   </thead>
                   <tbody className="divide-y divide-md-divider/60">
                     {pagedStudents.map((s, rowIdx) => {
-                      const initials = `${s.firstName?.[0] ?? ""}${s.lastName?.[0] ?? ""}`.toUpperCase() || "ST";
+                      const displayName = formatStudentName(s.firstName, s.lastName);
+                      const initials = studentInitials(s.firstName, s.lastName);
                       const openUpward = pagedStudents.length > 2 && rowIdx >= pagedStudents.length - 2;
                       return (
                         <tr key={s.id}>
@@ -1184,7 +1187,7 @@ export default function StudentsView({
                                   className="text-left font-semibold text-md-on-surface hover:text-md-primary hover:underline underline-offset-2 transition-colors cursor-pointer block"
                                   title="Open Student 360° Dossier & Report"
                                 >
-                                  {s.firstName} {s.lastName}
+                                  {displayName}
                                 </button>
                                 <div className="font-mono text-[11px] text-md-on-surface-variant">
                                   {s.admissionNo}
@@ -1480,8 +1483,7 @@ export default function StudentsView({
         subtitle="Upload CSV or copy-paste directly from Excel / Google Sheets"
         templateFilename="stacklyra-students-template.csv"
         templateHeaders={[
-          "first_name",
-          "last_name",
+          "student_name",
           "class",
           "section",
           "roll_number",
@@ -1493,8 +1495,7 @@ export default function StudentsView({
         ]}
         sampleRows={[
           [
-            "Ali",
-            "Raza",
+            "Ali Raza",
             "Grade 1",
             "A",
             "01",
@@ -1505,8 +1506,7 @@ export default function StudentsView({
             "Gulberg, Lahore",
           ],
           [
-            "Ayesha",
-            "Khan",
+            "Ayesha Khan",
             "Grade 1",
             "A",
             "02",
@@ -1530,16 +1530,11 @@ export default function StudentsView({
           </div>
         }
         mapRow={(raw) => {
-          const fullName = pickField(raw, ["student_name", "full_name", "name"]);
-          let fName = pickField(raw, ["first_name", "firstname"]);
-          let lName = pickField(raw, ["last_name", "lastname"]);
-          if (!fName && fullName) {
-            const parts = fullName.split(/\s+/);
-            fName = parts[0] || "";
-            lName = parts.slice(1).join(" ") || "-";
-          }
-          if (!fName) return { error: "Missing first_name / student_name" };
-          if (!lName) lName = "-";
+          const fullNameCol = pickField(raw, ["student_name", "full_name", "name"]);
+          let fName = fullNameCol || pickField(raw, ["first_name", "firstname"]);
+          let lName = fullNameCol ? "" : pickField(raw, ["last_name", "lastname"]);
+          if (lName === "-") lName = "";
+          if (!fName) return { error: "Missing student_name / first_name" };
 
           const cls = pickField(raw, ["class", "class_name", "grade"]);
           if (!cls) return { error: `Missing class for "${fName}"` };
@@ -1550,6 +1545,10 @@ export default function StudentsView({
             "parent_name",
             "guardian",
           ]);
+          // Guard against spreadsheets that duplicated Father Name into last_name.
+          if (lName && gName && lName.trim().toLowerCase() === gName.trim().toLowerCase()) {
+            lName = "";
+          }
           const gPhone = pickField(raw, [
             "guardian_phone",
             "phone",
@@ -1584,7 +1583,7 @@ export default function StudentsView({
           };
         }}
         previewColumns={[
-          { label: "Student", render: (r) => `${r.firstName} ${r.lastName}` },
+          { label: "Student", render: (r) => formatStudentName(r.firstName, r.lastName) },
           { label: "Class · Sec", render: (r) => `${r.className} · ${r.sectionName}` },
           { label: "Guardian", render: (r) => `${r.guardianName} (${r.guardianPhone})` },
         ]}
@@ -1677,18 +1676,15 @@ export default function StudentsView({
             </div>
             <form onSubmit={handleSaveStudent} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <OutlinedTextField
-                  label="First Name"
-                  required
-                  value={firstName}
-                  onChange={setFirstName}
-                />
-                <OutlinedTextField
-                  label="Last Name"
-                  required
-                  value={lastName}
-                  onChange={setLastName}
-                />
+                <div className="sm:col-span-2">
+                  <OutlinedTextField
+                    label="Student Full Name"
+                    required
+                    placeholder="e.g. Muhammad Ali"
+                    value={fullName}
+                    onChange={setFullName}
+                  />
+                </div>
                 <OutlinedTextField
                   label="Class"
                   required
@@ -1697,6 +1693,13 @@ export default function StudentsView({
                     setClassId(val);
                     const firstSec = data.sections.find((s) => s.classId === val);
                     setSectionId(firstSec?.id || "");
+                    if (!editingStudent) {
+                      const nextPkg = defaultAdmissionPackageForClass(data, val, admissionFeePkg);
+                      setAdmissionFeePkg(nextPkg);
+                      if (canIssueAdmissionFees && computeAdmissionPackageTotalPkr(nextPkg) > 0) {
+                        setEnableAdmissionFees(true);
+                      }
+                    }
                   }}
                   options={data.classes.map((c) => ({
                     value: c.id,
@@ -1789,7 +1792,7 @@ export default function StudentsView({
                       ariaLabel="Configure admission fee package and voucher"
                     />
                     <span>
-                      Configure Admission Fee Package (Admission, Registration, Annual Dues, AC, Security · 1–3 Installments)
+                      Admission &amp; Monthly Fee Charges (Tuition, Admission, Registration, Annual Dues, AC, Security — editable)
                     </span>
                   </label>
                   {enableAdmissionFees && (
@@ -1797,6 +1800,14 @@ export default function StudentsView({
                       compact
                       value={admissionFeePkg}
                       onChange={setAdmissionFeePkg}
+                      defaultsLabel={`Pre-filled from ${
+                        data.classes.find((c) => c.id === classId)?.name ?? "class"
+                      } defaults — edit any charge for this student.`}
+                      onResetDefaults={() =>
+                        setAdmissionFeePkg(
+                          defaultAdmissionPackageForClass(data, classId, admissionFeePkg)
+                        )
+                      }
                     />
                   )}
                 </div>
@@ -1891,7 +1902,7 @@ export default function StudentsView({
               </div>
               <div className="space-y-1 text-xs">
                 <div className="text-base font-semibold text-md-on-surface">
-                  {idCardStudent.firstName} {idCardStudent.lastName}
+                  {formatStudentName(idCardStudent.firstName, idCardStudent.lastName)}
                 </div>
                 <div className="font-mono text-md-primary font-semibold">
                   {idCardStudent.admissionNo}
@@ -1946,7 +1957,7 @@ export default function StudentsView({
         open={Boolean(deletingStudent)}
         danger
         busy={saving}
-        title={`Delete Student "${deletingStudent?.firstName} ${deletingStudent?.lastName}"?`}
+        title={`Delete Student "${formatStudentName(deletingStudent?.firstName, deletingStudent?.lastName)}"?`}
         description="Permanently deletes this student profile and enrollment. Students with existing challans or fee receipts cannot be deleted; transfer or void challans first."
         confirmLabel="Delete Student"
         onCancel={() => setDeletingStudent(null)}

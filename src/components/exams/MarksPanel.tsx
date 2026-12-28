@@ -5,7 +5,15 @@ import { Printer, Save } from "lucide-react";
 import { Button, Card, EmptyState, M3Select, SegmentedButton, StatusChip } from "@/components/ui/m3";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import ClassMarksSheetPanel from "./ClassMarksSheetPanel";
-import { examApi, inputClass, isAbortError, type ExamPaper, type ExamTerm, type MarksSheet } from "./exam-api";
+import {
+  examApi,
+  inputClass,
+  isAbortError,
+  sanitizeObtainedMarkInput,
+  type ExamPaper,
+  type ExamTerm,
+  type MarksSheet,
+} from "./exam-api";
 
 type Entry = { obtained: string; isAbsent: boolean; remarks: string };
 type EntryMode = "SINGLE" | "CLASS_GRID";
@@ -166,9 +174,26 @@ export default function MarksPanel({
   }
 
   const locked = Boolean(sheet?.term.marksLocked);
+  const [rejectedStudentId, setRejectedStudentId] = useState<string | null>(null);
   const update = (studentId: string, patch: Partial<Entry>) => {
     setEntries((prev) => ({ ...prev, [studentId]: { ...prev[studentId], ...patch } }));
     setDirty(true);
+  };
+  const handleObtainedChange = (studentId: string, raw: string) => {
+    const check = sanitizeObtainedMarkInput(raw, total);
+    if (!check.ok) {
+      if (check.exceededMax) {
+        setRejectedStudentId(studentId);
+        onNotify(
+          `${sheet?.paper.subjectName ?? "Paper"}: obtained marks cannot exceed total marks (${total}).`
+        );
+        setTimeout(() => {
+          setRejectedStudentId((cur) => (cur === studentId ? null : cur));
+        }, 1200);
+      }
+      return;
+    }
+    update(studentId, { obtained: check.value });
   };
   const enteredCount = sheet ? sheet.roster.filter((r) => entries[r.studentId]?.isAbsent || entries[r.studentId]?.obtained !== "").length : 0;
 
@@ -310,17 +335,17 @@ export default function MarksPanel({
                         <td className="py-1.5 px-2 text-xs text-md-on-surface-variant">{r.sectionName}</td>
                         <td className="py-1.5 px-2">
                           <input
-                            type="number"
+                            type="text"
                             inputMode="decimal"
-                            min={0}
-                            max={total}
-                            step="0.5"
+                            autoComplete="off"
                             disabled={locked || e.isAbsent}
                             value={e.isAbsent ? "" : e.obtained}
-                            aria-label={`Marks for ${r.name}`}
-                            aria-invalid={bad || undefined}
-                            onChange={(ev) => update(r.studentId, { obtained: ev.target.value })}
-                            className={`${inputClass} w-24 font-mono ${bad ? "border-md-error ring-2 ring-md-error/15" : failing ? "text-md-error" : ""}`}
+                            placeholder={e.isAbsent ? "ABS" : `0–${total}`}
+                            title={`Max marks: ${total}`}
+                            aria-label={`Marks for ${r.name} (max ${total})`}
+                            aria-invalid={bad || rejectedStudentId === r.studentId || undefined}
+                            onChange={(ev) => handleObtainedChange(r.studentId, ev.target.value)}
+                            className={`${inputClass} w-24 font-mono ${bad || rejectedStudentId === r.studentId ? "border-md-error ring-2 ring-md-error/20" : failing ? "text-md-error" : ""}`}
                           />
                         </td>
                         <td className="py-1.5 px-2">

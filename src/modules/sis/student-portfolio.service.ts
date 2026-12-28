@@ -5,6 +5,7 @@ import { hasTenantPermission } from "@/core/auth/permissions";
 import type { TenantRow } from "@/core/db/tenant-db";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
+import { formatStudentName } from "@/lib/student-name";
 import {
   academicYears,
   classes,
@@ -821,7 +822,7 @@ export const StudentPortfolioService = {
         admissionNo: student.admissionNo,
         firstName: student.firstName,
         lastName: student.lastName,
-        fullName: `${student.firstName} ${student.lastName}`.trim(),
+        fullName: formatStudentName(student.firstName, student.lastName),
         dateOfBirth: includeSensitive ? student.dateOfBirth : null,
         gender: student.gender,
         bloodGroup: student.bloodGroup,
@@ -956,7 +957,7 @@ export const StudentPortfolioService = {
       action: "CREATE_PTM_REPORT",
       entityType: "StudentPtmReport",
       entityId: created.id,
-      summary: `Logged PTM report (${input.meetingDate}) for ${student.firstName} ${student.lastName}.`,
+      summary: `Logged PTM report (${input.meetingDate}) for ${formatStudentName(student.firstName, student.lastName)}.`,
     });
 
     return created;
@@ -1145,7 +1146,7 @@ export const StudentPortfolioService = {
       action: "CREATE_ACTIVITY",
       entityType: "StudentActivity",
       entityId: created.id,
-      summary: `Recorded ${input.category} "${created.title}" for ${student.firstName} ${student.lastName}.`,
+      summary: `Recorded ${input.category} "${created.title}" for ${formatStudentName(student.firstName, student.lastName)}.`,
     });
 
     return created;

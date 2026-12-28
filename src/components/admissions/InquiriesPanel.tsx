@@ -6,7 +6,7 @@ import { Button, Card, Checkbox, ConfirmDialog, EmptyState, M3Select, Pagination
 import AdmissionFeePackageFields, {
   buildAdmissionPackagePayload,
   computeAdmissionPackageTotalPkr,
-  defaultAdmissionPackageState,
+  defaultAdmissionPackageForClass,
   type AdmissionFeePackageFormState,
 } from "@/components/fees/AdmissionFeePackageFields";
 import { hasTenantPermission } from "@/core/auth/permissions";
@@ -29,6 +29,7 @@ interface ListResponse {
   inquiries: Inquiry[];
   summary: { open: number; dueToday: number; thisMonth: number; admittedThisMonth: number };
   classes: Array<{ id: string; name: string }>;
+  studyGroups: Array<{ id: string; classId: string; name: string }>;
 }
 
 type Filter = "OPEN" | "DUE" | "ALL" | InquiryStatus;
@@ -181,7 +182,14 @@ export default function InquiriesPanel({ data, onReload, onNotify }: { data: Wor
                         <div>{i.guardianName}</div>
                         <div className="text-xs text-md-on-surface-variant">{i.guardianPhone}</div>
                       </td>
-                      <td className="py-2.5 px-3 text-xs">{i.className ?? "—"}</td>
+                      <td className="py-2.5 px-3 text-xs">
+                        <div>{i.className ?? "—"}</div>
+                        {i.studyGroupName && (
+                          <div className="text-[11px] text-md-on-surface-variant">
+                            {i.studyGroupName}
+                          </div>
+                        )}
+                      </td>
                       <td className="py-2.5 px-3">
                         <StatusChip label={STATUS_LABEL[i.status]} variant={STATUS_VARIANT[i.status]} />
                       </td>
@@ -217,6 +225,7 @@ export default function InquiriesPanel({ data, onReload, onNotify }: { data: Wor
         <InquiryForm
           inquiry={editing === "new" ? null : editing}
           classes={res?.classes ?? []}
+          studyGroups={res?.studyGroups ?? []}
           onClose={() => setEditing(null)}
           onSaved={async (msg) => {
             setEditing(null);
@@ -229,6 +238,7 @@ export default function InquiriesPanel({ data, onReload, onNotify }: { data: Wor
         <InquiryDetail
           id={openId}
           data={data}
+          studyGroups={res?.studyGroups ?? []}
           canAdmit={canAdmit}
           onClose={() => setOpenId(null)}
           onEdit={(inq) => {
@@ -262,11 +272,13 @@ function Field({ label, children, error }: { label: string; children: React.Reac
 function InquiryForm({
   inquiry,
   classes,
+  studyGroups,
   onClose,
   onSaved,
 }: {
   inquiry: Inquiry | null;
   classes: Array<{ id: string; name: string }>;
+  studyGroups: Array<{ id: string; classId: string; name: string }>;
   onClose: () => void;
   onSaved: (msg: string) => Promise<void>;
 }) {
@@ -275,6 +287,7 @@ function InquiryForm({
     gender: inquiry?.gender ?? "",
     dateOfBirth: inquiry?.dateOfBirth ?? "",
     classId: inquiry?.classId ?? "",
+    studyGroupId: inquiry?.studyGroupId ?? "",
     previousSchool: inquiry?.previousSchool ?? "",
     guardianName: inquiry?.guardianName ?? "",
     guardianPhone: inquiry?.guardianPhone ?? "",
@@ -284,6 +297,7 @@ function InquiryForm({
     nextFollowUp: inquiry?.nextFollowUp ?? "",
     notes: inquiry?.notes ?? "",
   });
+  const classGroups = studyGroups.filter((g) => g.classId === f.classId);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
@@ -328,8 +342,26 @@ function InquiryForm({
             <input autoFocus value={f.studentName} maxLength={120} onChange={set("studentName")} className={`${inputClass} w-full`} />
           </Field>
           <Field label="Class sought">
-            <M3Select ariaLabel="Class" value={f.classId} onChange={(v) => setF({ ...f, classId: v })} options={[{ value: "", label: "Not decided" }, ...classes.map((c) => ({ value: c.id, label: c.name }))]} />
+            <M3Select
+              ariaLabel="Class"
+              value={f.classId}
+              onChange={(v) => setF({ ...f, classId: v, studyGroupId: "" })}
+              options={[{ value: "", label: "Not decided" }, ...classes.map((c) => ({ value: c.id, label: c.name }))]}
+            />
           </Field>
+          {classGroups.length > 0 && (
+            <Field label="Study group">
+              <M3Select
+                ariaLabel="Study group"
+                value={f.studyGroupId}
+                onChange={(v) => setF({ ...f, studyGroupId: v })}
+                options={[
+                  { value: "", label: "Not decided" },
+                  ...classGroups.map((g) => ({ value: g.id, label: g.name })),
+                ]}
+              />
+            </Field>
+          )}
           <Field label="Gender">
             <M3Select
               ariaLabel="Gender"
@@ -393,6 +425,7 @@ interface DetailResponse {
 function InquiryDetail({
   id,
   data,
+  studyGroups,
   canAdmit,
   onClose,
   onEdit,
@@ -400,6 +433,7 @@ function InquiryDetail({
 }: {
   id: string;
   data: WorkspaceBootstrapData;
+  studyGroups: Array<{ id: string; classId: string; name: string }>;
   canAdmit: boolean;
   onClose: () => void;
   onEdit: (i: Inquiry) => void;
@@ -507,6 +541,7 @@ function InquiryDetail({
           <AdmitForm
             inquiry={i}
             data={data}
+            studyGroups={studyGroups}
             families={d!.siblings}
             onCancel={() => setAdmitting(false)}
             onAdmitted={async (msg) => {
@@ -566,6 +601,16 @@ function InquiryDetail({
                     : ""}
                 </dd>
               </div>
+              {(i.studyGroupName || i.studyGroupId) && (
+                <div>
+                  <dt className="text-xs text-md-on-surface-variant inline">Study group: </dt>
+                  <dd className="inline font-medium">
+                    {i.studyGroupName ??
+                      studyGroups.find((g) => g.id === i.studyGroupId)?.name ??
+                      "—"}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt className="text-xs text-md-on-surface-variant inline">Date of birth: </dt>
                 <dd className="inline">{i.dateOfBirth ?? "—"}</dd>
@@ -685,22 +730,23 @@ function InquiryDetail({
 function AdmitForm({
   inquiry,
   data,
+  studyGroups,
   families,
   onCancel,
   onAdmitted,
 }: {
   inquiry: Inquiry;
   data: WorkspaceBootstrapData;
+  studyGroups: Array<{ id: string; classId: string; name: string }>;
   families: FamilyMatch[];
   onCancel: () => void;
   onAdmitted: (msg: string) => Promise<void>;
 }) {
-  const parts = inquiry.studentName.trim().split(/\s+/);
   const [f, setF] = useState({
-    firstName: parts.length > 1 ? parts.slice(0, -1).join(" ") : parts[0] ?? "",
-    lastName: parts.length > 1 ? parts[parts.length - 1] : "",
+    fullName: inquiry.studentName.trim(),
     classId: inquiry.classId ?? "",
     sectionId: inquiry.sectionId ?? "",
+    studyGroupId: inquiry.studyGroupId ?? "",
     gender: inquiry.gender ?? "",
     dateOfBirth: inquiry.dateOfBirth ?? "",
     family: families[0]?.guardianId ?? "",
@@ -708,14 +754,19 @@ function AdmitForm({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const canIssueAdmissionFees = hasTenantPermission(data.actor.role, "fees:challan:generate");
-  const [enableFees, setEnableFees] = useState(false);
   const [feePkg, setFeePkg] = useState<AdmissionFeePackageFormState>(() =>
-    defaultAdmissionPackageState()
+    defaultAdmissionPackageForClass(data, inquiry.classId)
+  );
+  const [enableFees, setEnableFees] = useState(
+    () =>
+      canIssueAdmissionFees &&
+      computeAdmissionPackageTotalPkr(defaultAdmissionPackageForClass(data, inquiry.classId)) > 0
   );
   const sections = data.sections.filter((s) => s.classId === f.classId);
+  const classGroups = studyGroups.filter((g) => g.classId === f.classId);
 
   async function admit() {
-    if (!f.firstName.trim() || !f.lastName.trim()) return setError("Enter the first and last name.");
+    if (!f.fullName.trim()) return setError("Enter the student's full name.");
     if (!f.classId || !f.sectionId) return setError("Choose the class and section.");
     const includePkg =
       canIssueAdmissionFees && enableFees && computeAdmissionPackageTotalPkr(feePkg) > 0;
@@ -734,8 +785,9 @@ function AdmitForm({
         json: {
           classId: f.classId,
           sectionId: f.sectionId,
-          firstName: f.firstName.trim(),
-          lastName: f.lastName.trim(),
+          studyGroupId: f.studyGroupId || null,
+          firstName: f.fullName.trim(),
+          lastName: "",
           gender: f.gender || undefined,
           dateOfBirth: f.dateOfBirth || undefined,
           existingGuardianId: f.family || undefined,
@@ -747,8 +799,8 @@ function AdmitForm({
       const ch = res.feePackage?.challan;
       await onAdmitted(
         ch?.challanNo
-          ? `${f.firstName} admitted as ${res.admissionNo} (family ${res.familyCode}) · voucher ${ch.challanNo} due ${ch.dueDate}.`
-          : `${f.firstName} admitted as ${res.admissionNo} (family ${res.familyCode}).`
+          ? `${f.fullName.trim()} admitted as ${res.admissionNo} (family ${res.familyCode}) · voucher ${ch.challanNo} due ${ch.dueDate}.`
+          : `${f.fullName.trim()} admitted as ${res.admissionNo} (family ${res.familyCode}).`
       );
     } catch (e) {
       setError((e as Error).message);
@@ -764,18 +816,48 @@ function AdmitForm({
         <p className="text-xs text-md-on-surface-variant">Creates the student record, closes the inquiry, and optionally schedules admission fees &amp; issues Voucher #1.</p>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Field label="First name">
-          <input value={f.firstName} maxLength={80} onChange={(e) => setF({ ...f, firstName: e.target.value })} className={`${inputClass} w-full`} />
-        </Field>
-        <Field label="Last name">
-          <input value={f.lastName} maxLength={80} onChange={(e) => setF({ ...f, lastName: e.target.value })} className={`${inputClass} w-full`} />
-        </Field>
+        <div className="sm:col-span-2">
+          <Field label="Student full name *">
+            <input
+              value={f.fullName}
+              maxLength={160}
+              placeholder="e.g. Muhammad Ali"
+              onChange={(e) => setF({ ...f, fullName: e.target.value })}
+              className={`${inputClass} w-full`}
+            />
+          </Field>
+        </div>
         <Field label="Class">
-          <M3Select ariaLabel="Class" value={f.classId} onChange={(v) => setF({ ...f, classId: v, sectionId: "" })} options={[{ value: "", label: "Choose…" }, ...data.classes.map((c) => ({ value: c.id, label: c.name }))]} />
+          <M3Select
+            ariaLabel="Class"
+            value={f.classId}
+            onChange={(v) => {
+              setF({ ...f, classId: v, sectionId: "", studyGroupId: "" });
+              const nextPkg = defaultAdmissionPackageForClass(data, v, feePkg);
+              setFeePkg(nextPkg);
+              if (canIssueAdmissionFees && computeAdmissionPackageTotalPkr(nextPkg) > 0) {
+                setEnableFees(true);
+              }
+            }}
+            options={[{ value: "", label: "Choose…" }, ...data.classes.map((c) => ({ value: c.id, label: c.name }))]}
+          />
         </Field>
         <Field label="Section">
           <M3Select ariaLabel="Section" value={f.sectionId} onChange={(v) => setF({ ...f, sectionId: v })} options={[{ value: "", label: f.classId ? "Choose…" : "Choose a class first" }, ...sections.map((s) => ({ value: s.id, label: s.name }))]} />
         </Field>
+        {classGroups.length > 0 && (
+          <Field label="Study group">
+            <M3Select
+              ariaLabel="Study group"
+              value={f.studyGroupId}
+              onChange={(v) => setF({ ...f, studyGroupId: v })}
+              options={[
+                { value: "", label: "None / assign later" },
+                ...classGroups.map((g) => ({ value: g.id, label: g.name })),
+              ]}
+            />
+          </Field>
+        )}
       </div>
       <div className="text-xs space-y-1.5">
         <span className="text-md-on-surface-variant">Family</span>
@@ -799,10 +881,20 @@ function AdmitForm({
               onChange={setEnableFees}
               ariaLabel="Configure admission fee package and voucher"
             />
-            <span>Add Admission Fee Package (1–3 Installments &amp; Custom Due Date)</span>
+            <span>Admission &amp; Monthly Fee Charges (Tuition, Admission, Security, AC — editable)</span>
           </label>
           {enableFees && (
-            <AdmissionFeePackageFields compact value={feePkg} onChange={setFeePkg} />
+            <AdmissionFeePackageFields
+              compact
+              value={feePkg}
+              onChange={setFeePkg}
+              defaultsLabel={`Pre-filled from ${
+                data.classes.find((c) => c.id === f.classId)?.name ?? "class"
+              } defaults — edit any charge for this student.`}
+              onResetDefaults={() =>
+                setFeePkg(defaultAdmissionPackageForClass(data, f.classId, feePkg))
+              }
+            />
           )}
         </div>
       )}

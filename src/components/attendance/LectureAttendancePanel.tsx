@@ -171,17 +171,20 @@ export default function LectureAttendancePanel({
     const absent = Object.values(marks).filter((m) => m === "ABSENT").length;
     const late = Object.values(marks).filter((m) => m === "LATE").length;
     const q = search.trim().toLowerCase();
+    const phoneByStudentId = new Map(data.students.map((s) => [s.id, s.guardianPhone || ""]));
     const visibleRoster = sheet.roster
       .filter(
         (r) =>
           !q ||
-          `${r.name} ${r.rollNumber} ${r.admissionNo}`.toLowerCase().includes(q)
+          `${r.name} ${r.rollNumber} ${phoneByStudentId.get(r.studentId) ?? ""} ${r.admissionNo}`
+            .toLowerCase()
+            .includes(q)
       )
       .map((r) => ({
         id: r.studentId,
         name: r.name,
         rollNumber: r.rollNumber,
-        admissionNo: r.admissionNo,
+        guardianPhone: phoneByStudentId.get(r.studentId) ?? "",
       }));
 
     return (

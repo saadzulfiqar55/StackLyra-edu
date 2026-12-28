@@ -16,7 +16,7 @@ const SubmitAttendanceSchema = z.object({
       z.object({
         studentId: z.string().uuid(),
         status: z.enum(["PRESENT", "ABSENT", "LATE", "EXCUSED"]),
-        remarks: z.string().max(120).optional(),
+        remarks: z.string().max(240).optional(),
       })
     )
     .min(1)

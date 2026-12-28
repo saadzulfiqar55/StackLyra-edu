@@ -88,61 +88,61 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  /* True Black Background + Crisp White + Flame Orange + StackLyra Darker Navy */
+  /* Greyish-Black Graphite Surfaces + Crisp White Typography + Flame Orange Accents */
   --md-primary: #FF5B1F;
   --md-on-primary: #FFFFFF;
-  --md-primary-container: #2A1208;
-  --md-on-primary-container: #FF8C61;
+  --md-primary-container: #362018;
+  --md-on-primary-container: #FFA07A;
   --md-primary-strong: #FF7340;
 
-  --md-secondary: #0E1B3D;
+  --md-secondary: #2B2E36;
   --md-on-secondary: #FFFFFF;
-  --md-secondary-container: #0E1B3D;
-  --md-on-secondary-container: #FFFFFF;
+  --md-secondary-container: #2C2F38;
+  --md-on-secondary-container: #F5F6F8;
 
-  --md-tertiary: #9E8BFF;
-  --md-tertiary-container: #1B1536;
-  --md-on-tertiary-container: #E7E0FF;
+  --md-tertiary: #B4A5FF;
+  --md-tertiary-container: #28243D;
+  --md-on-tertiary-container: #EBE6FF;
 
-  --md-error: #FF5A67;
+  --md-error: #FF6470;
   --md-on-error: #FFFFFF;
-  --md-error-container: #330B10;
-  --md-on-error-container: #FFD4D8;
+  --md-error-container: #3A1C20;
+  --md-on-error-container: #FFD6DA;
 
-  --md-success: #19C39A;
-  --md-success-container: #082921;
-  --md-on-success-container: #6EE7C8;
+  --md-success: #22CFA4;
+  --md-success-container: #14322B;
+  --md-on-success-container: #7FF0D2;
 
   --md-warning: #FFC83D;
-  --md-warning-container: #2E2204;
-  --md-on-warning-container: #FFE082;
+  --md-warning-container: #382D12;
+  --md-on-warning-container: #FFE394;
 
-  --md-surface: #050608;
-  --md-on-surface: #FFFFFF;
-  --md-surface-container-lowest: #0C0E14;
-  --md-surface-container-low: #090B10;
-  --md-surface-container: #0F121B;
-  --md-surface-container-high: #121622;
-  --md-surface-variant: #161B29;
-  --md-on-surface-variant: #A8B0C2;
-  --md-outline: #384054;
-  --md-outline-variant: #1B2133;
-  --md-divider: #161B29;
+  --md-surface: #16171A;
+  --md-on-surface: #F5F6F8;
+  --md-surface-container-lowest: #202226;
+  --md-surface-container-low: #1C1D21;
+  --md-surface-container: #26282E;
+  --md-surface-container-high: #2E3138;
+  --md-surface-variant: #343740;
+  --md-on-surface-variant: #A6ABB6;
+  --md-outline: #525763;
+  --md-outline-variant: #32353D;
+  --md-divider: #2B2E35;
 
-  /* High-Contrast Active Sidebar Nav Pill (Darker StackLyra Navy + Orange Accent on Black) */
-  --md-nav-active-bg: #0E1B3D;
+  /* High-Contrast Active Sidebar Nav Pill (Elevated Graphite + Crisp White + Flame Orange) */
+  --md-nav-active-bg: #2B2E36;
   --md-nav-active-text: #FFFFFF;
   --md-nav-active-icon: #FF5B1F;
-  --md-nav-active-ring: rgba(255, 91, 31, 0.50);
-  --md-nav-active-shadow: 0 2px 8px -1px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 91, 31, 0.48);
+  --md-nav-active-ring: rgba(255, 91, 31, 0.55);
+  --md-nav-active-shadow: 0 2px 8px -1px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 91, 31, 0.45);
 
-  --md-card-shadow: 0 2px 10px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-  --md-card-shadow-hover: 0 6px 16px -2px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(255, 91, 31, 0.36);
-  --md-tonal-shadow: 0 1px 4px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
-  --md-elevation-1: 0 1px 4px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  --md-elevation-2: 0 3px 10px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-  --md-elevation-3: 0 10px 24px rgba(0, 0, 0, 0.78), 0 22px 48px -8px rgba(0, 0, 0, 0.85), inset 0 0 0 1px rgba(255, 255, 255, 0.09);
-  --md-scrim: rgba(0, 0, 0, 0.78);
+  --md-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --md-card-shadow-hover: 0 6px 16px -2px rgba(0, 0, 0, 0.40), inset 0 0 0 1px rgba(255, 91, 31, 0.42);
+  --md-tonal-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --md-elevation-1: 0 1px 4px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --md-elevation-2: 0 3px 10px rgba(0, 0, 0, 0.36), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --md-elevation-3: 0 10px 24px rgba(0, 0, 0, 0.48), 0 22px 44px -8px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+  --md-scrim: rgba(10, 11, 13, 0.70);
 }
 
 @theme {

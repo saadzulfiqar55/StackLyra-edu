@@ -6,23 +6,31 @@ import { Button, StatusChip } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { formatPkr } from "@/core/money";
 import { EDU_NAV_ITEMS } from "@/lib/nav";
+import { formatStudentName } from "@/lib/student-name";
 import type { WorkspaceBootstrapData, WorkspaceTab } from "@/lib/workspace-types";
 
 export default function CommandPalette({
   open,
   onClose,
   onNavigate,
+  onSelectStudent,
+  onSelectChallan,
   data,
 }: {
   open: boolean;
   onClose: () => void;
   onNavigate: (tab: WorkspaceTab) => void;
+  onSelectStudent: (studentId: string) => void;
+  onSelectChallan?: (challanNo: string) => void;
   data: WorkspaceBootstrapData;
 }) {
   const [query, setQuery] = useState("");
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setQuery("");
+      return;
+    }
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
         onClose();
@@ -44,11 +52,13 @@ export default function CommandPalette({
       .filter(
         (s) =>
           !q ||
-          `${s.firstName} ${s.lastName}`.toLowerCase().includes(q) ||
+          formatStudentName(s.firstName, s.lastName, "").toLowerCase().includes(q) ||
           s.admissionNo.toLowerCase().includes(q) ||
-          s.guardianPhone.toLowerCase().includes(q)
+          s.guardianName.toLowerCase().includes(q) ||
+          s.guardianPhone.toLowerCase().includes(q) ||
+          s.className.toLowerCase().includes(q)
       )
-      .slice(0, 5);
+      .slice(0, 6);
 
     const challans = data.fees.challans
       .filter(
@@ -105,7 +115,7 @@ export default function CommandPalette({
                     onNavigate(nav.key);
                     onClose();
                   }}
-                  className="w-full px-3 py-2.5 rounded-xl hover:bg-md-secondary-container text-md-on-surface flex items-center justify-between transition"
+                  className="w-full px-3 py-2.5 rounded-xl hover:bg-md-secondary-container text-md-on-surface flex items-center justify-between transition cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <LayoutDashboard className="w-4 h-4 text-md-primary shrink-0" />
@@ -127,24 +137,32 @@ export default function CommandPalette({
                   key={s.id}
                   type="button"
                   onClick={() => {
-                    onNavigate("students");
+                    onSelectStudent(s.id);
                     onClose();
                   }}
-                  className="w-full px-3 py-2.5 rounded-xl hover:bg-md-surface-container-low text-md-on-surface flex items-center justify-between transition"
+                  className="w-full px-3 py-2.5 rounded-xl hover:bg-md-secondary-container/70 text-md-on-surface flex items-center justify-between gap-2 transition cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <GraduationCap className="w-4 h-4 text-md-primary shrink-0" />
-                    <span className="truncate">
-                      {s.firstName} {s.lastName}
-                    </span>
-                    <span className="font-mono text-xs text-md-on-surface-variant">
-                      {s.admissionNo}
+                    <div className="min-w-0 text-left">
+                      <div className="font-medium truncate">
+                        {formatStudentName(s.firstName, s.lastName)}
+                      </div>
+                      <div className="font-mono text-[11px] text-md-on-surface-variant truncate">
+                        {s.admissionNo}
+                        {s.guardianName ? ` · ${s.guardianName}` : ""}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <StatusChip
+                      label={`${s.className} · ${s.sectionName}`}
+                      variant="primary"
+                    />
+                    <span className="hidden sm:inline text-xs text-md-on-surface-variant">
+                      Profile →
                     </span>
                   </div>
-                  <StatusChip
-                    label={`${s.className} · ${s.sectionName}`}
-                    variant="primary"
-                  />
                 </button>
               ))}
             </div>
@@ -160,10 +178,14 @@ export default function CommandPalette({
                   key={c.id}
                   type="button"
                   onClick={() => {
-                    onNavigate("fees");
+                    if (onSelectChallan) {
+                      onSelectChallan(c.challanNo);
+                    } else {
+                      onNavigate("fees");
+                    }
                     onClose();
                   }}
-                  className="w-full px-3 py-2.5 rounded-xl hover:bg-md-surface-container-low text-md-on-surface flex items-center justify-between transition"
+                  className="w-full px-3 py-2.5 rounded-xl hover:bg-md-secondary-container/70 text-md-on-surface flex items-center justify-between gap-2 transition cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <Receipt className="w-4 h-4 text-md-primary shrink-0" />

@@ -4,8 +4,8 @@ import { readJson, tenantRoute } from "@/core/http/tenant-route";
 import { SisService } from "@/modules/sis/sis.service";
 
 const UpdateStudentSchema = z.object({
-  firstName: z.string().trim().min(1).max(80).optional(),
-  lastName: z.string().trim().min(1).max(80).optional(),
+  firstName: z.string().trim().min(1).max(160).optional(),
+  lastName: z.string().trim().max(80).optional(),
   gender: z.enum(["MALE", "FEMALE", "OTHER"]).nullable().optional(),
   bFormNo: z.string().max(40).optional(),
   bloodGroup: z.string().max(10).optional(),

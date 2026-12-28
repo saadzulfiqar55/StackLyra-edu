@@ -9,8 +9,8 @@ const BulkStudentsSchema = z.object({
   rows: z
     .array(
       z.object({
-        firstName: z.string().trim().min(1).max(80),
-        lastName: z.string().trim().min(1).max(80),
+        firstName: z.string().trim().min(1).max(160),
+        lastName: z.string().trim().max(80).optional().default(""),
         className: z.string().trim().min(1).max(60),
         sectionName: z.string().trim().max(30).default("A"),
         rollNumber: z.string().max(20).optional(),

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Button, Card, M3Select } from "@/components/ui/m3";
 import { examApi, inputClass, isAbortError } from "@/components/exams/exam-api";
+import { formatStudentName } from "@/lib/student-name";
 
 interface Extras {
   fields: Array<{ id: string; label: string; fieldType: "TEXT" | "NUMBER" | "DATE" | "SELECT"; options: string[] }>;
@@ -76,7 +77,7 @@ export default function StudentExtrasDialog({
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold">
-              {student.firstName} {student.lastName}
+              {formatStudentName(student.firstName, student.lastName)}
             </h3>
             <p className="text-xs text-md-on-surface-variant">{student.admissionNo} · extra details</p>
           </div>

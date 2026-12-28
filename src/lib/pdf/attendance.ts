@@ -105,24 +105,26 @@ export function buildAttendanceReportPdfDoc(report: AttendanceReportPayload) {
   if (report.period === "DAILY") {
     y = drawSectionHeading(doc, y, margin, "Daily Student Roll Call");
     y = addBrandedTable(doc, y, margin, {
-      head: [["Roll #", "Adm #", "Student Name", "Class · Sec", "Status", "Remarks"]],
+      head: [["Roll #", "Parent Contact", "Student Name", "Class · Sec", "Status", "Remarks"]],
       body:
         report.students.length > 0
           ? report.students.map((st) => [
               st.rollNumber || "—",
-              st.admissionNo,
+              st.guardianPhone || "—",
               st.name,
               `${st.className}-${st.sectionName}`,
               st.dailyStatus ?? "NOT MARKED",
-              st.dailyRemarks || "—",
+              st.dailyRemarks || "",
             ])
           : [["—", "—", "No enrolled students in selected scope", "—", "—", "—"]],
       styles: { fontSize: 8 },
       columnStyles: {
-        0: { halign: "center", cellWidth: 14 },
-        1: { cellWidth: 26 },
-        3: { cellWidth: 28 },
-        4: { halign: "center", fontStyle: "bold", cellWidth: 26 },
+        0: { halign: "center", cellWidth: 12 },
+        1: { cellWidth: 27 },
+        2: { cellWidth: 35 },
+        3: { cellWidth: 22 },
+        4: { halign: "center", fontStyle: "bold", cellWidth: 22 },
+        5: { cellWidth: "auto", minCellWidth: 58 },
       },
       didParseCell: (data) => {
         if (data.section === "body" && data.column.index === 4) {

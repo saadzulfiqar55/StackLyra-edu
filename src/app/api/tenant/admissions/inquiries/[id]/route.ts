@@ -22,6 +22,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
       {
         ...b,
         ...(b.classId !== undefined ? { classId: b.classId || null } : {}),
+        ...(b.sectionId !== undefined ? { sectionId: b.sectionId || null } : {}),
+        ...(b.studyGroupId !== undefined ? { studyGroupId: b.studyGroupId || null } : {}),
         ...(b.dateOfBirth !== undefined ? { dateOfBirth: b.dateOfBirth || null } : {}),
         ...(b.nextFollowUp !== undefined ? { nextFollowUp: b.nextFollowUp || null } : {}),
       },
