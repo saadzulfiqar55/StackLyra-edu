@@ -86,6 +86,10 @@ function buildStudioTemplateRows(yearStart: string, yearEnd: string): StudioDraf
     return clampToYear(first, yearStart, yearEnd);
   };
 
+  const summerStart = pickDate("06", "01");
+  const summerEndRaw = pickDate("08", "10");
+  const summerEnd = summerEndRaw >= summerStart ? summerEndRaw : yearEnd;
+
   return [
     {
       key: "new-session",
@@ -114,8 +118,8 @@ function buildStudioTemplateRows(yearStart: string, yearEnd: string): StudioDraf
       selected: true,
       title: "Summer Vacations",
       category: "VACATION",
-      startDate: pickDate("06", "01"),
-      endDate: pickDate("08", "10"),
+      startDate: summerStart,
+      endDate: summerEnd,
       isDayOff: true,
       isPublic: true,
       description: "Annual summer break — holiday homework assigned before closing.",
@@ -537,55 +541,57 @@ export default function AcademicCalendarView({
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        title={`Academic Calendar Studio${calendar?.activeYear ? ` (${calendar.activeYear.name})` : ""}`}
-        subtitle="Build your academic calendar with holidays, festivals, PTMs, public notices, staff-only meetings, and live synced exams"
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {calendar && calendar.academicYears.length > 1 && (
-              <CompactSelect
-                value={selectedYearId || calendar.activeYear?.id || ""}
-                onChange={(v) => setSelectedYearId(v)}
-                prefixLabel="Year"
-                variant="chip"
-                options={calendar.academicYears.map((y) => ({
-                  value: y.id,
-                  label: y.isCurrent ? `${y.name} (Current)` : y.name,
-                }))}
-              />
-            )}
-            <Button
-              variant="outlined"
-              size="sm"
-              icon={<Printer className="w-4 h-4" />}
-              onClick={() => window.print()}
-            >
-              Print
-            </Button>
-            {canManage && (
-              <>
-                <Button
-                  variant="tonal"
-                  size="sm"
-                  icon={<Wand2 className="w-4 h-4" />}
-                  disabled={busy}
-                  onClick={openStudioBuilder}
-                >
-                  Calendar Builder
-                </Button>
-                <Button
-                  variant="filled"
-                  size="sm"
-                  icon={<Plus className="w-4 h-4" />}
-                  onClick={() => openCreateModal("NATIONAL_HOLIDAY")}
-                >
-                  New Entry
-                </Button>
-              </>
-            )}
-          </div>
-        }
-      />
+      <div className="no-print print:hidden">
+        <PageHeader
+          title={`Academic Calendar Studio${calendar?.activeYear ? ` (${calendar.activeYear.name})` : ""}`}
+          subtitle="Build your academic calendar with holidays, festivals, PTMs, public notices, staff-only meetings, and live synced exams"
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              {calendar && calendar.academicYears.length > 1 && (
+                <CompactSelect
+                  value={selectedYearId || calendar.activeYear?.id || ""}
+                  onChange={(v) => setSelectedYearId(v)}
+                  prefixLabel="Year"
+                  variant="chip"
+                  options={calendar.academicYears.map((y) => ({
+                    value: y.id,
+                    label: y.isCurrent ? `${y.name} (Current)` : y.name,
+                  }))}
+                />
+              )}
+              <Button
+                variant="outlined"
+                size="sm"
+                icon={<Printer className="w-4 h-4" />}
+                onClick={() => window.print()}
+              >
+                Print
+              </Button>
+              {canManage && (
+                <>
+                  <Button
+                    variant="tonal"
+                    size="sm"
+                    icon={<Wand2 className="w-4 h-4" />}
+                    disabled={busy}
+                    onClick={openStudioBuilder}
+                  >
+                    Calendar Builder
+                  </Button>
+                  <Button
+                    variant="filled"
+                    size="sm"
+                    icon={<Plus className="w-4 h-4" />}
+                    onClick={() => openCreateModal("NATIONAL_HOLIDAY")}
+                  >
+                    New Entry
+                  </Button>
+                </>
+              )}
+            </div>
+          }
+        />
+      </div>
 
       {/* Academic Calendar Studio Quick-Add Bar */}
       {canManage && (
@@ -758,8 +764,20 @@ export default function AcademicCalendarView({
           </Button>
         </Card>
       ) : calendar ? (
-        <div className="print-root">
+        <div className="print-root space-y-4">
+          <div className="hidden print:block pb-3 border-b border-md-divider">
+            <h1 className="font-display text-xl font-bold text-md-on-surface">
+              {calendar.school.name} — Academic Calendar
+              {calendar.activeYear ? ` (${calendar.activeYear.name})` : ""}
+            </h1>
+            {calendar.activeYear && (
+              <p className="text-xs font-mono text-md-on-surface-variant mt-0.5">
+                Session: {calendar.activeYear.startDate} to {calendar.activeYear.endDate}
+              </p>
+            )}
+          </div>
           <CalendarDisplay
+            key={calendar.activeYear?.id ?? "default"}
             events={calendar.events}
             defaultMonth={calendar.activeYear?.startDate.slice(0, 7)}
             showInternalControls

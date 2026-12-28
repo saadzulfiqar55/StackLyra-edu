@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   CalendarDays,
@@ -207,8 +207,16 @@ export default function CalendarDisplay({
   );
   const [expandedExamId, setExpandedExamId] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (defaultMonth) setActiveMonth(defaultMonth);
+  }, [defaultMonth]);
+
+  const isDraftExam = (ev: UnifiedCalendarItem) =>
+    ev.source === "EXAM" && ev.examStatus !== undefined && ev.examStatus !== "PUBLISHED";
+
   const isInternalItem = (ev: UnifiedCalendarItem) =>
     !ev.isPublic ||
+    isDraftExam(ev) ||
     ev.category === "TEACHER_MEETING" ||
     ev.category === "INTERNAL_EVENT";
 
@@ -326,9 +334,11 @@ export default function CalendarDisplay({
                 </span>
                 {ev.isDayOff && <StatusChip label="School Closed" variant="error" />}
                 {isExam && <StatusChip label="Exams Portal" variant="primary" />}
-                {showInternalControls && isInternal && (
+                {showInternalControls && isDraftExam(ev) ? (
+                  <StatusChip label="Draft Exam · Hidden from Public" variant="warning" />
+                ) : showInternalControls && isInternal ? (
                   <StatusChip label="Staff Only · Hidden from Public" variant="neutral" />
-                )}
+                ) : null}
               </div>
               <div className="text-xs font-mono text-md-on-surface-variant">
                 {formatCalendarDateRange(ev.startDate, ev.endDate)}

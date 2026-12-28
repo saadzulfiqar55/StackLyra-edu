@@ -1290,6 +1290,7 @@ export const FeesService = {
         tenantId: feePayments.tenantId,
         campusId: feePayments.campusId,
         challanId: feePayments.challanId,
+        challanNo: feeChallans.challanNo,
         studentId: feePayments.studentId,
         receiptNo: feePayments.receiptNo,
         amountMinor: feePayments.amountMinor,
@@ -1304,6 +1305,7 @@ export const FeesService = {
         isReversed: feePayments.isReversed,
       })
       .from(feePayments)
+      .leftJoin(feeChallans, eq(feePayments.challanId, feeChallans.id))
       .leftJoin(users, eq(feePayments.collectedByUserId, users.id))
       .where(eq(feePayments.tenantId, tenantId))
       .orderBy(desc(feePayments.collectedAt))
@@ -1346,6 +1348,7 @@ export const FeesService = {
         paymentMode: feePayments.paymentMode,
         referenceNo: feePayments.referenceNo,
         collectedAt: feePayments.collectedAt,
+        isReversed: feePayments.isReversed,
         bankReceiptUrl: feePayments.bankReceiptUrl,
         bankReceiptName: feePayments.bankReceiptName,
       })
@@ -1372,6 +1375,7 @@ export const FeesService = {
       paymentMode: row.paymentMode,
       referenceNo: row.referenceNo,
       collectedAt: row.collectedAt,
+      isReversed: row.isReversed,
       bankReceiptUrl: row.bankReceiptUrl,
       bankReceiptName: row.bankReceiptName,
       hasBankReceipt: Boolean(row.bankReceiptUrl),

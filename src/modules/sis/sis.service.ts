@@ -35,6 +35,7 @@ export interface CreateStudentInput {
   gender?: "MALE" | "FEMALE" | "OTHER";
   bFormNo?: string;
   bloodGroup?: string;
+  photoUrl?: string;
   admissionDate?: string;
   rollNumber?: string;
   /** Sibling admission: link to this existing guardian (family) instead of creating a new one. */
@@ -254,6 +255,7 @@ export const SisService = {
         gender: input.gender || null,
         bFormNo: input.bFormNo?.trim() || "",
         bloodGroup: input.bloodGroup?.trim() || "",
+        photoUrl: input.photoUrl?.trim() || "",
         admissionDate,
         status: "ACTIVE",
       })
@@ -507,9 +509,25 @@ export const SisService = {
         })
       : studentRows;
 
+    const studyGroupRows = await tx
+      .select({
+        id: studyGroups.id,
+        classId: studyGroups.classId,
+        name: studyGroups.name,
+      })
+      .from(studyGroups)
+      .where(eq(studyGroups.tenantId, tenantId))
+      .orderBy(asc(studyGroups.name));
+
+    const scopedClasses = scope ? classRows.filter((c) => scopedClassIds.has(c.id)) : classRows;
+    const allowedClassIds = new Set(scopedClasses.map((c) => c.id));
+
     return {
-      classes: scope ? classRows.filter((c) => scopedClassIds.has(c.id)) : classRows,
+      classes: scopedClasses,
       sections: scopedSections,
+      studyGroups: scope
+        ? studyGroupRows.filter((g) => allowedClassIds.has(g.classId))
+        : studyGroupRows,
       students: scopedStudents.map((s) => {
         const enr = enrollmentByStudent.get(s.id);
         const cls = enr ? classMap.get(enr.classId) : undefined;

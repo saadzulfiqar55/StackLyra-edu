@@ -422,7 +422,7 @@ export const CalendarService = {
         endDate: endDate >= startDate ? endDate : startDate,
         isDayOff: false,
         description,
-        isPublic: true,
+        isPublic: term.status === "PUBLISHED",
         ...(options.publicOnly ? {} : { examStatus: term.status }),
         paperCount: totalPapers,
         papers: datedPapers,

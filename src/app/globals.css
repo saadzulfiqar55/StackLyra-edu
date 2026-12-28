@@ -324,14 +324,46 @@ select:-webkit-autofill {
 
 /* Print Rules: 80mm Fee Receipt, A4 Challan, Student ID Card, and /print/* Pages */
 @media print {
+  /* Force crisp light-mode Material tokens on paper even when Dark Mode is active */
+  :root,
+  [data-theme="dark"] {
+    color-scheme: light !important;
+    --md-surface: #ffffff !important;
+    --md-on-surface: #0e1b3d !important;
+    --md-surface-container-lowest: #ffffff !important;
+    --md-surface-container-low: #f8fafc !important;
+    --md-surface-container: #f1f5f9 !important;
+    --md-surface-container-high: #e2e8f0 !important;
+    --md-surface-variant: #e2e8f0 !important;
+    --md-on-surface-variant: #475569 !important;
+    --md-outline: #94a3b8 !important;
+    --md-outline-variant: #cbd5e1 !important;
+    --md-divider: #cbd5e1 !important;
+    --md-primary-container: #ffe5d6 !important;
+    --md-on-primary-container: #4e1400 !important;
+    --md-secondary-container: #e5e9f5 !important;
+    --md-on-secondary-container: #0e1b3d !important;
+    --md-tertiary-container: #efeaff !important;
+    --md-on-tertiary-container: #24135e !important;
+    --md-success-container: #dff8f1 !important;
+    --md-on-success-container: #064e3b !important;
+    --md-warning-container: #fff0be !important;
+    --md-on-warning-container: #4d3300 !important;
+    --md-error-container: #ffe0e3 !important;
+    --md-on-error-container: #4b000b !important;
+    --md-card-shadow: none !important;
+    --md-tonal-shadow: none !important;
+    --md-elevation-1: none !important;
+    --md-elevation-2: none !important;
+    --md-elevation-3: none !important;
+  }
+
   html,
   body {
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
-  }
-  body * {
-    visibility: hidden;
+    color: #0e1b3d !important;
   }
   .md-anim-dialog,
   .md-anim-fade,
@@ -340,38 +372,34 @@ select:-webkit-autofill {
     animation: none !important;
     transform: none !important;
   }
+  aside,
+  header,
+  .no-print,
+  .no-print * {
+    display: none !important;
+    visibility: hidden !important;
+  }
+  body:has(#printable-receipt) *,
+  body:has(#printable-challan) *,
+  body:has(#printable-id-card) * {
+    visibility: hidden;
+  }
   #printable-receipt,
   #printable-receipt *,
   #printable-challan,
   #printable-challan *,
   #printable-id-card,
-  #printable-id-card *,
-  .print-root,
-  .print-root * {
+  #printable-id-card * {
     visibility: visible;
   }
-  .print-root .no-print,
-  .print-root .no-print * {
-    display: none !important;
-    visibility: hidden !important;
-  }
-  aside,
-  header {
-    display: none !important;
-  }
+  /* Allow multi-page natural flow on .print-root (prevents Page 1 truncation in Firefox)
+     and preserve intentional inline banner text colors (e.g. Date Sheet Studio themes). */
   .print-root {
-    position: absolute !important;
-    left: 0 !important;
-    top: 0 !important;
+    position: static !important;
     width: 100% !important;
-    max-width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
     background: #ffffff !important;
-    color: #0e1b3d !important;
-    padding: 4mm !important;
-  }
-  .print-root * {
-    color: #0e1b3d !important;
-    box-shadow: none !important;
   }
   #printable-receipt {
     position: fixed !important;

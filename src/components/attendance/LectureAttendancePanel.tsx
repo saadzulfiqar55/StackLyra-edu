@@ -284,6 +284,7 @@ export default function LectureAttendancePanel({
               <input
                 type="date"
                 aria-label="Lecture date"
+                max={today()}
                 value={date}
                 onChange={(e) => e.target.value && setDate(e.target.value)}
                 className="bg-transparent text-xs font-mono font-medium text-md-on-surface outline-none px-1 cursor-pointer"

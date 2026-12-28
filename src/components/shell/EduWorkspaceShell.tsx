@@ -212,6 +212,32 @@ export default function EduWorkspaceShell({
     void loadBootstrap();
   }, [loadBootstrap]);
 
+  const handleConsumeFeeSearchJump = useCallback(() => {
+    setFeeSearchJump(null);
+  }, []);
+
+  useEffect(() => {
+    if (!createMenuOpen && !avatarMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setCreateMenuOpen(false);
+        setAvatarMenuOpen(false);
+      }
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("[data-shell-menu]")) return;
+      setCreateMenuOpen(false);
+      setAvatarMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onMouseDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onMouseDown);
+    };
+  }, [createMenuOpen, avatarMenuOpen]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -562,12 +588,15 @@ export default function EduWorkspaceShell({
             </div>
 
             {/* Extended FAB (+ Create Menu) */}
-            <div className="relative">
+            <div data-shell-menu="create" className="relative">
               <div className="hidden lg:block">
                 <ExtendedFab
                   icon={<Plus className="w-5 h-5" strokeWidth={2.2} />}
                   label="Create"
-                  onClick={() => setCreateMenuOpen((prev) => !prev)}
+                  onClick={() => {
+                    setAvatarMenuOpen(false);
+                    setCreateMenuOpen((prev) => !prev);
+                  }}
                 />
               </div>
               <div className="lg:hidden flex justify-center">
@@ -575,12 +604,15 @@ export default function EduWorkspaceShell({
                   collapsed
                   icon={<Plus className="w-5 h-5" strokeWidth={2.2} />}
                   label="Create"
-                  onClick={() => setCreateMenuOpen((prev) => !prev)}
+                  onClick={() => {
+                    setAvatarMenuOpen(false);
+                    setCreateMenuOpen((prev) => !prev);
+                  }}
                 />
               </div>
 
               {createMenuOpen && (
-                <div className="absolute left-0 top-16 z-40 w-60 rounded-[22px] bg-md-surface-container-lowest border border-md-outline-variant/60 shadow-(--md-elevation-3) p-1.5 text-sm md-anim-fade">
+                <div data-shell-menu="create" className="absolute left-0 top-16 z-40 w-60 rounded-[22px] bg-md-surface-container-lowest border border-md-outline-variant/60 shadow-(--md-elevation-3) p-1.5 text-sm md-anim-fade">
                   {hasTenantPermission(data.actor.role, "sis:students:write") && (
                     <button
                       type="button"
@@ -845,15 +877,19 @@ export default function EduWorkspaceShell({
 
               <button
                 type="button"
+                data-shell-menu="avatar"
                 aria-label="User profile and workspace menu"
-                onClick={() => setAvatarMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  setCreateMenuOpen(false);
+                  setAvatarMenuOpen((prev) => !prev);
+                }}
                 className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full flex items-center justify-center hover:bg-md-surface-container-high transition"
               >
                 <Avatar initials={initials || "ED"} variant="tertiary" />
               </button>
 
               {avatarMenuOpen && (
-                <div className="absolute right-0 top-14 z-40 w-64 rounded-[22px] bg-md-surface-container-lowest border border-md-outline-variant/60 shadow-(--md-elevation-3) p-1.5 text-sm md-anim-fade">
+                <div data-shell-menu="avatar" className="absolute right-0 top-14 z-40 w-64 rounded-[22px] bg-md-surface-container-lowest border border-md-outline-variant/60 shadow-(--md-elevation-3) p-1.5 text-sm md-anim-fade">
                   <div className="px-4 py-2.5 border-b border-md-divider">
                     <div className="font-medium text-md-on-surface">
                       {data.actor.fullName}
@@ -971,7 +1007,7 @@ export default function EduWorkspaceShell({
               onNotify={setSnackbar}
               onEnqueueOffline={enqueueOffline}
               searchJump={feeSearchJump}
-              onConsumeSearchJump={() => setFeeSearchJump(null)}
+              onConsumeSearchJump={handleConsumeFeeSearchJump}
             />
           )}
           {tab === "attendance" && (
@@ -982,7 +1018,7 @@ export default function EduWorkspaceShell({
               onEnqueueOffline={enqueueOffline}
             />
           )}
-          {tab === "exams" && <ExamsView data={data} onNotify={setSnackbar} />}
+          {tab === "exams" && <ExamsView data={data} onReload={loadBootstrap} onNotify={setSnackbar} />}
           {tab === "timetable" && <TimetableView data={data} onNotify={setSnackbar} />}
           {tab === "calendar" && (
             <AcademicCalendarView

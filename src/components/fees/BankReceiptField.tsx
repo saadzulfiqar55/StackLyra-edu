@@ -167,6 +167,7 @@ interface PaymentReceiptDetail {
   paymentMode: string;
   referenceNo: string;
   collectedAt: string;
+  isReversed?: boolean;
   bankReceiptUrl: string;
   bankReceiptName: string;
   hasBankReceipt: boolean;
@@ -424,7 +425,7 @@ export function BankReceiptViewerModal({
                       Attach a photo of the stamped bank deposit slip, IBFT screenshot, or PDF receipt for audit records.
                     </div>
                   </div>
-                  {canAttach && (
+                  {canAttach && !detail.isReversed && (
                     <Button
                       variant="filled"
                       size="sm"
@@ -440,7 +441,10 @@ export function BankReceiptViewerModal({
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-md-divider/60">
                 <div className="flex flex-wrap items-center gap-2">
-                  {canAttach && detail.hasBankReceipt && (
+                  {detail.isReversed && (
+                    <StatusChip label="Reversed Payment · Attachment Locked" variant="error" />
+                  )}
+                  {canAttach && !detail.isReversed && detail.hasBankReceipt && (
                     <>
                       <Button
                         variant="outlined"

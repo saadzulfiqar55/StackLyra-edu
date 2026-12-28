@@ -432,6 +432,7 @@ export const AdmissionsService = {
         gender: input.gender ?? inquiry.gender ?? undefined,
         dateOfBirth: input.dateOfBirth ?? inquiry.dateOfBirth ?? undefined,
         bFormNo: input.bFormNo ?? (inquiry.bFormNo || undefined),
+        photoUrl: input.photoUrl ?? (inquiry.photoUrl || undefined),
         guardian: input.guardian ?? {
           fullName: inquiry.guardianName,
           phone: inquiry.guardianPhone,

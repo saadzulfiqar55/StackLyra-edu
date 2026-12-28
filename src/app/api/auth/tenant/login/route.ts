@@ -16,7 +16,11 @@ import { appendTenantAuditLog } from "@/core/db/audit";
 import { AuthError, DomainError, toApiErrorResponse } from "@/core/db/http-errors";
 import { readJson } from "@/core/http/tenant-route";
 import { withTenantDb } from "@/core/db/tenant-db";
-import { DEV_TENANT_COOKIE, resolveRequestTenant } from "@/core/saas/tenant-host";
+import {
+  DEV_TENANT_COOKIE,
+  readRequestHostHint,
+  resolveRequestTenant,
+} from "@/core/saas/tenant-host";
 import {
   assertNotLockedOut,
   clearBucket,
@@ -59,9 +63,12 @@ export async function POST(req: NextRequest) {
     const username = parsed.username.trim().toLowerCase();
     const requestedSlug = parsed.tenantSlug?.trim().toLowerCase() || "";
 
+    const hostHint = await readRequestHostHint();
     const hostTenant = await resolveRequestTenant();
     let targetTenant = hostTenant;
-    if (!targetTenant) {
+    // Never fall back to a body tenantSlug when the request arrived on an unknown tenant subdomain/custom domain.
+    const arrivedOnTenantHost = Boolean(hostHint.slug || hostHint.customDomain);
+    if (!targetTenant && !arrivedOnTenantHost) {
       if (!requestedSlug) {
         throw new DomainError(
           "TENANT_REQUIRED",

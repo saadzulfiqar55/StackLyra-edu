@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import {
   dateSheetPlans,
@@ -316,7 +316,13 @@ export const DateSheetPlansService = {
         await tx
           .select({ id: users.id })
           .from(users)
-          .where(eq(users.tenantId, tenantId))
+          .where(
+            and(
+              eq(users.tenantId, tenantId),
+              eq(users.isActive, true),
+              inArray(users.role, ["TEACHER", "PRINCIPAL", "TENANT_OWNER"])
+            )
+          )
       ).map((u) => u.id)
     );
 

@@ -5,6 +5,7 @@ import { feeChallanLines, feeChallans } from "@/db/schema/finance";
 import { schoolPreferences } from "@/db/schema/admissions";
 import { classes, enrollments, guardians, sections, studentGuardians, students } from "@/db/schema/sis";
 import { tenantRoute } from "@/core/http/tenant-route";
+import { enforceRateLimit } from "@/core/security/rate-limit";
 import { isValidBillingMonth } from "@/core/time";
 import { formatStudentName } from "@/lib/student-name";
 
@@ -16,6 +17,12 @@ import { formatStudentName } from "@/lib/student-name";
  */
 export async function GET(req: NextRequest) {
   return tenantRoute("fees:challan:view", "read", async ({ tx, actor, tenant }) => {
+    await enforceRateLimit(
+      `fees:challan-export:${actor.tenantId}:${actor.id}`,
+      20,
+      60,
+      "challan PDF exports"
+    );
     const sp = req.nextUrl.searchParams;
     const rawId = sp.get("id")?.trim() || "";
     const id = rawId ? z.string().uuid().parse(rawId) : null;

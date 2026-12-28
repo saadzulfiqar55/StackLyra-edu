@@ -15,9 +15,11 @@ type SubTab = "RESULTS" | "MARKS" | "EXAMS" | "STUDIO" | "SETUP";
 
 export default function ExamsView({
   data,
+  onReload,
   onNotify,
 }: {
   data: WorkspaceBootstrapData;
+  onReload?: () => Promise<void>;
   onNotify: (msg: string) => void;
 }) {
   const role = data.actor.role;
@@ -137,7 +139,15 @@ export default function ExamsView({
         />
       )}
       {tab === "SETUP" && overview && (
-        <SetupPanel data={data} overview={overview} onChanged={loadOverview} onNotify={onNotify} />
+        <SetupPanel
+          data={data}
+          overview={overview}
+          onChanged={async () => {
+            await loadOverview();
+            if (onReload) await onReload();
+          }}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );

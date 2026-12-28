@@ -62,16 +62,18 @@ export default function PublicAcademicCalendarPage({
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
           }
+          main {
+            background: #ffffff !important;
+            background-image: none !important;
+            padding: 0 !important;
+          }
           .public-calendar-print {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
+            position: static !important;
             width: 100% !important;
             max-width: none !important;
             margin: 0 !important;
             padding: 0 !important;
             background: #ffffff !important;
-            color: #0e1b3d !important;
           }
         }
       `}</style>
@@ -205,6 +207,7 @@ export default function PublicAcademicCalendarPage({
             })()}
 
             <CalendarDisplay
+              key={calendar.activeYear?.id ?? "default"}
               events={calendar.events}
               defaultMonth={calendar.activeYear?.startDate.slice(0, 7)}
             />

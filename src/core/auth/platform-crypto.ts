@@ -187,16 +187,11 @@ export function matchRecoveryCodeIndex(
   adminId: string
 ): number {
   const keyedWithId = hashRecoveryCode(code, adminId);
-  const keyedNoId = hashRecoveryCode(code);
   const legacy = legacyHashRecoveryCode(code);
   let matchedIdx = -1;
   for (let i = 0; i < storedHashes.length; i++) {
     const stored = storedHashes[i] || "";
-    const candidate = stored.startsWith("v2:")
-      ? stored.length === keyedWithId.length
-        ? keyedWithId
-        : keyedNoId
-      : legacy;
+    const candidate = stored.startsWith("v2:") ? keyedWithId : legacy;
     const a = Buffer.from(stored);
     const b = Buffer.from(candidate);
     if (a.length === b.length && crypto.timingSafeEqual(a, b) && matchedIdx === -1) {

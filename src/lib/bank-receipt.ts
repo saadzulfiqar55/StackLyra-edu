@@ -218,8 +218,9 @@ export async function prepareBankReceiptFile(file: File): Promise<{
 }> {
   const mime = (file.type || "").toLowerCase();
   const rawName = file.name || "bank-receipt";
+  const looksLikePdf = mime === "application/pdf" || (!mime && /\.pdf$/i.test(rawName));
 
-  if (mime === "application/pdf") {
+  if (looksLikePdf) {
     if (file.size > MAX_BANK_RECEIPT_BYTES) {
       throw new Error("PDF receipt must be 2 MB or smaller.");
     }

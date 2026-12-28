@@ -194,7 +194,7 @@ function DailyAttendance({
     (studentId: string, nextRemark: string) => {
       setRemarks((prev) => {
         const next = { ...prev, [studentId]: nextRemark };
-        const { attendanceDraftKey } = tenantStorageKeys(data.tenant.id);
+        const { attendanceDraftKey } = tenantStorageKeys(data.tenant.id, data.actor.id);
         writeDurableTenantSnapshot(data.tenant.id, attendanceDraftKey, {
           sectionId,
           date,
@@ -204,14 +204,14 @@ function DailyAttendance({
         return next;
       });
     },
-    [data.tenant.id, sectionId, date, marks]
+    [data.tenant.id, data.actor.id, sectionId, date, marks]
   );
 
   function markAllPresent() {
     const next: Record<string, AttendanceStatus> = {};
     for (const s of sectionStudents) next[s.id] = "PRESENT";
     setMarks(next);
-    const { attendanceDraftKey } = tenantStorageKeys(data.tenant.id);
+    const { attendanceDraftKey } = tenantStorageKeys(data.tenant.id, data.actor.id);
     writeDurableTenantSnapshot(data.tenant.id, attendanceDraftKey, {
       sectionId,
       date,

@@ -53,6 +53,7 @@ export default function StudentAccountPanel({
   const [admPkg, setAdmPkg] = useState<AdmissionFeePackageFormState>(() =>
     defaultAdmissionPackageState()
   );
+  const [admPkgKey, setAdmPkgKey] = useState(newIdempotencyKey);
   const [adv, setAdv] = useState({ amount: "", mode: "CASH", note: "" });
   const [refund, setRefund] = useState({ kind: "ADVANCE", amount: "", mode: "CASH", note: "" });
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -97,6 +98,7 @@ export default function StudentAccountPanel({
   dataRef.current = data;
 
   useEffect(() => {
+    setAdmPkgKey(newIdempotencyKey());
     if (!studentId) {
       setAdmPkg(defaultAdmissionPackageState());
       return;
@@ -129,6 +131,7 @@ export default function StudentAccountPanel({
     if (admPkg.issueFirstVoucherNow && !admPkg.dueDate) {
       return setErrors({ admPkg: "Select a due date for the fee voucher." });
     }
+    const annualDuesSelected = Number(admPkg.annualDuesPkr || 0) > 0;
     void run("admPkg", async () => {
       const res = await feeApi<{
         totalMinor: number;
@@ -137,11 +140,17 @@ export default function StudentAccountPanel({
         skippedExisting: boolean;
       }>(`/api/tenant/fees/students/${studentId}/admission-package`, {
         method: "POST",
-        json: buildAdmissionPackagePayload(admPkg),
+        json: {
+          ...buildAdmissionPackagePayload(admPkg),
+          idempotencyKey: admPkgKey,
+        },
       });
       setAdmPkg(defaultAdmissionPackageState());
+      setAdmPkgKey(newIdempotencyKey());
       const instNote =
-        res.installments > 1 ? ` · Annual Dues in ${res.installments} inst.` : "";
+        annualDuesSelected && res.installments > 1
+          ? ` · Annual Dues in ${res.installments} inst.`
+          : "";
       if (res.challan) {
         return `Admission package (${pkr(res.totalMinor)}${instNote}) created · issued ${res.challan.challanNo} (due ${res.challan.dueDate}).`;
       }

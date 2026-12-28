@@ -488,6 +488,7 @@ export const FeeDefaultersService = {
       const allocatedLines = allocateLineOutstanding(rawLineItems, c.balanceMinor);
 
       for (const line of allocatedLines) {
+        if (line.outstandingMinor <= 0) continue;
         const bucket = ensureHeadBucket(line.headKey, line.headCode, line.headName);
         bucket.challanIds.add(c.id);
         bucket.studentIds.add(c.studentId);

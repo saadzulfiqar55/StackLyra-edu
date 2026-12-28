@@ -23,7 +23,7 @@ const EMPTY_LEDGER = {
   fiscalPeriods: [],
   pagination: { page: 1, limit: 25, total: 0, totalPages: 1 },
 };
-const EMPTY_DIRECTORY = { classes: [], sections: [], students: [] };
+const EMPTY_DIRECTORY = { classes: [], sections: [], studyGroups: [], students: [] };
 
 /**
  * Loads the workspace in ONE single authenticated RLS transaction:
@@ -186,6 +186,7 @@ export async function GET() {
           campuses: campusRows,
           classes: directory.classes,
           sections: directory.sections,
+          studyGroups: directory.studyGroups,
           students: directory.students,
           fees,
           ledger,

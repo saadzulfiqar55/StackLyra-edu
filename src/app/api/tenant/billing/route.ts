@@ -12,6 +12,7 @@ import { requireTenantSession } from "@/core/auth/session";
 import { getBillingProvider } from "@/core/billing";
 import { DomainError, toApiErrorResponse } from "@/core/db/http-errors";
 import { readJson, tenantRoute } from "@/core/http/tenant-route";
+import { enforceRateLimit } from "@/core/security/rate-limit";
 
 const CreateProformaSchema = z.object({
   action: z.literal("CREATE_PROFORMA"),
@@ -68,6 +69,12 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const actor = await requireTenantSession("billing:manage");
+    await enforceRateLimit(
+      `billing:post:${actor.tenantId}:${actor.id}`,
+      20,
+      60,
+      "billing actions"
+    );
     const body = (await readJson(req)) as Record<string, unknown>;
     const db = getDb();
 

@@ -141,15 +141,16 @@ export function buildStudent360PdfDoc(
   const renderInfoCol = (rows: Array<[string, string]>, startX: number, maxW: number) => {
     rows.forEach(([label, val], idx) => {
       const ry = y + 5.2 + idx * 5.2;
+      const labelText = `${label.toUpperCase()}: `;
       doc.setFont("helvetica", "bold");
       doc.setFontSize(7);
       doc.setTextColor(...PDF_COLORS.slate);
+      const labelW = Math.min(38, doc.getTextWidth(labelText) + 1.5);
       doc.text(`${label.toUpperCase()}:`, startX, ry);
 
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8);
       doc.setTextColor(...PDF_COLORS.ink);
-      const labelW = Math.min(34, doc.getTextWidth(`${label.toUpperCase()}: `) + 1.5);
       const clipped = doc.splitTextToSize(val || "—", Math.max(20, maxW - labelW))[0] ?? "—";
       doc.text(String(clipped), startX + labelW, ry);
     });

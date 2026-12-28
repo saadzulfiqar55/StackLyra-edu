@@ -104,6 +104,11 @@ export interface WorkspaceBootstrapData {
     name: string;
     capacity: number;
   }>;
+  studyGroups?: Array<{
+    id: string;
+    classId: string;
+    name: string;
+  }>;
   students: Array<{
     id: string;
     admissionNo: string;
@@ -173,6 +178,7 @@ export interface WorkspaceBootstrapData {
     payments: Array<{
       id: string;
       challanId: string;
+      challanNo?: string | null;
       studentId: string;
       receiptNo: string;
       amountMinor: number;

@@ -1026,7 +1026,7 @@ export default function FeesView({
                         {stu ? formatStudentName(stu.firstName, stu.lastName) : "Student"}
                       </td>
                       <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">
-                        {ch?.challanNo ?? "—"}
+                        {p.challanNo || ch?.challanNo || "—"}
                       </td>
                       <td className="py-2.5 px-3 text-xs whitespace-nowrap">
                         <span className="font-medium">
@@ -1054,7 +1054,7 @@ export default function FeesView({
                                 schoolAddress: schoolPdfInfo.address,
                                 schoolPhone: schoolPdfInfo.phone,
                                 receiptNo: p.receiptNo,
-                                challanNo: ch?.challanNo ?? "—",
+                                challanNo: p.challanNo || ch?.challanNo || "—",
                                 studentName: stu
                                   ? formatStudentName(stu.firstName, stu.lastName)
                                   : "Student",
@@ -1695,8 +1695,11 @@ export default function FeesView({
                         receiptNo: receiptModal.receiptNo,
                         challanNo: receiptModal.challanNo,
                         studentName: receiptModal.studentName,
+                        admissionNo: receiptModal.admissionNo,
+                        className: receiptModal.classSection,
                         amountMinor: receiptModal.amountMinor,
                         paymentMode: receiptModal.paymentMode,
+                        referenceNo: receiptModal.referenceNo,
                         collectedAt: receiptModal.collectedAt,
                         collectedBy: data.actor.fullName,
                       }),

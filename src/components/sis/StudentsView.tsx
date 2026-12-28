@@ -164,6 +164,7 @@ export default function StudentsView({
   const [fullName, setFullName] = useState("");
   const [classId, setClassId] = useState(data.classes[0]?.id || "");
   const [sectionId, setSectionId] = useState("");
+  const [studyGroupId, setStudyGroupId] = useState("");
   const [rollNumber, setRollNumber] = useState("");
   const [gender, setGender] = useState<"MALE" | "FEMALE" | "OTHER">("MALE");
   const [bFormNo, setBFormNo] = useState("");
@@ -192,6 +193,14 @@ export default function StudentsView({
         (s) => s.classId === (classId || data.classes[0]?.id)
       ),
     [data.sections, data.classes, classId]
+  );
+
+  const studyGroupsForSelectedClass = useMemo(
+    () =>
+      (data.studyGroups ?? []).filter(
+        (g) => g.classId === (classId || data.classes[0]?.id)
+      ),
+    [data.studyGroups, data.classes, classId]
   );
 
   const [studentsPage, setStudentsPage] = useState(1);
@@ -340,6 +349,7 @@ export default function StudentsView({
     setFullName("");
     setClassId(targetClsId);
     setSectionId(targetSecId);
+    setStudyGroupId("");
     setRollNumber("");
     setGender("MALE");
     setBFormNo("");
@@ -415,6 +425,7 @@ export default function StudentsView({
     setFullName(formatStudentName(s.firstName, s.lastName, ""));
     setClassId(s.classId || data.classes[0]?.id || "");
     setSectionId(s.sectionId || "");
+    setStudyGroupId(s.studyGroupId || "");
     setRollNumber(s.rollNumber === "-" ? "" : s.rollNumber);
     setGender(s.gender || "MALE");
     setBFormNo(s.bFormNo || "");
@@ -539,6 +550,7 @@ export default function StudentsView({
             lastName: "",
             classId: targetClassId,
             sectionId: targetSectionId,
+            studyGroupId: studyGroupId || null,
             rollNumber: rollNumber || undefined,
             gender,
             bFormNo,
@@ -568,6 +580,7 @@ export default function StudentsView({
           body: JSON.stringify({
             classId: targetClassId,
             sectionId: targetSectionId,
+            studyGroupId: studyGroupId || null,
             rollNumber: rollNumber || undefined,
             firstName: fullName.trim(),
             lastName: "",
@@ -1693,6 +1706,7 @@ export default function StudentsView({
                     setClassId(val);
                     const firstSec = data.sections.find((s) => s.classId === val);
                     setSectionId(firstSec?.id || "");
+                    setStudyGroupId("");
                     if (!editingStudent) {
                       const nextPkg = defaultAdmissionPackageForClass(data, val, admissionFeePkg);
                       setAdmissionFeePkg(nextPkg);
@@ -1716,6 +1730,22 @@ export default function StudentsView({
                     label: `Section ${s.name}`,
                   }))}
                 />
+                {studyGroupsForSelectedClass.length > 0 && (
+                  <div className="sm:col-span-2">
+                    <OutlinedTextField
+                      label="Study Group (Matric / Science / Arts)"
+                      value={studyGroupId}
+                      onChange={setStudyGroupId}
+                      options={[
+                        { value: "", label: "None / Assign later" },
+                        ...studyGroupsForSelectedClass.map((g) => ({
+                          value: g.id,
+                          label: g.name,
+                        })),
+                      ]}
+                    />
+                  </div>
+                )}
                 <OutlinedTextField
                   label="Roll # (optional, auto if empty)"
                   mono
