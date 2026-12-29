@@ -206,10 +206,10 @@ export default function DashboardView({
       items.push({
         id: "setup-faculty",
         icon: "CLIPBOARD",
-        title: "Onboard teachers & faculty accounts",
-        subtitle: "Bulk import teaching & accounting staff with role permissions",
-        primaryLabel: "Add Faculty",
-        primaryTab: "users",
+        title: "Onboard HR manager & teaching faculty",
+        subtitle: "Add an HR manager login or onboard teachers and staff in Staff & HR",
+        primaryLabel: "Open Staff & HR",
+        primaryTab: "staff",
       });
     }
     if (openChallans.length > 0) {

@@ -45,7 +45,7 @@ const FAQS: FaqItem[] = [
     id: "hr-governance",
     question: "How do Logins & Access, HR Manager, and Owner approvals work?",
     answer:
-      "Only the School Owner sees Logins & Access to create HR Manager accounts. HR Managers see only the Staff & HR workspace (Directory, Hiring, Attendance, Payroll, Advances). New staff, hires, advances, and monthly payroll runs are submitted by HR and approved or rejected by the School Owner.",
+      "Only the School Owner sees the Logins & Access tab inside Staff & HR to create HR Manager accounts. HR Managers see only the Staff & HR tabs (Directory, Hiring, Attendance, Payroll, Advances). New staff, hires, advances, and monthly payroll runs are submitted by HR and approved or rejected by the School Owner.",
   },
   {
     id: "a4-hardcopy",
@@ -77,7 +77,7 @@ const TROUBLESHOOTING_ITEMS = [
   {
     title: "Can't sign in or forgot password",
     detail:
-      "Confirm your lowercase workspace slug and username. The School Owner can reset passwords under Logins & Access.",
+      "Confirm your lowercase workspace slug and username. The School Owner can reset passwords under Staff & HR → Logins & Access.",
   },
   {
     title: "Payroll or Double-Entry Ledger tab is locked",

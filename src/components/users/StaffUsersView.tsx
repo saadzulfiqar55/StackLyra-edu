@@ -37,14 +37,26 @@ interface BulkHrRow {
   password: string;
 }
 
+const ROLE_DISPLAY_ORDER: TenantRole[] = [
+  "TENANT_OWNER",
+  "HR",
+  "PRINCIPAL",
+  "ACCOUNTANT",
+  "TEACHER",
+];
+
 export default function StaffUsersView({
   data,
   onReload,
   onNotify,
+  embedded = false,
+  onOpenDirectory,
 }: {
   data: WorkspaceBootstrapData;
   onReload: () => Promise<void>;
   onNotify: (msg: string) => void;
+  embedded?: boolean;
+  onOpenDirectory?: () => void;
 }) {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("ALL");
@@ -76,17 +88,36 @@ export default function StaffUsersView({
     return () => window.removeEventListener("keydown", onKey);
   }, [modalOpen, saving]);
 
+  const roleCounts = useMemo(() => {
+    const counts = new Map<TenantRole, number>();
+    for (const u of data.users) {
+      counts.set(u.role, (counts.get(u.role) ?? 0) + 1);
+    }
+    return counts;
+  }, [data.users]);
+
+  const activeRoles = useMemo(
+    () => ROLE_DISPLAY_ORDER.filter((r) => (roleCounts.get(r) ?? 0) > 0),
+    [roleCounts]
+  );
+
+  // Reset filter to ALL if a selected role no longer has any accounts (e.g., after deletion).
+  const effectiveRoleFilter =
+    roleFilter === "ALL" || activeRoles.includes(roleFilter as TenantRole)
+      ? roleFilter
+      : "ALL";
+
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.users.filter((u) => {
-      if (roleFilter !== "ALL" && u.role !== roleFilter) return false;
+      if (effectiveRoleFilter !== "ALL" && u.role !== effectiveRoleFilter) return false;
       if (q) {
         const hay = `${u.fullName} ${u.username} ${u.email} ${u.phone} ${u.role}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [data.users, roleFilter, search]);
+  }, [data.users, effectiveRoleFilter, search]);
 
   function openAddHr() {
     setEditingUser(null);
@@ -188,62 +219,92 @@ export default function StaffUsersView({
     }
   }
 
+  const actionButtons = (
+    <div className="flex items-center gap-2 flex-wrap">
+      <Button
+        variant="outlined"
+        size="sm"
+        icon={<FileSpreadsheet className="w-4 h-4" />}
+        onClick={() => setShowBulkModal(true)}
+      >
+        Bulk Import HR
+      </Button>
+      <Button
+        variant="filled"
+        size="sm"
+        icon={<UserPlus className="w-4 h-4" />}
+        onClick={openAddHr}
+      >
+        Add HR Manager
+      </Button>
+    </div>
+  );
+
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="Logins & Access"
-        subtitle="Owner-only access control for provisioning HR Manager accounts and managing existing school logins"
-        actions={
-          <div className="flex items-center gap-2 flex-wrap">
-            <Button
-              variant="tonal"
-              size="sm"
-              icon={<FileSpreadsheet className="w-4 h-4" />}
-              onClick={() => setShowBulkModal(true)}
-            >
-              Bulk Import HR
-            </Button>
-            <Button
-              variant="filled"
-              size="sm"
-              icon={<UserPlus className="w-4 h-4" />}
-              onClick={openAddHr}
-            >
-              Add HR Manager
-            </Button>
-          </div>
-        }
-      />
+      {!embedded && (
+        <PageHeader
+          title="Logins & Access"
+          subtitle="Owner-only access control for provisioning HR Manager accounts and managing active school logins"
+          actions={actionButtons}
+        />
+      )}
 
-      <AlertBanner tone="info">
-        <div className="font-semibold">Owner &amp; HR Governance Structure</div>
+      <AlertBanner
+        tone="info"
+        actions={
+          onOpenDirectory ? (
+            <Button variant="tonal" size="sm" onClick={onOpenDirectory}>
+              Open HR Directory
+            </Button>
+          ) : undefined
+        }
+      >
+        <div className="font-semibold">Owner &amp; HR Access Structure</div>
         <p className="opacity-90 mt-0.5">
-          Use <strong>Logins &amp; Access</strong> to create <strong>HR Manager</strong> logins. HR Managers only see the <strong>Staff &amp; HR</strong> workspace (Hiring, Directory, Attendance, Payroll, Advances). Teachers, Principals, and Accountants are onboarded by HR under <strong>Staff &amp; HR</strong> and receive logins when approved by the School Owner.
+          Create <strong>HR Manager</strong> logins here — HR sees only <strong>Staff &amp; HR</strong>. Teaching, Admin, and Support faculty are managed in <strong>HR Directory</strong> and automatically appear here once approved with a login account.
         </p>
       </AlertBanner>
 
       <Card className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 overflow-x-auto max-w-full py-1.5 px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {(
-              [
-                "ALL",
-                "HR",
-                "TEACHER",
-                "PRINCIPAL",
-                "ACCOUNTANT",
-                "TENANT_OWNER",
-                "PARENT",
-              ] as const
-            ).map((r) => (
-              <FilterChip
-                key={r}
-                label={r === "ALL" ? "All" : ROLE_LABELS[r]}
-                selected={roleFilter === r}
-                onClick={() => setRoleFilter(r)}
-              />
-            ))}
+        {embedded && (
+          <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-md-divider">
+            <div>
+              <h2 className="font-display text-base font-bold text-md-on-surface">
+                Active System Logins ({data.users.length})
+              </h2>
+              <p className="text-xs text-md-on-surface-variant mt-0.5">
+                Provision HR Manager accounts or manage passwords and access for active school logins
+              </p>
+            </div>
+            {actionButtons}
           </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {activeRoles.length > 1 ? (
+            <div className="flex items-center gap-2 overflow-x-auto max-w-full py-1 px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <FilterChip
+                label="All"
+                count={data.users.length}
+                selected={effectiveRoleFilter === "ALL"}
+                onClick={() => setRoleFilter("ALL")}
+              />
+              {activeRoles.map((r) => (
+                <FilterChip
+                  key={r}
+                  label={ROLE_LABELS[r]}
+                  count={roleCounts.get(r) ?? 0}
+                  selected={effectiveRoleFilter === r}
+                  onClick={() => setRoleFilter(r)}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="text-xs text-md-on-surface-variant">
+              Showing {filteredUsers.length} of {data.users.length} active login{data.users.length === 1 ? "" : "s"}
+            </div>
+          )}
 
           <div className="h-9 px-3.5 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-2 w-full sm:w-64 min-w-0">
             <Search className="w-4 h-4 text-md-on-surface-variant shrink-0" />
@@ -268,20 +329,20 @@ export default function StaffUsersView({
             <table className="w-full text-left text-sm md-table">
               <thead>
                 <tr className="border-b border-md-divider text-xs text-md-on-surface-variant">
-                  <th className="py-3 px-3 whitespace-nowrap">Name</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Username</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Email &amp; Phone</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Role</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Status</th>
-                  <th className="py-3 px-3 text-right whitespace-nowrap">Actions</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Name</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Username</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Email &amp; Phone</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Role</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-md-divider/60">
                 {filteredUsers.map((u) => (
                   <tr key={u.id} className="hover:bg-md-surface-container-low/50">
-                    <td className="py-3 px-3 font-medium whitespace-nowrap">{u.fullName}</td>
-                    <td className="py-3 px-3 font-mono text-xs whitespace-nowrap">{u.username}</td>
-                    <td className="py-3 px-3 text-xs whitespace-nowrap">
+                    <td className="py-2.5 px-3 font-medium whitespace-nowrap">{u.fullName}</td>
+                    <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">{u.username}</td>
+                    <td className="py-2.5 px-3 text-xs whitespace-nowrap">
                       <div>{u.email}</div>
                       {u.phone && (
                         <div className="font-mono text-md-on-surface-variant">
@@ -289,24 +350,24 @@ export default function StaffUsersView({
                         </div>
                       )}
                     </td>
-                    <td className="py-3 px-3 whitespace-nowrap">
+                    <td className="py-2.5 px-3 whitespace-nowrap">
                       <StatusChip
                         label={ROLE_LABELS[u.role] ?? u.role}
                         variant={u.role === "HR" ? "warning" : u.role === "TENANT_OWNER" ? "success" : "primary"}
                       />
                     </td>
-                    <td className="py-3 px-3 whitespace-nowrap">
+                    <td className="py-2.5 px-3 whitespace-nowrap">
                       <StatusChip
                         label={u.isActive ? "Active" : "Disabled"}
                         variant={u.isActive ? "success" : "error"}
                       />
                     </td>
-                    <td className="py-3 px-3 text-right whitespace-nowrap">
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
                         <Button
                           variant="icon"
+                          size="sm"
                           aria-label="Edit user"
-                          className="w-8! h-8!"
                           onClick={() => openEdit(u)}
                         >
                           <Pencil className="w-3.5 h-3.5" />
@@ -314,8 +375,9 @@ export default function StaffUsersView({
                         {u.id !== data.actor.id && (
                           <Button
                             variant="icon"
+                            size="sm"
                             aria-label="Delete user"
-                            className="w-8! h-8! hover:text-md-error!"
+                            className="hover:text-md-error!"
                             onClick={() => setDeletingUser(u)}
                           >
                             <Trash2 className="w-3.5 h-3.5" />

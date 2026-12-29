@@ -69,7 +69,6 @@ const TimetableView = dynamic(() => import("@/components/timetable/TimetableView
 const AcademicCalendarView = dynamic(() => import("@/components/calendar/AcademicCalendarView"), { loading: ViewFallback });
 const AdmissionsView = dynamic(() => import("@/components/admissions/AdmissionsView"), { loading: ViewFallback });
 const LedgerView = dynamic(() => import("@/components/ledger/LedgerView"), { loading: ViewFallback });
-const StaffUsersView = dynamic(() => import("@/components/users/StaffUsersView"), { loading: ViewFallback });
 const BrandingSettingsView = dynamic(() => import("@/components/settings/BrandingSettingsView"), { loading: ViewFallback });
 const BillingView = dynamic(() => import("@/components/billing/BillingView"), { loading: ViewFallback });
 const AboutView = dynamic(() => import("@/components/about/AboutView"), { loading: ViewFallback });
@@ -108,6 +107,7 @@ export default function EduWorkspaceShell({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickProfileStudentId, setQuickProfileStudentId] = useState<string | null>(null);
   const [feeSearchJump, setFeeSearchJump] = useState<{ query: string; nonce: number } | null>(null);
+  const [staffSubTabRequest, setStaffSubTabRequest] = useState<{ tab: "STAFF" | "LOGINS"; nonce: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
@@ -221,6 +221,10 @@ export default function EduWorkspaceShell({
 
   const handleConsumeFeeSearchJump = useCallback(() => {
     setFeeSearchJump(null);
+  }, []);
+
+  const handleConsumeStaffSubTabRequest = useCallback(() => {
+    setStaffSubTabRequest(null);
   }, []);
 
   useEffect(() => {
@@ -451,13 +455,22 @@ export default function EduWorkspaceShell({
   // Views call this to jump between tabs; never open a tab the role can't use.
   const navigateTo = useCallback(
     (next: WorkspaceTab) => {
+      if (next === "users") {
+        if (data && hasTenantPermission(data.actor.role, "users:manage")) {
+          setTab("staff");
+          setStaffSubTabRequest({ tab: "LOGINS", nonce: Date.now() });
+        } else {
+          setSnackbar("That section isn't available for your role.");
+        }
+        return;
+      }
       if (permittedNavItems.some((n) => n.key === next)) {
         setTab(next);
       } else {
         setSnackbar("That section isn't available for your role.");
       }
     },
-    [permittedNavItems]
+    [data, permittedNavItems]
   );
 
   const primaryNavItems = useMemo(
@@ -691,7 +704,8 @@ export default function EduWorkspaceShell({
                     <button
                       type="button"
                       onClick={() => {
-                        setTab("users");
+                        setTab("staff");
+                        setStaffSubTabRequest({ tab: "LOGINS", nonce: Date.now() });
                         setCreateMenuOpen(false);
                       }}
                       className="w-full px-4 py-2.5 text-left rounded-xl hover:bg-md-surface-container-low text-md-on-surface"
@@ -945,7 +959,8 @@ export default function EduWorkspaceShell({
                     <button
                       type="button"
                       onClick={() => {
-                        setTab("users");
+                        setTab("staff");
+                        setStaffSubTabRequest({ tab: "LOGINS", nonce: Date.now() });
                         setAvatarMenuOpen(false);
                       }}
                       className="w-full px-4 py-2.5 text-left rounded-xl hover:bg-md-surface-container-low text-md-on-surface"
@@ -1071,20 +1086,21 @@ export default function EduWorkspaceShell({
             />
           )}
           {activeTab === "admissions" && <AdmissionsView data={data} onReload={loadBootstrap} onNotify={setSnackbar} />}
-          {activeTab === "staff" && <StaffView data={data} onNotify={setSnackbar} />}
+          {activeTab === "staff" && (
+            <StaffView
+              data={data}
+              onReload={loadBootstrap}
+              onNotify={setSnackbar}
+              subTabRequest={staffSubTabRequest}
+              onConsumeSubTabRequest={handleConsumeStaffSubTabRequest}
+            />
+          )}
           {activeTab === "ledger" && (
             <LedgerView
               data={data}
               onReload={loadBootstrap}
               onNotify={setSnackbar}
               onNavigate={navigateTo}
-            />
-          )}
-          {activeTab === "users" && (
-            <StaffUsersView
-              data={data}
-              onReload={loadBootstrap}
-              onNotify={setSnackbar}
             />
           )}
           {activeTab === "branding" && (

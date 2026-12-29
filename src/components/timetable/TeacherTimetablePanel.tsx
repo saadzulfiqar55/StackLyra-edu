@@ -45,7 +45,7 @@ export default function TeacherTimetablePanel({
   }
 
   if (detail.teachers.length === 0) {
-    return <EmptyState title="No teachers yet" subtitle="Create teacher logins under Logins & Access first." />;
+    return <EmptyState title="No teachers yet" subtitle="Onboard teachers with login access under Staff & HR → HR Directory first." />;
   }
 
   return (

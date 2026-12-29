@@ -12,30 +12,47 @@ import StaffAttendancePanel from "./StaffAttendancePanel";
 import PayrollPanel from "./PayrollPanel";
 import AdvancesPanel from "./AdvancesPanel";
 import SalaryHeadsPanel from "./SalaryHeadsPanel";
+import StaffUsersView from "@/components/users/StaffUsersView";
 
-type SubTab = "STAFF" | "HIRING" | "ATTENDANCE" | "PAYROLL" | "ADVANCES" | "HEADS";
+export type StaffSubTab = "STAFF" | "HIRING" | "ATTENDANCE" | "PAYROLL" | "ADVANCES" | "HEADS" | "LOGINS";
 
 export default function StaffView({
   data,
+  onReload,
   onNotify,
+  subTabRequest,
+  onConsumeSubTabRequest,
 }: {
   data: WorkspaceBootstrapData;
+  onReload: () => Promise<void>;
   onNotify: (msg: string) => void;
+  subTabRequest?: { tab: StaffSubTab; nonce: number } | null;
+  onConsumeSubTabRequest?: () => void;
 }) {
   const role = data.actor.role;
   const payrollFeatureEnabled = Boolean(data.entitlements.features.payroll);
   const canManageStaff = hasTenantPermission(role, "staff:manage");
   const canApproveHr = hasTenantPermission(role, "hr:approve");
+  const canManageUsers = hasTenantPermission(role, "users:manage");
   const canMarkAttendance = hasTenantPermission(role, "staff:attendance:mark");
   const canViewPayroll = payrollFeatureEnabled && hasTenantPermission(role, "payroll:view");
   const canManagePayroll = payrollFeatureEnabled && hasTenantPermission(role, "payroll:manage");
   const canPayPayroll = payrollFeatureEnabled && hasTenantPermission(role, "payroll:pay");
 
-  const [tab, setTab] = useState<SubTab>("STAFF");
+  const [tab, setTab] = useState<StaffSubTab>(() =>
+    subTabRequest?.tab === "LOGINS" && canManageUsers ? "LOGINS" : "STAFF"
+  );
   const [directory, setDirectory] = useState<StaffDirectory | null>(null);
   const [dirLoading, setDirLoading] = useState(true);
   const [dirError, setDirError] = useState("");
   const school = schoolInfoFromBootstrap(data);
+
+  useEffect(() => {
+    if (!subTabRequest) return;
+    if (subTabRequest.tab === "LOGINS" && !canManageUsers) return;
+    setTab(subTabRequest.tab);
+    onConsumeSubTabRequest?.();
+  }, [subTabRequest, canManageUsers, onConsumeSubTabRequest]);
 
   const loadDirectory = useCallback(async () => {
     setDirLoading(true);
@@ -51,6 +68,14 @@ export default function StaffView({
     }
   }, [onNotify]);
 
+  // Reload both HR directory and workspace bootstrap (keeps login accounts in sync after approvals)
+  const reloadDirectoryAndUsers = useCallback(async () => {
+    await loadDirectory();
+    if (canManageUsers) {
+      await onReload();
+    }
+  }, [loadDirectory, canManageUsers, onReload]);
+
   useEffect(() => {
     void loadDirectory();
   }, [loadDirectory]);
@@ -62,7 +87,7 @@ export default function StaffView({
   const withBadge = (label: string, count?: number) =>
     count && count > 0 ? `${label} (${count})` : label;
 
-  const tabs: Array<{ value: SubTab; label: string }> = [
+  const tabs: Array<{ value: StaffSubTab; label: string }> = [
     { value: "STAFF", label: withBadge("HR Directory", pc?.staff) },
     { value: "HIRING", label: withBadge("Hiring", pc?.hiring) },
     { value: "ATTENDANCE", label: "Attendance" },
@@ -73,10 +98,13 @@ export default function StaffView({
           { value: "HEADS" as const, label: "Salary heads" },
         ]
       : []),
+    ...(canManageUsers
+      ? [{ value: "LOGINS" as const, label: withBadge("Logins & Access", data.users.length) }]
+      : []),
   ];
 
   const subtitle = canApproveHr
-    ? "Owner approval & oversight over HR hiring, staff onboarding, salary packages, advances, and monthly payroll"
+    ? "Unified HR workspace — manage faculty, hiring, payroll, Owner approvals, and HR login access"
     : canManageStaff
     ? "HR workspace — manage hiring, staff profiles, attendance, advances, and payroll (submitted to School Owner for approval)"
     : canViewPayroll
@@ -142,7 +170,7 @@ export default function StaffView({
               canManageStaff={canManageStaff}
               canApproveHr={canApproveHr}
               canManagePayroll={canManagePayroll}
-              onReload={loadDirectory}
+              onReload={reloadDirectoryAndUsers}
               onNotify={onNotify}
             />
           )}
@@ -152,7 +180,7 @@ export default function StaffView({
               canManageStaff={canManageStaff}
               canApproveHr={canApproveHr}
               canManagePayroll={canManagePayroll}
-              onHired={loadDirectory}
+              onHired={reloadDirectoryAndUsers}
               onNotify={onNotify}
             />
           )}
@@ -189,6 +217,15 @@ export default function StaffView({
               canManage={canManagePayroll}
               onReload={loadDirectory}
               onNotify={onNotify}
+            />
+          )}
+          {tab === "LOGINS" && canManageUsers && (
+            <StaffUsersView
+              embedded
+              data={data}
+              onReload={reloadDirectoryAndUsers}
+              onNotify={onNotify}
+              onOpenDirectory={() => setTab("STAFF")}
             />
           )}
         </>

@@ -68,7 +68,8 @@ export function mapStatusToChipVariant(status: string): StatusChipVariant {
 
 /**
  * Material 3 Expressive FilterChip
- * Morphs shape between rounded-xl (unselected) and full pill (selected) with tight unclipped elevation.
+ * Consistent pill geometry and border box-model across selected & default states
+ * in both light and Graphite dark themes.
  */
 export function FilterChip({
   label,
@@ -86,10 +87,10 @@ export function FilterChip({
       type="button"
       onClick={onClick}
       aria-pressed={selected}
-      className={`border-0 h-9 px-3.5 sm:px-4 inline-flex items-center shrink-0 whitespace-nowrap gap-1.5 text-xs font-semibold tracking-[0.01em] select-none active:scale-[0.96] ${
+      className={`border h-9 px-3.5 sm:px-4 rounded-full inline-flex items-center shrink-0 whitespace-nowrap gap-1.5 text-xs font-semibold tracking-[0.01em] select-none active:scale-[0.97] ${
         selected
-          ? "rounded-full bg-md-primary text-md-on-primary shadow-[0_1px_4px_rgba(255,91,31,0.26)] hover:bg-md-primary-strong"
-          : "rounded-xl bg-md-surface-container-low text-md-on-surface-variant hover:bg-md-surface-container-high hover:text-md-on-surface"
+          ? "border-transparent bg-md-primary text-md-on-primary shadow-[0_1px_3px_rgba(255,91,31,0.28)] hover:bg-md-primary-strong"
+          : "border-md-outline-variant bg-md-surface-container text-md-on-surface-variant hover:bg-md-surface-container-high hover:text-md-on-surface hover:border-md-outline/60"
       }`}
     >
       {selected && (
@@ -120,7 +121,7 @@ export function SegmentedButton<T extends string>({
   return (
     <div
       role="group"
-      className="border-0 inline-flex max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-full p-1 bg-md-surface-container-low gap-0.5"
+      className="border border-md-outline-variant/60 inline-flex max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-full p-1 bg-md-surface-container-low gap-1"
     >
       {options.map((opt) => {
         const isSelected = opt.value === value;
@@ -130,10 +131,10 @@ export function SegmentedButton<T extends string>({
             type="button"
             onClick={() => onChange(opt.value)}
             aria-pressed={isSelected}
-            className={`border-0 h-9 px-3 sm:px-4 rounded-full text-xs font-semibold inline-flex items-center shrink-0 whitespace-nowrap gap-1.5 select-none active:scale-[0.97] ${
+            className={`border border-transparent h-9 px-3 sm:px-4 rounded-full text-xs font-semibold inline-flex items-center shrink-0 whitespace-nowrap gap-1.5 select-none active:scale-[0.97] ${
               isSelected
                 ? "bg-md-on-surface text-md-surface shadow-xs"
-                : "text-md-on-surface-variant hover:text-md-on-surface hover:bg-md-surface-container-lowest/80"
+                : "text-md-on-surface-variant hover:text-md-on-surface hover:bg-md-surface-container-high/70"
             }`}
           >
             {isSelected ? (
