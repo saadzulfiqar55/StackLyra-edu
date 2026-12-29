@@ -7,8 +7,13 @@ type Ctx = { params: Promise<{ runId: string }> };
 
 export async function POST(_req: NextRequest, ctx: Ctx) {
   const { runId } = await ctx.params;
-  return tenantRoute("hr:approve", "write", async ({ tx, actor }) => {
-    const id = z.string().uuid().parse(runId);
-    return PayrollService.finalizeRun(tx, actor.tenantId, id, actor);
-  });
+  return tenantRoute(
+    "hr:approve",
+    "write",
+    async ({ tx, actor }) => {
+      const id = z.string().uuid().parse(runId);
+      return PayrollService.finalizeRun(tx, actor.tenantId, id, actor);
+    },
+    { feature: { key: "payroll", requiredPlan: "Growth" } }
+  );
 }

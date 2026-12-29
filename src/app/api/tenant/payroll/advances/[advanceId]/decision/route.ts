@@ -11,8 +11,13 @@ type Ctx = { params: Promise<{ advanceId: string }> };
 
 export async function POST(req: NextRequest, ctx: Ctx) {
   const { advanceId } = await ctx.params;
-  return tenantRoute("hr:approve", "write", async ({ tx, actor }) => {
-    const id = z.string().uuid().parse(advanceId);
-    return StaffService.decideAdvance(tx, actor.tenantId, id, Body.parse(await readJson(req)), actor);
-  });
+  return tenantRoute(
+    "hr:approve",
+    "write",
+    async ({ tx, actor }) => {
+      const id = z.string().uuid().parse(advanceId);
+      return StaffService.decideAdvance(tx, actor.tenantId, id, Body.parse(await readJson(req)), actor);
+    },
+    { feature: { key: "payroll", requiredPlan: "Growth" } }
+  );
 }

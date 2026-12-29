@@ -108,6 +108,7 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
   const [loadError, setLoadError] = useState("");
   const [form, setForm] = useState<PublicFormState>(emptyPublicForm);
   const [busy, setBusy] = useState(false);
+  const [photoError, setPhotoError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [submitted, setSubmitted] = useState<{
     applicationNo: string;
@@ -202,8 +203,13 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
       <div className="min-h-screen bg-md-surface flex items-center justify-center p-4">
         <Card className="max-w-md w-full text-center space-y-3 py-8">
           <Briefcase className="w-10 h-10 text-md-on-surface-variant mx-auto" />
-          <h1 className="text-lg font-bold">Job Application Form Closed</h1>
+          <h1 className="text-lg font-bold">Job Application Form Unavailable</h1>
           <p className="text-sm text-md-on-surface-variant">{loadError}</p>
+          <div className="pt-1">
+            <Button variant="tonal" size="sm" onClick={() => void load()}>
+              Try again
+            </Button>
+          </div>
         </Card>
       </div>
     );
@@ -226,8 +232,8 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
     const validEdu = s.educationHistory.filter((x) => x.degree.trim() || x.institution.trim());
     const validExp = s.experienceHistory.filter((x) => x.organization.trim() || x.role.trim());
     return (
-      <div className="min-h-screen bg-md-surface py-6 px-4">
-        <div className="max-w-3xl mx-auto space-y-4">
+      <div className="min-h-screen bg-md-surface py-6 px-4 print:p-0">
+        <div className="max-w-3xl mx-auto space-y-4 print:max-w-none print:space-y-3">
           <div className="no-print flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-md-success font-semibold text-sm">
               <CheckCircle2 className="w-5 h-5" /> Application submitted successfully!
@@ -255,7 +261,7 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
             </div>
           </div>
 
-          <div className="print-root rounded-2xl bg-md-surface-container-lowest border border-md-outline-variant p-6 space-y-5">
+          <div className="print-root rounded-2xl bg-md-surface-container-lowest border border-md-outline-variant p-6 space-y-5 print:rounded-none print:border-0 print:p-0">
             <div className="flex items-start justify-between gap-4 border-b border-md-divider pb-4">
               <div className="flex items-center gap-3">
                 {info.logoUrl ? (
@@ -303,7 +309,7 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs rounded-xl bg-md-surface-container-low p-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 print:grid-cols-4 gap-3 text-xs rounded-xl bg-md-surface-container-low p-3">
               <div><span className="text-md-on-surface-variant">Category</span><div className="font-semibold">{CATEGORY_LABEL[s.staffCategory]}</div></div>
               <div><span className="text-md-on-surface-variant">Position</span><div className="font-semibold">{s.appliedDesignation || "—"}</div></div>
               <div><span className="text-md-on-surface-variant">Department</span><div className="font-semibold">{s.department || "—"}</div></div>
@@ -409,7 +415,7 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
         </div>
 
         {info.note && (
-          <Card className="bg-md-primary-container/25 border-md-primary/30 text-sm whitespace-pre-wrap">
+          <Card className="bg-md-primary-container/25 border border-md-primary/30 text-sm whitespace-pre-wrap">
             {info.note}
           </Card>
         )}
@@ -533,11 +539,21 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
             <div className="flex items-center gap-2 text-sm font-semibold">
               <User className="w-4 h-4 text-md-primary" /> 2. Personal Information
             </div>
-            <StaffPhotoPicker
-              photoUrl={form.photoUrl}
-              onChange={(photoUrl) => setForm({ ...form, photoUrl })}
-              onError={setSubmitError}
-            />
+            <div className="space-y-1.5">
+              <StaffPhotoPicker
+                photoUrl={form.photoUrl}
+                onChange={(photoUrl) => {
+                  setPhotoError("");
+                  setForm({ ...form, photoUrl });
+                }}
+                onError={(msg) => setPhotoError(msg)}
+              />
+              {photoError && (
+                <p className="text-xs font-medium text-md-error" role="alert">
+                  {photoError}
+                </p>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="block text-xs space-y-1">
                 <span className="text-md-on-surface-variant">Full name *</span>
@@ -622,7 +638,17 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
                 />
               </label>
               <label className="block text-xs space-y-1">
-                <span className="text-md-on-surface-variant">Emergency contact</span>
+                <span className="text-md-on-surface-variant">Emergency contact person</span>
+                <input
+                  value={form.emergencyContactName}
+                  maxLength={120}
+                  placeholder="Name & relation"
+                  onChange={(e) => setForm({ ...form, emergencyContactName: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Emergency contact phone</span>
                 <input
                   value={form.emergencyContactPhone}
                   maxLength={30}
@@ -631,7 +657,7 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
                   className={`${inputClass} w-full`}
                 />
               </label>
-              <label className="block text-xs space-y-1 sm:col-span-3">
+              <label className="block text-xs space-y-1 sm:col-span-2">
                 <span className="text-md-on-surface-variant">Residential address</span>
                 <input
                   value={form.address}
@@ -698,16 +724,6 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
                   value={form.expectedSalary}
                   placeholder="e.g. 45000 (leave blank if negotiable)"
                   onChange={(e) => setForm({ ...form, expectedSalary: e.target.value })}
-                  className={`${inputClass} w-full`}
-                />
-              </label>
-              <label className="block text-xs space-y-1">
-                <span className="text-md-on-surface-variant">Emergency contact person</span>
-                <input
-                  value={form.emergencyContactName}
-                  maxLength={120}
-                  placeholder="Name & relation"
-                  onChange={(e) => setForm({ ...form, emergencyContactName: e.target.value })}
                   className={`${inputClass} w-full`}
                 />
               </label>

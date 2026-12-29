@@ -166,7 +166,13 @@ export async function assertStaffQuota(
   const [row] = await tx
     .select({ total: count() })
     .from(staffMembers)
-    .where(and(eq(staffMembers.tenantId, tenantId), eq(staffMembers.status, "ACTIVE")));
+    .where(
+      and(
+        eq(staffMembers.tenantId, tenantId),
+        eq(staffMembers.status, "ACTIVE"),
+        eq(staffMembers.approvalStatus, "APPROVED")
+      )
+    );
 
   const current = Number(row?.total ?? 0);
   if (current + additionalCount > ent.maxStaff) {

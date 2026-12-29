@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   FileSpreadsheet,
   Info,
@@ -66,6 +66,15 @@ export default function StaffUsersView({
   const [isActive, setIsActive] = useState(true);
   const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving) setModalOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [modalOpen, saving]);
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -206,7 +215,7 @@ export default function StaffUsersView({
         }
       />
 
-      <Card className="bg-md-primary-container/20 border-md-primary/30 flex items-start gap-3">
+      <Card className="bg-md-primary-container/20 border border-md-primary/30 flex items-start gap-3">
         <Info className="w-4 h-4 text-md-primary shrink-0 mt-0.5" />
         <div className="text-xs text-md-on-surface space-y-0.5">
           <div className="font-semibold">Owner &amp; HR Governance Structure</div>
@@ -244,6 +253,7 @@ export default function StaffUsersView({
             <input
               type="text"
               value={search}
+              aria-label="Search login accounts"
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name, username, email…"
               className="w-full min-w-0 bg-transparent text-xs outline-none text-md-on-surface"
@@ -290,7 +300,7 @@ export default function StaffUsersView({
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
                       <StatusChip
-                        label={u.isActive ? "ACTIVE" : "DISABLED"}
+                        label={u.isActive ? "Active" : "Disabled"}
                         variant={u.isActive ? "success" : "error"}
                       />
                     </td>
@@ -399,6 +409,9 @@ export default function StaffUsersView({
           role="dialog"
           aria-modal="true"
           className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !saving) setModalOpen(false);
+          }}
         >
           <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">

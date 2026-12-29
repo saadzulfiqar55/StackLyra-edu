@@ -349,6 +349,36 @@ async function main() {
       W
     );
     check("HR hiring submission waits for Owner approval", hrSub.submittedForApproval === true && hrSub.application.status === "PENDING_APPROVAL");
+
+    // Regression tests for P0 audit findings (tenants permission crash + RBAC bypasses)
+    const listedHiring = await withTenantDb(T, (tx) =>
+      HrHiringService.listApplications(tx, T, { includeSalary: false, tenantSlug: p.tenant.slug })
+    );
+    check(
+      "listApplications runs cleanly under stacklyra_app RLS & redacts salary when !includeSalary",
+      listedHiring.applications.length >= 2 &&
+        listedHiring.settings.slug === p.tenant.slug &&
+        listedHiring.applications.every((a) => a.expectedSalaryMinor === 0 && a.offeredBasicMinor === 0)
+    );
+    await expectError("HR cannot edit PENDING_APPROVAL application", "OWNER_REVIEW_LOCKED", () =>
+      withTenantDb(T, (tx) => HrHiringService.updateApplication(tx, T, hrApp.id, { notes: "tamper" }, hrActor), W)
+    );
+    await expectError("HR cannot delete PENDING_APPROVAL application", "OWNER_REVIEW_LOCKED", () =>
+      withTenantDb(T, (tx) => HrHiringService.deleteApplication(tx, T, hrApp.id, hrActor), W)
+    );
+    await expectError("HR cannot delete APPROVED staff", "OWNER_APPROVAL_REQUIRED", () =>
+      withTenantDb(T, (tx) => StaffService.deleteStaff(tx, T, pendingStaff!.id, hrActor), W)
+    );
+    await expectError("HR cannot link userId on staff profile", "FORBIDDEN_LOGIN_LINK", () =>
+      withTenantDb(T, (tx) => StaffService.updateStaff(tx, T, pendingStaff!.id, { userId: hrUser.id }, hrActor), W)
+    );
+    check(
+      "HR cannot disburse salaries (payroll:pay restricted to Owner & Accountant)",
+      !hasTenantPermission("HR", "payroll:pay") &&
+        hasTenantPermission("TENANT_OWNER", "payroll:pay") &&
+        hasTenantPermission("ACCOUNTANT", "payroll:pay")
+    );
+
     const ownerRej = await withTenantDb(
       T,
       (tx) => HrHiringService.rejectApplicationByOwner(tx, T, hrApp.id, "Budget freeze", owner),

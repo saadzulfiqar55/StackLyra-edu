@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/m3";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
-import { hasTenantPermission } from "@/core/auth/permissions";
+import { ROLE_LABELS, hasTenantPermission } from "@/core/auth/permissions";
 import { resolveBrandDisplay, type TenantBranding } from "@/core/branding";
 import {
   clearTenantWorkspaceCache,
@@ -597,7 +597,8 @@ export default function EduWorkspaceShell({
               </div>
             </div>
 
-            {/* Extended FAB (+ Create Menu) */}
+            {/* Extended FAB (+ Create Menu — hidden when HR has only Staff & HR) */}
+            {data.actor.role !== "HR" && (
             <div data-shell-menu="create" className="relative">
               <div className="hidden lg:block">
                 <ExtendedFab
@@ -689,6 +690,7 @@ export default function EduWorkspaceShell({
                 </div>
               )}
             </div>
+            )}
           </div>
 
           {/* Scrollable Primary Navigation Items */}
@@ -752,8 +754,8 @@ export default function EduWorkspaceShell({
               <div className="text-xs font-medium text-md-on-surface truncate">
                 {data.actor.fullName}
               </div>
-              <div className="text-[11px] text-md-on-surface-variant font-mono truncate">
-                {data.actor.role} · {data.tenant.slug}
+              <div className="text-[11px] text-md-on-surface-variant truncate">
+                {ROLE_LABELS[data.actor.role] ?? data.actor.role} · <span className="font-mono">{data.tenant.slug}</span>
               </div>
             </div>
           </div>
@@ -840,7 +842,12 @@ export default function EduWorkspaceShell({
 
               <SearchBar
                 onOpenPalette={() => setPaletteOpen(true)}
-                placeholder="Search students, challans, classes, faculty…"
+                placeholder={
+                  hasTenantPermission(data.actor.role, "sis:students:view") ||
+                  hasTenantPermission(data.actor.role, "fees:challan:view")
+                    ? "Search students, challans, classes, faculty…"
+                    : "Jump to workspace module (Ctrl+K)…"
+                }
               />
             </div>
 
@@ -881,21 +888,23 @@ export default function EduWorkspaceShell({
                 <HelpCircle className="w-5 h-5" strokeWidth={1.8} />
               </Button>
 
-              <div className="relative shrink-0">
-                <Button
-                  variant="icon"
-                  aria-label="Notifications"
-                  onClick={() => setTab("dashboard")}
-                  className="shrink-0"
-                >
-                  <Bell className="w-5 h-5" strokeWidth={1.8} />
-                </Button>
-                {openChallansCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 w-4 h-4 rounded-full bg-md-error text-md-on-primary text-[10px] font-bold flex items-center justify-center pointer-events-none">
-                    {openChallansCount > 9 ? "9+" : openChallansCount}
-                  </span>
-                )}
-              </div>
+              {permittedNavItems.some((n) => n.key === "dashboard") && (
+                <div className="relative shrink-0">
+                  <Button
+                    variant="icon"
+                    aria-label="Notifications"
+                    onClick={() => navigateTo("dashboard")}
+                    className="shrink-0"
+                  >
+                    <Bell className="w-5 h-5" strokeWidth={1.8} />
+                  </Button>
+                  {openChallansCount > 0 && (
+                    <span className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 w-4 h-4 rounded-full bg-md-error text-md-on-primary text-[10px] font-bold flex items-center justify-center pointer-events-none">
+                      {openChallansCount > 9 ? "9+" : openChallansCount}
+                    </span>
+                  )}
+                </div>
+              )}
 
               <button
                 type="button"
@@ -917,7 +926,7 @@ export default function EduWorkspaceShell({
                       {data.actor.fullName}
                     </div>
                     <div className="text-xs text-md-on-surface-variant truncate">
-                      {data.actor.email} · {data.actor.role}
+                      {data.actor.email} · {ROLE_LABELS[data.actor.role] ?? data.actor.role}
                     </div>
                   </div>
                   {hasTenantPermission(data.actor.role, "users:manage") && (
@@ -929,7 +938,7 @@ export default function EduWorkspaceShell({
                       }}
                       className="w-full px-4 py-2.5 text-left rounded-xl hover:bg-md-surface-container-low text-md-on-surface"
                     >
-                      Teachers &amp; role permissions
+                      Logins &amp; Access
                     </button>
                   )}
                   {hasTenantPermission(data.actor.role, "billing:manage") && (

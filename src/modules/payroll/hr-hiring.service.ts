@@ -17,7 +17,6 @@ import {
   type StaffLoginRole,
   type StaffShift,
 } from "@/db/schema/payroll";
-import { tenants } from "@/db/schema/platform";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
@@ -129,12 +128,7 @@ function audit(
 }
 
 export const HrHiringService = {
-  async getHiringSettings(tx: DbTransaction, tenantId: string) {
-    const [tenant] = await tx
-      .select({ slug: tenants.slug })
-      .from(tenants)
-      .where(eq(tenants.id, tenantId))
-      .limit(1);
+  async getHiringSettings(tx: DbTransaction, tenantId: string, tenantSlug = "") {
     const [prefs] = await tx
       .select({
         onlineHiringEnabled: schoolPreferences.onlineHiringEnabled,
@@ -144,7 +138,7 @@ export const HrHiringService = {
       .where(eq(schoolPreferences.tenantId, tenantId))
       .limit(1);
     return {
-      slug: tenant?.slug ?? "",
+      slug: tenantSlug,
       onlineHiringEnabled: Boolean(prefs?.onlineHiringEnabled),
       onlineHiringNote: prefs?.onlineHiringNote ?? "",
     };
@@ -154,7 +148,8 @@ export const HrHiringService = {
     tx: DbTransaction,
     tenantId: string,
     input: { onlineHiringEnabled: boolean; onlineHiringNote: string },
-    actor: AuthenticatedTenantActor
+    actor: AuthenticatedTenantActor,
+    tenantSlug = ""
   ) {
     await tx
       .insert(schoolPreferences)
@@ -180,10 +175,14 @@ export const HrHiringService = {
       null,
       `Online hiring form ${input.onlineHiringEnabled ? "enabled" : "disabled"}`
     );
-    return HrHiringService.getHiringSettings(tx, tenantId);
+    return HrHiringService.getHiringSettings(tx, tenantId, tenantSlug);
   },
 
-  async listApplications(tx: DbTransaction, tenantId: string, opts: { includeSalary: boolean }) {
+  async listApplications(
+    tx: DbTransaction,
+    tenantId: string,
+    opts: { includeSalary: boolean; tenantSlug?: string }
+  ) {
     const rows = await tx
       .select({
         app: staffApplications,
@@ -244,12 +243,12 @@ export const HrHiringService = {
         educationHistory: Array.isArray(app.educationHistory) ? app.educationHistory : [],
         experienceYears: Number(app.experienceYears ?? 0),
         experienceHistory: Array.isArray(app.experienceHistory) ? app.experienceHistory : [],
-        expectedSalaryMinor: app.expectedSalaryMinor,
-        offeredBasicMinor: app.offeredBasicMinor,
-        offeredAllowances: Array.isArray(app.offeredAllowances) ? app.offeredAllowances : [],
+        expectedSalaryMinor: opts.includeSalary ? app.expectedSalaryMinor : 0,
+        offeredBasicMinor: opts.includeSalary ? app.offeredBasicMinor : 0,
+        offeredAllowances: opts.includeSalary && Array.isArray(app.offeredAllowances) ? app.offeredAllowances : [],
         offeredPaymentMode: app.offeredPaymentMode,
-        offeredBankName: app.offeredBankName,
-        offeredBankAccount: app.offeredBankAccount,
+        offeredBankName: opts.includeSalary ? app.offeredBankName : "",
+        offeredBankAccount: opts.includeSalary ? app.offeredBankAccount : "",
         source: app.source,
         status: app.status,
         ownerDecision: app.ownerDecision,
@@ -267,16 +266,32 @@ export const HrHiringService = {
       };
     });
 
-    const settings = await HrHiringService.getHiringSettings(tx, tenantId);
-    return { applications, pipelineCounts, components, settings };
+    const settings = await HrHiringService.getHiringSettings(tx, tenantId, opts.tenantSlug ?? "");
+    return { applications, pipelineCounts, components, settings, canViewSalary: opts.includeSalary };
   },
 
   async createApplication(
     tx: DbTransaction,
     tenantId: string,
     input: StaffApplicationInput,
-    actor: AuthenticatedTenantActor | null
+    actor: AuthenticatedTenantActor | null,
+    opts?: { canSetSalary?: boolean }
   ) {
+    const allowOfferWrite = opts?.canSetSalary ?? Boolean(actor);
+    const hasOfferFields =
+      (input.offeredBasicMinor ?? 0) > 0 || (input.offeredAllowances?.length ?? 0) > 0;
+    if (hasOfferFields && !allowOfferWrite) {
+      throw new DomainError(
+        "PAYROLL_PERMISSION_REQUIRED",
+        403,
+        "You need payroll management permission on a Growth plan to set offered salary packages."
+      );
+    }
+    const safeStatus: HiringStatus =
+      input.status && ["APPLIED", "SHORTLISTED", "INTERVIEW", "DEMO_CLASS", "OFFERED", "REJECTED"].includes(input.status)
+        ? input.status
+        : "APPLIED";
+
     const applicationNo = await nextDocumentNumber(tx, tenantId, "HR", "HR");
     const [row] = await tx
       .insert(staffApplications)
@@ -307,13 +322,13 @@ export const HrHiringService = {
         experienceYears: normalizeExpYears(input.experienceYears),
         experienceHistory: sanitizeExperienceHistory(input.experienceHistory),
         expectedSalaryMinor: Math.max(0, Math.round(input.expectedSalaryMinor ?? 0)),
-        offeredBasicMinor: Math.max(0, Math.round(input.offeredBasicMinor ?? 0)),
-        offeredAllowances: sanitizeOfferedAllowances(input.offeredAllowances),
+        offeredBasicMinor: allowOfferWrite ? Math.max(0, Math.round(input.offeredBasicMinor ?? 0)) : 0,
+        offeredAllowances: allowOfferWrite ? sanitizeOfferedAllowances(input.offeredAllowances) : [],
         offeredPaymentMode: input.offeredPaymentMode ?? "CASH",
-        offeredBankName: input.offeredBankName?.trim() ?? "",
-        offeredBankAccount: input.offeredBankAccount?.trim() ?? "",
+        offeredBankName: allowOfferWrite ? (input.offeredBankName?.trim() ?? "") : "",
+        offeredBankAccount: allowOfferWrite ? (input.offeredBankAccount?.trim() ?? "") : "",
         source: input.source ?? (actor ? "WALK_IN" : "ONLINE"),
-        status: input.status ?? "APPLIED",
+        status: safeStatus,
         requestedLoginRole: input.requestedLoginRole ?? null,
         requestedUsername: input.requestedUsername?.trim().toLowerCase() ?? "",
         interviewDate: input.interviewDate || null,
@@ -339,19 +354,51 @@ export const HrHiringService = {
     tenantId: string,
     applicationId: string,
     input: Partial<StaffApplicationInput>,
-    actor: AuthenticatedTenantActor
+    actor: AuthenticatedTenantActor,
+    opts?: { canSetSalary?: boolean }
   ) {
     const [existing] = await tx
       .select()
       .from(staffApplications)
       .where(and(eq(staffApplications.tenantId, tenantId), eq(staffApplications.id, applicationId)))
+      .for("update")
       .limit(1);
     if (!existing) throw new DomainError("APPLICATION_NOT_FOUND", 404, "Hiring application not found.");
-    if (existing.status === "HIRED" && input.status && input.status !== "HIRED") {
+    if (existing.status === "HIRED") {
       throw new DomainError(
         "ALREADY_HIRED",
         409,
         "This candidate has already been hired. Manage them under the Staff Directory."
+      );
+    }
+    const isOwnerApprover = hasTenantPermission(actor.role, "hr:approve");
+    if (!isOwnerApprover && (existing.status === "PENDING_APPROVAL" || existing.ownerDecision === "REJECTED")) {
+      throw new DomainError(
+        "OWNER_REVIEW_LOCKED",
+        403,
+        existing.status === "PENDING_APPROVAL"
+          ? "This application is locked while awaiting School Owner approval."
+          : "This application was rejected by the School Owner and cannot be edited by HR."
+      );
+    }
+    if (input.status === "HIRED" || input.status === "PENDING_APPROVAL") {
+      throw new DomainError(
+        "INVALID_STATUS_TRANSITION",
+        400,
+        "Use the Submit to Owner / Approve & Hire workflow instead of setting this status directly."
+      );
+    }
+    const allowOfferWrite = opts?.canSetSalary ?? true;
+    const writesOffer =
+      input.offeredBasicMinor !== undefined ||
+      input.offeredAllowances !== undefined ||
+      input.offeredBankName !== undefined ||
+      input.offeredBankAccount !== undefined;
+    if (writesOffer && !allowOfferWrite) {
+      throw new DomainError(
+        "PAYROLL_PERMISSION_REQUIRED",
+        403,
+        "You need payroll management permission on a Growth plan to edit offered salary packages."
       );
     }
 
@@ -425,6 +472,7 @@ export const HrHiringService = {
       .select()
       .from(staffApplications)
       .where(and(eq(staffApplications.tenantId, tenantId), eq(staffApplications.id, applicationId)))
+      .for("update")
       .limit(1);
     if (!existing) throw new DomainError("APPLICATION_NOT_FOUND", 404, "Hiring application not found.");
     if (existing.status === "HIRED") {
@@ -432,6 +480,14 @@ export const HrHiringService = {
         "ALREADY_HIRED",
         409,
         "Hired applications are kept for HR records and cannot be deleted."
+      );
+    }
+    const isOwnerApprover = hasTenantPermission(actor.role, "hr:approve");
+    if (!isOwnerApprover && (existing.status === "PENDING_APPROVAL" || existing.ownerDecision === "REJECTED")) {
+      throw new DomainError(
+        "OWNER_REVIEW_LOCKED",
+        403,
+        "Applications awaiting or decided by the School Owner cannot be deleted by HR."
       );
     }
     await tx
@@ -489,6 +545,13 @@ export const HrHiringService = {
 
     // HR submission path: stage proposed placement + salary package and await Owner approval
     if (!isOwnerApprover) {
+      if (overrides.salaryPackage && !opts.canSetSalary) {
+        throw new DomainError(
+          "PAYROLL_PERMISSION_REQUIRED",
+          403,
+          "You need payroll management permission on a Growth plan to set a salary package."
+        );
+      }
       let offeredAllowances = Array.isArray(app.offeredAllowances) ? app.offeredAllowances : [];
       if (overrides.salaryPackage?.items) {
         const compIds = overrides.salaryPackage.items.map((i) => i.componentId);
@@ -633,6 +696,24 @@ export const HrHiringService = {
       { canSetSalary: opts.canSetSalary, createLogin: opts.createLogin }
     );
 
+    let syncedOfferedAllowances = Array.isArray(app.offeredAllowances) ? app.offeredAllowances : [];
+    if (resolvedSalaryPkg?.items) {
+      const compIds = resolvedSalaryPkg.items.map((i) => i.componentId);
+      const comps = compIds.length
+        ? await tx
+            .select({ id: salaryComponents.id, name: salaryComponents.name, kind: salaryComponents.kind })
+            .from(salaryComponents)
+            .where(and(eq(salaryComponents.tenantId, tenantId), inArray(salaryComponents.id, compIds)))
+        : [];
+      const byId = new Map(comps.map((c) => [c.id, c]));
+      syncedOfferedAllowances = resolvedSalaryPkg.items
+        .filter((i) => i.amountMinor > 0 && byId.has(i.componentId))
+        .map((i) => {
+          const c = byId.get(i.componentId)!;
+          return { componentId: c.id, name: c.name, kind: c.kind, amountMinor: i.amountMinor };
+        });
+    }
+
     const [updatedApp] = await tx
       .update(staffApplications)
       .set({
@@ -643,6 +724,7 @@ export const HrHiringService = {
         ownerDecisionNote: "",
         hiredStaffId: staff.id,
         offeredBasicMinor: resolvedSalaryPkg ? resolvedSalaryPkg.basicMinor : app.offeredBasicMinor,
+        offeredAllowances: syncedOfferedAllowances,
         offeredPaymentMode: resolvedSalaryPkg ? resolvedSalaryPkg.paymentMode : app.offeredPaymentMode,
         offeredBankName: resolvedSalaryPkg ? (resolvedSalaryPkg.bankName ?? "") : app.offeredBankName,
         offeredBankAccount: resolvedSalaryPkg ? (resolvedSalaryPkg.bankAccount ?? "") : app.offeredBankAccount,

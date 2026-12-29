@@ -35,11 +35,15 @@ export default function PayrollPanel({
   school,
   canManage,
   canApproveHr,
+  canPay,
+  onStatusChanged,
   onNotify,
 }: {
   school: PdfSchoolInfo;
   canManage: boolean;
   canApproveHr: boolean;
+  canPay: boolean;
+  onStatusChanged?: () => Promise<void>;
   onNotify: (msg: string) => void;
 }) {
   const [runs, setRuns] = useState<PayrollRunSummary[] | null>(null);
@@ -126,8 +130,20 @@ export default function PayrollPanel({
   }, [loadDetail]);
 
   const refresh = async () => {
-    await Promise.all([loadRuns(), loadDetail()]);
+    await Promise.all([loadRuns(), loadDetail(), ...(onStatusChanged ? [onStatusChanged()] : [])]);
   };
+
+  useEffect(() => {
+    if (!pay && !rejectOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) {
+        setPay(null);
+        setRejectOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pay, rejectOpen, busy]);
 
   async function act<T>(fn: () => Promise<T>, ok: (r: T) => string) {
     setBusy(true);
@@ -245,6 +261,7 @@ export default function PayrollPanel({
             <M3Select
               ariaLabel="Payroll run"
               value={runId}
+              triggerClassName={`${inputClass} w-full`}
               onChange={setRunId}
               options={runOptions.length ? runOptions : [{ value: "", label: runs ? "No payroll runs yet" : "Loading…" }]}
             />
@@ -253,7 +270,7 @@ export default function PayrollPanel({
             <div className="flex flex-wrap items-end gap-2">
               <label className="block text-xs space-y-1">
                 <span className="text-md-on-surface-variant">New run for</span>
-                <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className={`${inputClass} w-40`} />
+                <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className={`${inputClass} w-44`} />
               </label>
               <label className="flex items-center gap-2 text-xs h-9">
                 <input type="checkbox" checked={deductAbsences} onChange={(e) => setDeductAbsences(e.target.checked)} className="w-4 h-4 shrink-0" />
@@ -426,7 +443,7 @@ export default function PayrollPanel({
                         Reopen
                       </Button>
                     )}
-                    {canManage && unpaid.length > 0 && (
+                    {canPay && unpaid.length > 0 && (
                       <Button
                         variant="filled"
                         size="sm"
@@ -530,7 +547,7 @@ export default function PayrollPanel({
                                 </Button>
                               )}
                               <Button variant="icon" size="sm" aria-label={`Print payslip for ${p.staffName}`} title="Print payslip" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(`/print/payroll/payslips?runId=${p.runId}&payslipId=${p.id}`, "_blank", "noopener,noreferrer")} />
-                              {canManage && isFinalized && p.netMinor > p.paidMinor && (
+                              {canPay && isFinalized && p.netMinor > p.paidMinor && (
                                 <Button
                                   variant="text"
                                   size="sm"
@@ -586,7 +603,14 @@ export default function PayrollPanel({
       )}
 
       {pay && (
-        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div
+          className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !busy) setPay(null);
+          }}
+        >
           <Card className="w-full max-w-md space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
             <h3 className="text-base font-semibold">
               {pay.slips.length === 1 ? `Pay ${pay.slips[0].staffName}` : `Pay ${pay.slips.length} staff members`}
@@ -615,6 +639,7 @@ export default function PayrollPanel({
                 <M3Select
                   ariaLabel="Paid by"
                   value={pay.mode}
+                  triggerClassName={`${inputClass} w-full`}
                   onChange={(v) => setPay({ ...pay, mode: v as PaymentMode })}
                   options={(["BANK_TRANSFER", "CASH"] as const).map((m) => ({ value: m, label: MODE_LABEL[m] }))}
                 />
@@ -702,7 +727,14 @@ export default function PayrollPanel({
       />
 
       {rejectOpen && detail && (
-        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div
+          className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !busy) setRejectOpen(false);
+          }}
+        >
           <Card className="w-full max-w-md space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
             <h3 className="text-base font-semibold">Reject Payroll · {detail.run.label}</h3>
             <label className="block text-xs space-y-1">

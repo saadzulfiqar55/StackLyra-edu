@@ -292,17 +292,29 @@ export const PayrollService = {
     if (existing) {
       throw new DomainError("PAYROLL_RUN_EXISTS", 409, `Payroll for ${periodLabel(input.periodKey)} already exists.`);
     }
-    const [run] = await tx
-      .insert(payrollRuns)
-      .values({
-        tenantId,
-        periodKey: input.periodKey,
-        daysInPeriod: days,
-        deductAbsences: input.deductAbsences,
-        postingDate,
-        createdByUserId: actor.id,
-      })
-      .returning();
+    let run: typeof payrollRuns.$inferSelect;
+    try {
+      const [inserted] = await tx
+        .insert(payrollRuns)
+        .values({
+          tenantId,
+          periodKey: input.periodKey,
+          daysInPeriod: days,
+          deductAbsences: input.deductAbsences,
+          postingDate,
+          createdByUserId: actor.id,
+        })
+        .returning();
+      run = inserted;
+    } catch (err) {
+      const pg =
+        (err as { code?: string; cause?: { code?: string } })?.code ??
+        (err as { cause?: { code?: string } })?.cause?.code;
+      if (pg === "23505") {
+        throw new DomainError("PAYROLL_RUN_EXISTS", 409, `Payroll for ${periodLabel(input.periodKey)} already exists.`);
+      }
+      throw err;
+    }
     const rows = await buildPayslips(tx, tenantId, run);
     if (!rows.length) {
       throw new DomainError(
@@ -451,14 +463,21 @@ export const PayrollService = {
     },
     actor: AuthenticatedTenantActor
   ) {
+    const [initialSlip] = await tx
+      .select({ id: payslips.id, runId: payslips.runId })
+      .from(payslips)
+      .where(and(eq(payslips.tenantId, tenantId), eq(payslips.id, payslipId)))
+      .limit(1);
+    if (!initialSlip) throw new DomainError("PAYSLIP_NOT_FOUND", 404, "Payslip not found.");
+    const run = await loadRun(tx, tenantId, initialSlip.runId, true);
+    assertDraft(run);
+    // Re-read after locking the parent run so concurrent recalculation cannot drop the slip mid-edit.
     const [slip] = await tx
       .select()
       .from(payslips)
       .where(and(eq(payslips.tenantId, tenantId), eq(payslips.id, payslipId)))
       .limit(1);
     if (!slip) throw new DomainError("PAYSLIP_NOT_FOUND", 404, "Payslip not found.");
-    const run = await loadRun(tx, tenantId, slip.runId, true);
-    assertDraft(run);
 
     if (input.advanceRecoveryMinor !== undefined && input.advanceRecoveryMinor > 0) {
       const periodEnd = `${run.periodKey}-${String(daysInMonth(run.periodKey)).padStart(2, "0")}`;
@@ -523,14 +542,21 @@ export const PayrollService = {
   },
 
   async removePayslip(tx: DbTransaction, tenantId: string, payslipId: string, actor: AuthenticatedTenantActor) {
+    const [initialSlip] = await tx
+      .select({ id: payslips.id, runId: payslips.runId })
+      .from(payslips)
+      .where(and(eq(payslips.tenantId, tenantId), eq(payslips.id, payslipId)))
+      .limit(1);
+    if (!initialSlip) throw new DomainError("PAYSLIP_NOT_FOUND", 404, "Payslip not found.");
+    const run = await loadRun(tx, tenantId, initialSlip.runId, true);
+    assertDraft(run);
+    // Re-read after locking the parent run so concurrent recalculation cannot drop the slip mid-edit.
     const [slip] = await tx
       .select()
       .from(payslips)
       .where(and(eq(payslips.tenantId, tenantId), eq(payslips.id, payslipId)))
       .limit(1);
     if (!slip) throw new DomainError("PAYSLIP_NOT_FOUND", 404, "Payslip not found.");
-    const run = await loadRun(tx, tenantId, slip.runId, true);
-    assertDraft(run);
     await tx.delete(payslips).where(and(eq(payslips.tenantId, tenantId), eq(payslips.id, payslipId)));
     await audit(tx, actor, "REMOVE_PAYSLIP", "Payslip", payslipId, `Removed ${slip.staffName} from ${periodLabel(run.periodKey)} payroll`);
     return { deleted: true };
@@ -596,6 +622,9 @@ export const PayrollService = {
     const run = await loadRun(tx, tenantId, runId, true);
     if (run.status === "FINALIZED") {
       throw new DomainError("PAYROLL_FINALIZED", 409, `Payroll for ${periodLabel(run.periodKey)} is already finalised.`);
+    }
+    if (run.status === "REJECTED") {
+      throw new DomainError("PAYROLL_REJECTED", 409, "Rejected payroll runs must be corrected and resubmitted before finalising.");
     }
     const slips = await tx
       .select()
@@ -755,7 +784,18 @@ export const PayrollService = {
       .where(and(eq(payslips.tenantId, tenantId), eq(payslips.runId, runId)));
     await tx
       .update(payrollRuns)
-      .set({ status: "DRAFT", journalEntryId: null, finalizedAt: null, finalizedByUserId: null, updatedAt: new Date() })
+      .set({
+        status: "DRAFT",
+        journalEntryId: null,
+        finalizedAt: null,
+        finalizedByUserId: null,
+        submittedAt: null,
+        submittedByUserId: null,
+        approvedByUserId: null,
+        approvedAt: null,
+        rejectionReason: "",
+        updatedAt: new Date(),
+      })
       .where(and(eq(payrollRuns.tenantId, tenantId), eq(payrollRuns.id, runId)));
     await audit(tx, actor, "REOPEN_PAYROLL", "PayrollRun", runId, `Reopened payroll for ${periodLabel(run.periodKey)}`, { reason });
     return { reopened: true };

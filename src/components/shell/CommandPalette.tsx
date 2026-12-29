@@ -40,10 +40,15 @@ export default function CommandPalette({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [open, onClose]);
 
+  const canSearchRecords =
+    hasTenantPermission(data.actor.role, "sis:students:view") ||
+    hasTenantPermission(data.actor.role, "fees:challan:view");
+
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     const navs = EDU_NAV_ITEMS.filter(
       (n) =>
+        !n.excludeRoles?.includes(data.actor.role) &&
         (!n.permission || hasTenantPermission(data.actor.role, n.permission)) &&
         (!q || n.label.toLowerCase().includes(q))
     ).slice(0, 5);
@@ -93,7 +98,11 @@ export default function CommandPalette({
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search students, admission #, challans, or jump to module…"
+            placeholder={
+              canSearchRecords
+                ? "Search students, admission #, challans, or jump to module…"
+                : "Jump to workspace module…"
+            }
             className="w-full bg-transparent text-sm text-md-on-surface placeholder:text-md-on-surface-variant outline-none"
           />
           <Button variant="icon" aria-label="Close" onClick={onClose} className="w-9! h-9!">
@@ -205,7 +214,9 @@ export default function CommandPalette({
             results.students.length === 0 &&
             results.challans.length === 0 && (
               <div className="py-8 text-center text-xs text-md-on-surface-variant">
-                No matching modules, students, or challans found.
+                {canSearchRecords
+                  ? "No matching modules, students, or challans found."
+                  : "No matching modules found."}
               </div>
             )}
         </div>

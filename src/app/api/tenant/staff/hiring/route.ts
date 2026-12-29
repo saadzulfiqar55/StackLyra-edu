@@ -8,10 +8,13 @@ import { HiringApplicationBody } from "./schema";
 const MAX_BODY_BYTES = 320 * 1024;
 
 export async function GET() {
-  return tenantRoute("staff:view", "read", async ({ tx, actor }) => {
+  return tenantRoute("staff:view", "read", async ({ tx, actor, tenant }) => {
     const ent = await resolveTenantEntitlements(tx, actor.tenantId);
     const includeSalary = hasTenantPermission(actor.role, "payroll:view") && ent.features.payroll;
-    return HrHiringService.listApplications(tx, actor.tenantId, { includeSalary });
+    return HrHiringService.listApplications(tx, actor.tenantId, {
+      includeSalary,
+      tenantSlug: tenant.slug,
+    });
   });
 }
 
@@ -20,8 +23,12 @@ export async function POST(req: NextRequest) {
     "staff:manage",
     "write",
     async ({ tx, actor }) => {
+      const ent = await resolveTenantEntitlements(tx, actor.tenantId);
+      const canSetSalary = hasTenantPermission(actor.role, "payroll:manage") && ent.features.payroll;
       const body = HiringApplicationBody.parse(await readJson(req, MAX_BODY_BYTES));
-      const application = await HrHiringService.createApplication(tx, actor.tenantId, body, actor);
+      const application = await HrHiringService.createApplication(tx, actor.tenantId, body, actor, {
+        canSetSalary,
+      });
       return { application };
     },
     201

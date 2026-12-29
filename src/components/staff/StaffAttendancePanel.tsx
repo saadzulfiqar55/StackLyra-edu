@@ -63,10 +63,12 @@ const STATUSES: Array<{ value: AttendanceStatus; short: string; label: string; t
 export default function StaffAttendancePanel({
   school,
   canMark,
+  showPayrollNote = true,
   onNotify,
 }: {
   school: PdfSchoolInfo;
   canMark: boolean;
+  showPayrollNote?: boolean;
   onNotify: (msg: string) => void;
 }) {
   const [mode, setMode] = useState<"DAILY" | "MONTHLY">("DAILY");
@@ -190,7 +192,7 @@ export default function StaffAttendancePanel({
                 value={date}
                 max={todayIso()}
                 onChange={(e) => e.target.value && setDate(e.target.value)}
-                className={`${inputClass} w-40`}
+                className={`${inputClass} w-44`}
               />
             </label>
           ) : (
@@ -201,7 +203,7 @@ export default function StaffAttendancePanel({
                 value={month}
                 max={currentMonthIso()}
                 onChange={(e) => e.target.value && setMonth(e.target.value)}
-                className={`${inputClass} w-40`}
+                className={`${inputClass} w-44`}
               />
             </label>
           )}
@@ -350,38 +352,60 @@ export default function StaffAttendancePanel({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex gap-1" role="radiogroup" aria-label={`Attendance for ${r.fullName}`}>
-                    {STATUSES.map((s) => {
-                      const on = r.status === s.value;
-                      return (
-                        <button
-                          key={s.value}
-                          type="button"
-                          role="radio"
-                          aria-checked={on}
-                          title={s.label}
-                          disabled={!canMark}
-                          onClick={() => set(r.id, { status: on ? null : s.value })}
-                          className={`min-w-9 h-8 px-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer disabled:cursor-default ${
-                            on
-                              ? `${s.tone} border-transparent`
-                              : "border-md-outline-variant text-md-on-surface-variant hover:bg-md-surface-container"
-                          }`}
-                        >
-                          {s.short}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <input
-                    value={r.remarks}
-                    maxLength={200}
-                    disabled={!canMark}
-                    placeholder="Remarks…"
-                    aria-label={`Remarks for ${r.fullName}`}
-                    onChange={(e) => set(r.id, { remarks: e.target.value })}
-                    className={`${inputClass} w-44 sm:w-52`}
-                  />
+                  {canMark ? (
+                    <>
+                      <div className="flex gap-1" role="radiogroup" aria-label={`Attendance for ${r.fullName}`}>
+                        {STATUSES.map((s) => {
+                          const on = r.status === s.value;
+                          return (
+                            <button
+                              key={s.value}
+                              type="button"
+                              role="radio"
+                              aria-checked={on}
+                              title={s.label}
+                              onClick={() => set(r.id, { status: on ? null : s.value })}
+                              className={`min-w-9 h-8 px-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                                on
+                                  ? `${s.tone} border-transparent`
+                                  : "border-md-outline-variant text-md-on-surface-variant hover:bg-md-surface-container"
+                              }`}
+                            >
+                              {s.short}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <input
+                        value={r.remarks}
+                        maxLength={200}
+                        placeholder="Remarks…"
+                        aria-label={`Remarks for ${r.fullName}`}
+                        onChange={(e) => set(r.id, { remarks: e.target.value })}
+                        className={`${inputClass} w-44 sm:w-52`}
+                      />
+                    </>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <StatusChip
+                        label={
+                          STATUSES.find((s) => s.value === r.status)?.label ?? "Not marked"
+                        }
+                        variant={
+                          r.status === "PRESENT"
+                            ? "success"
+                            : r.status === "ABSENT"
+                            ? "error"
+                            : r.status
+                            ? "warning"
+                            : "neutral"
+                        }
+                      />
+                      {r.remarks && (
+                        <span className="text-xs text-md-on-surface-variant">{r.remarks}</span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -450,9 +474,11 @@ export default function StaffAttendancePanel({
         </div>
       )}
 
-      <p className="text-xs text-md-on-surface-variant">
-        Payroll deducts a full day&apos;s pay for each absence and half a day for each half day. Leave and late days are paid. Days left unmarked count as present.
-      </p>
+      {showPayrollNote && (
+        <p className="text-xs text-md-on-surface-variant">
+          Payroll deducts a full day&apos;s pay for each absence and half a day for each half day. Leave and late days are paid. Days left unmarked count as present.
+        </p>
+      )}
     </Card>
   );
 }

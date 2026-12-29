@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useId, useRef } from "react";
 import { Briefcase, GraduationCap, Plus, Trash2, Upload, User, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/m3";
 import {
@@ -30,6 +30,7 @@ export function HrModal({
   maxWidth?: string;
   children: React.ReactNode;
 }) {
+  const titleId = useId();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -42,27 +43,22 @@ export function HrModal({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
       role="dialog"
       aria-modal="true"
-      aria-label={title}
+      aria-labelledby={titleId}
     >
       <div
-        className={`w-full ${maxWidth} max-h-[90vh] flex flex-col rounded-3xl bg-md-surface border border-md-outline-variant shadow-2xl overflow-hidden`}
+        className={`w-full ${maxWidth} max-h-[90vh] flex flex-col rounded-[28px] bg-md-surface-container-lowest border border-md-outline-variant/60 shadow-(--md-elevation-3) overflow-hidden md-anim-dialog`}
       >
         <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-md-divider shrink-0">
-          <h3 className="text-base font-bold truncate">{title}</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="p-1.5 rounded-xl text-md-on-surface-variant hover:bg-md-surface-container transition-colors cursor-pointer"
-          >
+          <h3 id={titleId} className="text-base font-bold truncate">{title}</h3>
+          <Button variant="icon" aria-label="Close modal" onClick={onClose} className="w-8! h-8!">
             <X className="w-4 h-4" />
-          </button>
+          </Button>
         </div>
         <div className="p-5 overflow-y-auto">{children}</div>
       </div>
@@ -213,6 +209,7 @@ export function EducationHistoryEditor({
             >
               <input
                 value={row.degree}
+                aria-label={`Degree ${idx + 1}`}
                 onChange={(e) => update(idx, { degree: e.target.value })}
                 placeholder="Degree (e.g. M.Phil / BS / B.Ed)"
                 maxLength={100}
@@ -220,6 +217,7 @@ export function EducationHistoryEditor({
               />
               <input
                 value={row.fieldOfStudy}
+                aria-label={`Major or subject ${idx + 1}`}
                 onChange={(e) => update(idx, { fieldOfStudy: e.target.value })}
                 placeholder="Major / Subject"
                 maxLength={100}
@@ -227,6 +225,7 @@ export function EducationHistoryEditor({
               />
               <input
                 value={row.institution}
+                aria-label={`University or board ${idx + 1}`}
                 onChange={(e) => update(idx, { institution: e.target.value })}
                 placeholder="University / Board"
                 maxLength={140}
@@ -234,28 +233,30 @@ export function EducationHistoryEditor({
               />
               <input
                 value={row.year}
+                aria-label={`Passing year ${idx + 1}`}
                 onChange={(e) => update(idx, { year: e.target.value })}
-                placeholder="Year"
+                placeholder="Year (2022)"
                 maxLength={20}
-                className={`${inputClass} sm:col-span-1`}
+                className={`${inputClass} sm:col-span-1 min-w-[72px]`}
               />
               <div className="sm:col-span-2 flex gap-1.5">
                 <input
                   value={row.grade}
+                  aria-label={`Grade or CGPA ${idx + 1}`}
                   onChange={(e) => update(idx, { grade: e.target.value })}
                   placeholder="CGPA / Div"
                   maxLength={40}
                   className={`${inputClass} w-full`}
                 />
-                <button
+                <Button
                   type="button"
+                  variant="icon"
                   onClick={() => remove(idx)}
-                  title="Remove degree"
-                  aria-label="Remove degree"
-                  className="px-2 rounded-xl text-md-on-surface-variant hover:text-md-error hover:bg-md-error-container/30 transition-colors cursor-pointer"
+                  aria-label={`Remove degree ${idx + 1}`}
+                  className="w-8! h-8! shrink-0 hover:text-md-error!"
                 >
                   <Trash2 className="w-4 h-4" />
-                </button>
+                </Button>
               </div>
             </div>
           ))}
@@ -302,49 +303,54 @@ export function ExperienceHistoryEditor({
             >
               <input
                 value={row.organization}
+                aria-label={`Organization ${idx + 1}`}
                 onChange={(e) => update(idx, { organization: e.target.value })}
                 placeholder="School / Organization"
                 maxLength={140}
-                className={`${inputClass} sm:col-span-3`}
+                className={`${inputClass} sm:col-span-4`}
               />
               <input
                 value={row.role}
+                aria-label={`Role ${idx + 1}`}
                 onChange={(e) => update(idx, { role: e.target.value })}
                 placeholder="Role / Designation"
                 maxLength={100}
-                className={`${inputClass} sm:col-span-3`}
+                className={`${inputClass} sm:col-span-4`}
               />
               <input
                 value={row.fromYear}
+                aria-label={`From year ${idx + 1}`}
                 onChange={(e) => update(idx, { fromYear: e.target.value })}
                 placeholder="From (2021)"
                 maxLength={20}
-                className={`${inputClass} sm:col-span-1`}
+                className={`${inputClass} sm:col-span-2`}
               />
               <input
                 value={row.toYear}
+                aria-label={`To year ${idx + 1}`}
                 onChange={(e) => update(idx, { toYear: e.target.value })}
                 placeholder="To (2025)"
                 maxLength={20}
-                className={`${inputClass} sm:col-span-1`}
+                className={`${inputClass} sm:col-span-2`}
               />
-              <div className="sm:col-span-4 flex gap-1.5">
+              <div className="sm:col-span-12 flex gap-1.5">
                 <input
                   value={row.highlights}
+                  aria-label={`Highlights ${idx + 1}`}
                   onChange={(e) => update(idx, { highlights: e.target.value })}
-                  placeholder="Subjects / key responsibilities"
+                  placeholder="Subjects taught / key responsibilities"
                   maxLength={240}
                   className={`${inputClass} w-full`}
                 />
-                <button
+                <Button
                   type="button"
+                  variant="icon"
                   onClick={() => remove(idx)}
-                  title="Remove experience"
-                  aria-label="Remove experience"
-                  className="px-2 rounded-xl text-md-on-surface-variant hover:text-md-error hover:bg-md-error-container/30 transition-colors cursor-pointer"
+                  aria-label={`Remove experience ${idx + 1}`}
+                  className="w-8! h-8! shrink-0 hover:text-md-error!"
                 >
                   <Trash2 className="w-4 h-4" />
-                </button>
+                </Button>
               </div>
             </div>
           ))}

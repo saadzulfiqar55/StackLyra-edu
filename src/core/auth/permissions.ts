@@ -21,6 +21,7 @@ export type EduPermission =
   | "hr:approve"
   | "payroll:view"
   | "payroll:manage"
+  | "payroll:pay"
   | "timetable:view"
   | "timetable:manage"
   | "admissions:manage"
@@ -63,6 +64,7 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "hr:approve",
     "payroll:view",
     "payroll:manage",
+    "payroll:pay",
     "timetable:view",
     "timetable:manage",
     "admissions:manage",
@@ -112,6 +114,7 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "staff:view",
     "payroll:view",
     "payroll:manage",
+    "payroll:pay",
     "admissions:manage",
   ],
   TEACHER: [
@@ -187,6 +190,7 @@ export const PERMISSION_LABELS: Record<EduPermission, string> = {
   "hr:approve": "approve or reject HR onboarding, advances, and payroll runs",
   "payroll:view": "view salaries and payroll",
   "payroll:manage": "set salaries, prepare advances and draft payroll",
+  "payroll:pay": "disburse approved salaries from cash or bank",
   "timetable:view": "view the timetable",
   "timetable:manage": "build and change the timetable",
   "admissions:manage": "handle admission inquiries and the online admission form",

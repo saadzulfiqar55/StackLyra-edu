@@ -88,6 +88,7 @@ export interface StaffMember {
   requestedUsername: string;
   notes: string;
   userId: string | null;
+  hasLogin?: boolean;
   login: { username: string | null; role: string | null; isActive: boolean | null } | null;
   salary: {
     basicMinor: number;
@@ -122,6 +123,12 @@ export interface HrSummary {
 export interface StaffDirectory {
   staff: StaffMember[];
   hrSummary: HrSummary;
+  pendingCounts?: {
+    staff: number;
+    hiring: number;
+    payroll: number;
+    advances: number;
+  };
   loginUsers: Array<{ id: string; fullName: string; username: string; role: string }>;
   components: SalaryComponent[];
   commonComponents: Array<{ name: string; kind: "EARNING" | "DEDUCTION" }>;
@@ -179,6 +186,7 @@ export interface HiringWorkspace {
   applications: StaffApplication[];
   pipelineCounts: Record<HiringStatus, number>;
   components: SalaryComponent[];
+  canViewSalary?: boolean;
   settings: {
     slug: string;
     onlineHiringEnabled: boolean;

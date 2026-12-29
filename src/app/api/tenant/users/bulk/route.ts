@@ -19,7 +19,7 @@ const BulkUsersSchema = z.object({
         fullName: z.string().min(2).max(100),
         username: z
           .string()
-          .min(2)
+          .min(3)
           .max(40)
           .regex(/^[a-zA-Z0-9._-]+$/),
         email: z.string().email().max(120),
@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
         }
 
         if (toInsert.length > 0) {
-          await tx.insert(users).values(toInsert);
+          await tx.insert(users).values(toInsert).onConflictDoNothing();
         }
 
         const imported = toInsert.length;
@@ -119,7 +119,7 @@ export async function POST(req: NextRequest) {
           module: "USERS",
           action: "BULK_IMPORT_USERS",
           entityType: "User",
-          summary: `Bulk imported ${imported} teachers/staff (${skipped} skipped).`,
+          summary: `Bulk imported ${imported} HR manager account(s) (${skipped} skipped).`,
         });
 
         return { imported, skipped, errors };

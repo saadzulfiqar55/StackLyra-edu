@@ -80,20 +80,36 @@ export async function POST(req: NextRequest) {
         const campusId =
           actor.campusId || (await SisService.getPrimaryCampusId(tx, actor.tenantId));
 
-        const [user] = await tx
-          .insert(users)
-          .values({
-            tenantId: actor.tenantId,
-            campusId,
-            username: normalizedUsername,
-            email: parsed.email.trim().toLowerCase(),
-            fullName: parsed.fullName.trim(),
-            phone: parsed.phone?.trim() || "",
-            passwordHash,
-            role: parsed.role,
-            isActive: true,
-          })
-          .returning();
+        let user: typeof users.$inferSelect;
+        try {
+          const [inserted] = await tx
+            .insert(users)
+            .values({
+              tenantId: actor.tenantId,
+              campusId,
+              username: normalizedUsername,
+              email: parsed.email.trim().toLowerCase(),
+              fullName: parsed.fullName.trim(),
+              phone: parsed.phone?.trim() || "",
+              passwordHash,
+              role: parsed.role,
+              isActive: true,
+            })
+            .returning();
+          user = inserted;
+        } catch (err) {
+          const pg =
+            (err as { code?: string; cause?: { code?: string } })?.code ??
+            (err as { cause?: { code?: string } })?.cause?.code;
+          if (pg === "23505") {
+            throw new DomainError(
+              "USERNAME_TAKEN",
+              409,
+              `Username "${normalizedUsername}" already exists in this school.`
+            );
+          }
+          throw err;
+        }
 
         await appendTenantAuditLog(tx, {
           tenantId: actor.tenantId,

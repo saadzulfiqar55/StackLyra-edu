@@ -12,12 +12,13 @@ import {
   Save,
   Search,
   Send,
+  ShieldAlert,
   Trash2,
   User,
   UserCheck,
   XCircle,
 } from "lucide-react";
-import { Button, Card, EmptyState, StatusChip, Switch } from "@/components/ui/m3";
+import { Button, Card, ConfirmDialog, EmptyState, FilterChip, StatusChip, Switch } from "@/components/ui/m3";
 import { withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
 import {
   CATEGORY_LABEL,
@@ -175,6 +176,7 @@ export default function StaffHiringPanel({
 
   const [hiringTarget, setHiringTarget] = useState<StaffApplication | null>(null);
   const [rejectTarget, setRejectTarget] = useState<StaffApplication | null>(null);
+  const [deletingApp, setDeletingApp] = useState<StaffApplication | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [provisionLogin, setProvisionLogin] = useState(false);
   const [loginDraft, setLoginDraft] = useState<{ username: string; email: string; role: StaffLoginRole; password: string }>({
@@ -358,7 +360,7 @@ export default function StaffHiringPanel({
         .filter((x): x is { componentId: string; name: string; kind: "EARNING" | "DEDUCTION"; amountMinor: number } => Boolean(x));
 
       const expNum = Number(draft.experienceYears);
-      const payload = {
+      const payload: Record<string, unknown> = {
         fullName: draft.fullName.trim(),
         fatherName: draft.fatherName.trim(),
         gender: draft.gender || null,
@@ -383,18 +385,22 @@ export default function StaffHiringPanel({
         experienceYears: Number.isFinite(expNum) && expNum >= 0 ? expNum : 0,
         experienceHistory: draft.experienceHistory,
         expectedSalaryMinor: expectedMinor,
-        offeredBasicMinor,
-        offeredAllowances,
-        offeredPaymentMode: draft.offeredSalary.paymentMode,
-        offeredBankName: draft.offeredSalary.bankName.trim(),
-        offeredBankAccount: draft.offeredSalary.bankAccount.trim(),
         source: draft.source,
-        status: draft.status,
+        ...(draft.status !== "HIRED" && draft.status !== "PENDING_APPROVAL"
+          ? { status: draft.status }
+          : {}),
         interviewDate: draft.interviewDate || null,
         interviewNotes: draft.interviewNotes.trim(),
         notes: draft.notes.trim(),
       };
 
+      if (canManagePayroll) {
+        payload.offeredBasicMinor = offeredBasicMinor;
+        payload.offeredAllowances = offeredAllowances;
+        payload.offeredPaymentMode = draft.offeredSalary.paymentMode;
+        payload.offeredBankName = draft.offeredSalary.bankName.trim();
+        payload.offeredBankAccount = draft.offeredSalary.bankAccount.trim();
+      }
       if (editing === "NEW") {
         await staffApi("/api/tenant/staff/hiring", { method: "POST", json: payload });
         onNotify(`Created hiring application for ${draft.fullName.trim()}.`);
@@ -403,7 +409,7 @@ export default function StaffHiringPanel({
         onNotify(`Updated application ${editing.applicationNo}.`);
       }
       setEditing(null);
-      await load();
+      await Promise.all([load(), onHired()]);
     } catch (err) {
       onNotify((err as Error).message);
     } finally {
@@ -521,7 +527,7 @@ export default function StaffHiringPanel({
       onNotify(`Rejected application ${rejectTarget.applicationNo} (${rejectTarget.fullName}).`);
       setRejectTarget(null);
       setRejectReason("");
-      await load();
+      await Promise.all([load(), onHired()]);
     } catch (err) {
       onNotify((err as Error).message);
     } finally {
@@ -529,13 +535,14 @@ export default function StaffHiringPanel({
     }
   }
 
-  async function removeApplication(a: StaffApplication) {
-    if (!confirm(`Delete application ${a.applicationNo} for ${a.fullName}?`)) return;
+  async function confirmRemoveApplication() {
+    if (!deletingApp) return;
     setBusy(true);
     try {
-      await staffApi(`/api/tenant/staff/hiring/${a.id}`, { method: "DELETE" });
-      onNotify(`Deleted application ${a.applicationNo}.`);
-      await load();
+      await staffApi(`/api/tenant/staff/hiring/${deletingApp.id}`, { method: "DELETE" });
+      onNotify(`Deleted application ${deletingApp.applicationNo}.`);
+      setDeletingApp(null);
+      await Promise.all([load(), onHired()]);
     } catch (err) {
       onNotify((err as Error).message);
     } finally {
@@ -641,36 +648,43 @@ export default function StaffHiringPanel({
     linkDraft.enabled !== data.settings.onlineHiringEnabled ||
     linkDraft.note !== data.settings.onlineHiringNote;
 
+  const showSalaryCol = data.canViewSalary !== false;
+  const pendingApprovalCount = data.pipelineCounts.PENDING_APPROVAL ?? 0;
+
   return (
     <div className="space-y-4">
-      {/* Pipeline Stage Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-        <button
-          type="button"
+      {/* Pending Owner Approval Banner */}
+      {pendingApprovalCount > 0 && (canApproveHr || canManageStaff) && (
+        <Card className="bg-md-warning-container/30 border border-md-warning/40 flex flex-wrap items-center justify-between gap-3 py-3">
+          <div className="flex items-center gap-2.5 text-xs">
+            <ShieldAlert className="w-4 h-4 text-md-warning shrink-0" />
+            <span>
+              <strong>{pendingApprovalCount}</strong> hiring candidate{pendingApprovalCount === 1 ? "" : "s"} awaiting{" "}
+              <strong>School Owner approval</strong> to onboard.
+            </span>
+          </div>
+          <Button variant="tonal" size="sm" onClick={() => setStageFilter("PENDING_APPROVAL")}>
+            Review awaiting ({pendingApprovalCount})
+          </Button>
+        </Card>
+      )}
+
+      {/* Pipeline Stage Filter Bar (clean wrap, zero clipped cards or orphan rows) */}
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterChip
+          label="All Applicants"
+          count={data.applications.length}
+          selected={stageFilter === "ALL"}
           onClick={() => setStageFilter("ALL")}
-          className={`rounded-2xl border p-3 text-left transition-colors cursor-pointer ${
-            stageFilter === "ALL"
-              ? "bg-md-primary-container/30 border-md-primary"
-              : "bg-md-surface-container-low border-md-outline-variant/50 hover:border-md-primary/60"
-          }`}
-        >
-          <div className="text-[11px] text-md-on-surface-variant">All Applicants</div>
-          <div className="text-xl font-bold tabular-nums mt-0.5">{data.applications.length}</div>
-        </button>
+        />
         {PIPELINE_STAGES.map((st) => (
-          <button
+          <FilterChip
             key={st}
-            type="button"
+            label={HIRING_STATUS_LABEL[st]}
+            count={data.pipelineCounts[st] ?? 0}
+            selected={stageFilter === st}
             onClick={() => setStageFilter(stageFilter === st ? "ALL" : st)}
-            className={`rounded-2xl border p-3 text-left transition-colors cursor-pointer ${
-              stageFilter === st
-                ? "bg-md-primary-container/30 border-md-primary"
-                : "bg-md-surface-container-low border-md-outline-variant/50 hover:border-md-primary/60"
-            }`}
-          >
-            <div className="text-[11px] text-md-on-surface-variant truncate">{HIRING_STATUS_LABEL[st]}</div>
-            <div className="text-xl font-bold tabular-nums mt-0.5">{data.pipelineCounts[st] ?? 0}</div>
-          </button>
+          />
         ))}
       </div>
 
@@ -679,7 +693,7 @@ export default function StaffHiringPanel({
         <Card className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold">Online Teacher & Staff Hiring Form</h3>
+              <h3 className="text-base font-semibold">Online Teacher &amp; Staff Hiring Form</h3>
               <p className="text-xs text-md-on-surface-variant">
                 Share this public job application link so teachers and staff can apply online with their education, experience, and expected salary package.
               </p>
@@ -690,38 +704,36 @@ export default function StaffHiringPanel({
             />
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="space-y-3">
-              {canManageStaff && (
-                <>
-                  <Switch
-                    label="Accept online job applications"
-                    checked={linkDraft.enabled}
-                    onChange={(v) => setLinkDraft({ ...linkDraft, enabled: v })}
+          <div className={`grid grid-cols-1 ${canManageStaff ? "lg:grid-cols-2" : ""} gap-4`}>
+            {canManageStaff && (
+              <div className="space-y-3">
+                <Switch
+                  label="Accept online job applications"
+                  checked={linkDraft.enabled}
+                  onChange={(v) => setLinkDraft({ ...linkDraft, enabled: v })}
+                />
+                <label className="block text-xs space-y-1">
+                  <span className="text-md-on-surface-variant">Open vacancies / instructions shown on form</span>
+                  <textarea
+                    rows={3}
+                    maxLength={1000}
+                    value={linkDraft.note}
+                    placeholder="e.g. Hiring Physics, Mathematics & Montessori teachers plus Front Desk Officer. Demo classes on Saturdays."
+                    onChange={(e) => setLinkDraft({ ...linkDraft, note: e.target.value })}
+                    className={`${inputClass} w-full`}
                   />
-                  <label className="block text-xs space-y-1">
-                    <span className="text-md-on-surface-variant">Open vacancies / instructions shown on form</span>
-                    <textarea
-                      rows={3}
-                      maxLength={1000}
-                      value={linkDraft.note}
-                      placeholder="e.g. Hiring Physics, Mathematics & Montessori teachers plus Front Desk Officer. Demo classes on Saturdays."
-                      onChange={(e) => setLinkDraft({ ...linkDraft, note: e.target.value })}
-                      className={`${inputClass} w-full`}
-                    />
-                  </label>
-                  <Button
-                    variant="filled"
-                    size="sm"
-                    disabled={busy || !linkDirty}
-                    icon={<Save className="w-4 h-4" />}
-                    onClick={saveLinkSettings}
-                  >
-                    Save form settings
-                  </Button>
-                </>
-              )}
-            </div>
+                </label>
+                <Button
+                  variant="filled"
+                  size="sm"
+                  disabled={busy || !linkDirty}
+                  icon={<Save className="w-4 h-4" />}
+                  onClick={saveLinkSettings}
+                >
+                  Save form settings
+                </Button>
+              </div>
+            )}
             <div className="space-y-3">
               <div className="rounded-xl bg-md-surface-container-low p-3 font-mono text-xs break-all">
                 {publicLink}
@@ -817,8 +829,8 @@ export default function StaffHiringPanel({
                 <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
                   <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Applicant</th>
                   <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Applied Role</th>
-                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Education & Exp</th>
-                  <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Salary Pkg</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Education &amp; Exp</th>
+                  {showSalaryCol && <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Salary Pkg</th>}
                   <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Stage</th>
                   <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Actions</th>
                 </tr>
@@ -865,20 +877,22 @@ export default function StaffHiringPanel({
                           {a.subjectsSpecialty ? ` · ${a.subjectsSpecialty}` : ""}
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 text-right tabular-nums text-xs">
-                        {offeredTotal > 0 ? (
-                          <>
-                            <div className="font-semibold text-md-primary">Offered {pkr(offeredTotal)}</div>
-                            {a.expectedSalaryMinor > 0 && (
-                              <div className="text-md-on-surface-variant">Exp. {pkr(a.expectedSalaryMinor)}</div>
-                            )}
-                          </>
-                        ) : a.expectedSalaryMinor > 0 ? (
-                          <div className="font-medium">Exp. {pkr(a.expectedSalaryMinor)}</div>
-                        ) : (
-                          <span className="text-md-on-surface-variant">—</span>
-                        )}
-                      </td>
+                      {showSalaryCol && (
+                        <td className="py-2.5 px-3 text-right tabular-nums text-xs">
+                          {offeredTotal > 0 ? (
+                            <>
+                              <div className="font-semibold text-md-primary">Offered {pkr(offeredTotal)}</div>
+                              {a.expectedSalaryMinor > 0 && (
+                                <div className="text-md-on-surface-variant">Exp. {pkr(a.expectedSalaryMinor)}</div>
+                              )}
+                            </>
+                          ) : a.expectedSalaryMinor > 0 ? (
+                            <div className="font-medium">Exp. {pkr(a.expectedSalaryMinor)}</div>
+                          ) : (
+                            <span className="text-md-on-surface-variant">—</span>
+                          )}
+                        </td>
+                      )}
                       <td className="py-2.5 px-3">
                         {a.status === "HIRED" ? (
                           <div className="space-y-0.5">
@@ -962,22 +976,25 @@ export default function StaffHiringPanel({
                                 {canApproveHr ? "Approve & Hire" : "Submit to Owner"}
                               </Button>
                             )}
-                          {canManageStaff && (
-                            <Button variant="tonal" size="sm" icon={<Pencil className="w-3.5 h-3.5" />} onClick={() => openEdit(a)}>
-                              Edit
-                            </Button>
-                          )}
-                          {canManageStaff && a.status !== "HIRED" && (
-                            <button
-                              type="button"
-                              onClick={() => void removeApplication(a)}
-                              title="Delete application"
-                              aria-label={`Delete ${a.fullName}`}
-                              className="p-1.5 rounded-lg text-md-on-surface-variant hover:text-md-error hover:bg-md-error-container/30 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
+                          {canManageStaff &&
+                            a.status !== "HIRED" &&
+                            (canApproveHr || (a.status !== "PENDING_APPROVAL" && a.ownerDecision !== "REJECTED")) && (
+                              <Button variant="tonal" size="sm" icon={<Pencil className="w-3.5 h-3.5" />} onClick={() => openEdit(a)}>
+                                Edit
+                              </Button>
+                            )}
+                          {canManageStaff &&
+                            a.status !== "HIRED" &&
+                            (canApproveHr || (a.status !== "PENDING_APPROVAL" && a.ownerDecision !== "REJECTED")) && (
+                              <Button
+                                variant="icon"
+                                size="sm"
+                                aria-label={`Delete ${a.fullName}`}
+                                onClick={() => setDeletingApp(a)}
+                                className="w-8! h-8! hover:text-md-error!"
+                                icon={<Trash2 className="w-4 h-4" />}
+                              />
+                            )}
                         </div>
                       </td>
                     </tr>
@@ -1285,11 +1302,13 @@ export default function StaffHiringPanel({
                 <span className="text-md-on-surface-variant">Pipeline stage</span>
                 <select
                   value={draft.status}
-                  disabled={draft.status === "HIRED"}
+                  disabled={draft.status === "HIRED" || draft.status === "PENDING_APPROVAL"}
                   onChange={(e) => setDraft({ ...draft, status: e.target.value as HiringStatus })}
                   className={`${inputClass} w-full`}
                 >
-                  {PIPELINE_STAGES.filter((s) => s !== "HIRED" || draft.status === "HIRED").map((st) => (
+                  {PIPELINE_STAGES.filter(
+                    (s) => (s !== "HIRED" && s !== "PENDING_APPROVAL") || s === draft.status
+                  ).map((st) => (
                     <option key={st} value={st}>
                       {HIRING_STATUS_LABEL[st]}
                     </option>
@@ -1298,12 +1317,14 @@ export default function StaffHiringPanel({
               </label>
             </div>
 
-            <SalaryPackageEditor
-              value={draft.offeredSalary}
-              components={components}
-              onChange={(offeredSalary) => setDraft({ ...draft, offeredSalary })}
-              title="Proposed / Offered Salary Package"
-            />
+            {canManagePayroll && (
+              <SalaryPackageEditor
+                value={draft.offeredSalary}
+                components={components}
+                onChange={(offeredSalary) => setDraft({ ...draft, offeredSalary })}
+                title="Proposed / Offered Salary Package"
+              />
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block text-xs space-y-1">
@@ -1620,6 +1641,17 @@ export default function StaffHiringPanel({
           </div>
         </form>
       </HrModal>
+
+      <ConfirmDialog
+        open={Boolean(deletingApp)}
+        danger
+        busy={busy}
+        title={`Delete application ${deletingApp?.applicationNo ?? ""} (${deletingApp?.fullName ?? ""})?`}
+        description="This permanently deletes the hiring application record."
+        confirmLabel="Delete Application"
+        onCancel={() => setDeletingApp(null)}
+        onConfirm={confirmRemoveApplication}
+      />
     </div>
   );
 }

@@ -17,7 +17,7 @@ const Body = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  return tenantRoute("payroll:manage", "write", async ({ tx, actor }) => {
+  return tenantRoute("payroll:pay", "write", async ({ tx, actor }) => {
     const parsed = Body.parse(await readJson(req));
     const key = resolveIdempotencyKey(req, parsed.idempotencyKey);
     return runIdempotent(tx, actor.tenantId, "SALARY_PAY", key, 200, () =>

@@ -51,7 +51,7 @@ export async function tenantRoute<T>(
             opts.feature.key,
             opts.feature.requiredPlan ?? "Growth"
           );
-        } else if (permission === "payroll:view" || permission === "payroll:manage") {
+        } else if (permission.startsWith("payroll:")) {
           await assertFeatureEnabled(tx, actor.tenantId, "payroll", "Growth");
         } else if (permission.startsWith("accounting:")) {
           await assertFeatureEnabled(tx, actor.tenantId, "ledger", "Growth");

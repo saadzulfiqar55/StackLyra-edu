@@ -47,6 +47,18 @@ export const SalaryPackageSchema = z.object({
     .default([]),
 });
 
+export const ProvisionStaffLoginSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .min(3)
+    .max(40)
+    .regex(/^[a-zA-Z0-9._-]+$/, "Username may only contain letters, digits, ., _ or -."),
+  email: z.string().trim().email("Enter a valid email address.").max(120),
+  role: z.enum(["PRINCIPAL", "ACCOUNTANT", "TEACHER"]),
+  password: z.string().min(8, "Password must be at least 8 characters.").max(128),
+});
+
 export const StaffBody = z.object({
   employeeCode: z.string().trim().max(30).optional(),
   fullName: z.string().trim().min(2, "Enter the staff member's name.").max(120),
@@ -94,18 +106,7 @@ export const StaffBody = z.object({
   userId: z.string().uuid().nullable().optional(),
   notes: z.string().trim().max(1000).optional(),
   salaryPackage: SalaryPackageSchema.optional(),
-});
-
-export const ProvisionStaffLoginSchema = z.object({
-  username: z
-    .string()
-    .trim()
-    .min(3)
-    .max(40)
-    .regex(/^[a-zA-Z0-9._-]+$/, "Username may only contain letters, digits, ., _ or -."),
-  email: z.string().trim().email("Enter a valid email address.").max(120),
-  role: z.enum(["PRINCIPAL", "ACCOUNTANT", "TEACHER"]),
-  password: z.string().min(8, "Password must be at least 8 characters.").max(128),
+  createLogin: ProvisionStaffLoginSchema.optional(),
 });
 
 export const StaffApprovalDecisionBody = z.object({

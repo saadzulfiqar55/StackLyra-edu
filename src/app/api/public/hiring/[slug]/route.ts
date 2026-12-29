@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { tenants } from "@/db/schema/platform";
 import { campuses } from "@/db/schema/tenant";
@@ -41,7 +41,8 @@ export async function GET(req: NextRequest, ctx: Ctx) {
       const [primaryCampus] = await tx
         .select({ address: campuses.address, phone: campuses.phone })
         .from(campuses)
-        .where(eq(campuses.tenantId, school.id))
+        .where(and(eq(campuses.tenantId, school.id), eq(campuses.isActive, true)))
+        .orderBy(desc(campuses.isPrimary))
         .limit(1);
       return {
         schoolName:
@@ -91,6 +92,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       offeredPaymentMode: true,
       offeredBankName: true,
       offeredBankAccount: true,
+      requestedLoginRole: true,
+      requestedUsername: true,
       interviewDate: true,
       interviewNotes: true,
     }).parse(raw);

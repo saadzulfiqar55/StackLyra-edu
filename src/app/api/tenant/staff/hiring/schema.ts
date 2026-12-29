@@ -64,7 +64,7 @@ export const HiringApplicationBody = z.object({
   offeredBankAccount: z.string().trim().max(40).optional(),
   source: z.enum(["WALK_IN", "ONLINE", "REFERRAL", "JOB_BOARD", "OTHER"]).optional(),
   status: z
-    .enum(["APPLIED", "SHORTLISTED", "INTERVIEW", "DEMO_CLASS", "OFFERED", "PENDING_APPROVAL", "HIRED", "REJECTED"])
+    .enum(["APPLIED", "SHORTLISTED", "INTERVIEW", "DEMO_CLASS", "OFFERED", "REJECTED"])
     .optional(),
   requestedLoginRole: z.enum(["PRINCIPAL", "ACCOUNTANT", "TEACHER"]).nullable().optional(),
   requestedUsername: z

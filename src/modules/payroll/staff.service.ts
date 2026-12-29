@@ -2,8 +2,10 @@ import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm"
 import type { DbTransaction } from "@/db";
 import { accounts } from "@/db/schema/finance";
 import {
+  payrollRuns,
   salaryComponents,
   staffAdvances,
+  staffApplications,
   staffAttendance,
   staffMembers,
   staffSalaryItems,
@@ -130,20 +132,36 @@ export async function provisionAndLinkStaffLogin(
     );
   }
   const campusId = actor.campusId || (await SisService.getPrimaryCampusId(tx, tenantId));
-  const [createdUser] = await tx
-    .insert(users)
-    .values({
-      tenantId,
-      campusId,
-      username: normalizedUsername,
-      email: login.email.trim().toLowerCase(),
-      fullName: staffFullName,
-      phone: staffPhone,
-      passwordHash: login.passwordHash,
-      role: login.role,
-      isActive: true,
-    })
-    .returning({ id: users.id, username: users.username, role: users.role });
+  let createdUser: { id: string; username: string; role: string };
+  try {
+    const [u] = await tx
+      .insert(users)
+      .values({
+        tenantId,
+        campusId,
+        username: normalizedUsername,
+        email: login.email.trim().toLowerCase(),
+        fullName: staffFullName,
+        phone: staffPhone,
+        passwordHash: login.passwordHash,
+        role: login.role,
+        isActive: true,
+      })
+      .returning({ id: users.id, username: users.username, role: users.role });
+    createdUser = u;
+  } catch (err) {
+    const pg =
+      (err as { code?: string; cause?: { code?: string } })?.code ??
+      (err as { cause?: { code?: string } })?.cause?.code;
+    if (pg === "23505") {
+      throw new DomainError(
+        "USERNAME_TAKEN",
+        409,
+        `Username "${normalizedUsername}" already exists in this school.`
+      );
+    }
+    throw err;
+  }
 
   await tx
     .update(staffMembers)
@@ -308,7 +326,7 @@ export const StaffService = {
   async listStaff(
     tx: DbTransaction,
     tenantId: string,
-    opts: { includeSalary: boolean; includeLogins?: boolean }
+    opts: { includeSalary: boolean; includeLogins?: boolean; includePendingCounts?: boolean }
   ) {
     const rows = await tx
       .select({
@@ -398,7 +416,8 @@ export const StaffService = {
         requestedLoginRole: staff.requestedLoginRole,
         requestedUsername: staff.requestedUsername,
         notes: staff.notes,
-        userId: staff.userId,
+        userId: opts.includeLogins !== false ? staff.userId : null,
+        hasLogin: Boolean(staff.userId),
         login: staff.userId ? { username: loginUsername, role: loginRole, isActive: loginActive } : null,
       };
       if (!opts.includeSalary) return { ...base, salary: null };
@@ -456,6 +475,29 @@ export const StaffService = {
       }
     }
 
+    let pendingHiring = 0;
+    let pendingPayroll = 0;
+    let pendingAdvances = 0;
+    if (opts.includePendingCounts) {
+      const [hRow] = await tx
+        .select({ n: sql<number>`COUNT(*)::int` })
+        .from(staffApplications)
+        .where(and(eq(staffApplications.tenantId, tenantId), eq(staffApplications.status, "PENDING_APPROVAL")));
+      pendingHiring = Number(hRow?.n ?? 0);
+      if (opts.includeSalary) {
+        const [pRow] = await tx
+          .select({ n: sql<number>`COUNT(*)::int` })
+          .from(payrollRuns)
+          .where(and(eq(payrollRuns.tenantId, tenantId), eq(payrollRuns.status, "PENDING_APPROVAL")));
+        pendingPayroll = Number(pRow?.n ?? 0);
+        const [aRow] = await tx
+          .select({ n: sql<number>`COUNT(*)::int` })
+          .from(staffAdvances)
+          .where(and(eq(staffAdvances.tenantId, tenantId), eq(staffAdvances.approvalStatus, "PENDING_APPROVAL")));
+        pendingAdvances = Number(aRow?.n ?? 0);
+      }
+    }
+
     return {
       staff: staffList,
       hrSummary: {
@@ -470,6 +512,12 @@ export const StaffService = {
         contract: contractCount,
         departments: [...deptMap.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
         monthlyPayrollMinor: opts.includeSalary ? monthlyPayrollMinor : null,
+      },
+      pendingCounts: {
+        staff: pendingApprovalCount,
+        hiring: pendingHiring,
+        payroll: pendingPayroll,
+        advances: pendingAdvances,
       },
       loginUsers,
       components,
@@ -489,7 +537,16 @@ export const StaffService = {
     if ((input.status ?? "ACTIVE") === "ACTIVE" && approvalStatus === "APPROVED") {
       await assertStaffQuota(tx, tenantId, 1);
     }
-    if (input.userId) await assertUserLinkable(tx, tenantId, input.userId);
+    if (input.userId !== undefined && input.userId !== null) {
+      if (!hasTenantPermission(actor.role, "users:manage")) {
+        throw new DomainError(
+          "FORBIDDEN_LOGIN_LINK",
+          403,
+          "Only the School Owner can link login accounts to staff profiles."
+        );
+      }
+      await assertUserLinkable(tx, tenantId, input.userId);
+    }
     const employeeCode = input.employeeCode?.trim() || (await nextEmployeeCode(tx, tenantId));
     try {
       const [row] = await tx
@@ -605,23 +662,29 @@ export const StaffService = {
     const staff = await assertStaff(tx, tenantId, staffId);
 
     if (input.decision === "APPROVE") {
-      if (staff.approvalStatus !== "APPROVED" && staff.status === "ACTIVE") {
+      const wasApproved = staff.approvalStatus === "APPROVED";
+      if (!wasApproved && staff.status === "ACTIVE") {
         await assertStaffQuota(tx, tenantId, 1);
       }
-      const [row] = await tx
-        .update(staffMembers)
-        .set({
-          approvalStatus: "APPROVED",
-          approvedByUserId: actor.id,
-          approvedAt: new Date(),
-          rejectionReason: "",
-          updatedAt: new Date(),
-        })
-        .where(and(eq(staffMembers.tenantId, tenantId), eq(staffMembers.id, staffId)))
-        .returning();
+      const [row] = wasApproved
+        ? [staff]
+        : await tx
+            .update(staffMembers)
+            .set({
+              approvalStatus: "APPROVED",
+              approvedByUserId: actor.id,
+              approvedAt: new Date(),
+              rejectionReason: "",
+              updatedAt: new Date(),
+            })
+            .where(and(eq(staffMembers.tenantId, tenantId), eq(staffMembers.id, staffId)))
+            .returning();
 
       let provisionedLogin: { id: string; username: string; role: string } | null = null;
-      if (input.createLogin && !staff.userId) {
+      if (input.createLogin) {
+        if (staff.userId) {
+          throw new DomainError("STAFF_ALREADY_HAS_LOGIN", 409, "This staff profile is already linked to a login account.");
+        }
         provisionedLogin = await provisionAndLinkStaffLogin(
           tx,
           tenantId,
@@ -632,15 +695,25 @@ export const StaffService = {
           actor
         );
       }
-      await audit(
-        tx,
-        actor,
-        "APPROVE_STAFF",
-        "StaffMember",
-        staffId,
-        `Owner approved staff profile ${row.fullName} (${row.employeeCode})`
-      );
+      if (!wasApproved) {
+        await audit(
+          tx,
+          actor,
+          "APPROVE_STAFF",
+          "StaffMember",
+          staffId,
+          `Owner approved staff profile ${row.fullName} (${row.employeeCode})`
+        );
+      }
       return { staff: row, provisionedLogin };
+    }
+
+    if (staff.approvalStatus !== "PENDING_APPROVAL") {
+      throw new DomainError(
+        "INVALID_APPROVAL_STATE",
+        409,
+        "Only staff profiles pending Owner approval can be rejected."
+      );
     }
 
     const reason = input.reason?.trim() || "Rejected by School Owner";
@@ -675,10 +748,50 @@ export const StaffService = {
     actor: AuthenticatedTenantActor
   ) {
     const existing = await assertStaff(tx, tenantId, staffId);
-    if (input.status === "ACTIVE" && existing.status !== "ACTIVE") {
+    const isOwnerApprover = hasTenantPermission(actor.role, "hr:approve");
+    const canManageLogins = hasTenantPermission(actor.role, "users:manage");
+
+    if (input.userId !== undefined && input.userId !== existing.userId) {
+      if (!canManageLogins) {
+        throw new DomainError(
+          "FORBIDDEN_LOGIN_LINK",
+          403,
+          "Only the School Owner can link or unlink login accounts."
+        );
+      }
+      if (input.userId) await assertUserLinkable(tx, tenantId, input.userId, staffId);
+    }
+
+    if (!isOwnerApprover) {
+      if (existing.approvalStatus === "REJECTED") {
+        throw new DomainError(
+          "OWNER_REVIEW_LOCKED",
+          403,
+          "Rejected staff profiles cannot be edited by HR. Delete and submit a new request or ask the School Owner."
+        );
+      }
+      if (existing.approvalStatus === "APPROVED") {
+        const restrictedChanged =
+          (input.status !== undefined && input.status !== existing.status) ||
+          (input.leaveDate !== undefined && (input.leaveDate || null) !== existing.leaveDate) ||
+          (input.employeeCode !== undefined && input.employeeCode.trim() !== existing.employeeCode);
+        if (restrictedChanged) {
+          throw new DomainError(
+            "OWNER_APPROVAL_REQUIRED",
+            403,
+            "Only the School Owner can change employment status, leave date, or employee code for approved staff."
+          );
+        }
+      }
+    }
+
+    if (
+      existing.approvalStatus === "APPROVED" &&
+      input.status === "ACTIVE" &&
+      existing.status !== "ACTIVE"
+    ) {
       await assertStaffQuota(tx, tenantId, 1);
     }
-    if (input.userId) await assertUserLinkable(tx, tenantId, input.userId, staffId);
     const patch: Partial<typeof staffMembers.$inferInsert> = { updatedAt: new Date() };
     const textFields = [
       "employeeCode",
@@ -716,9 +829,9 @@ export const StaffService = {
     if (input.joinDate !== undefined) patch.joinDate = input.joinDate || null;
     if (input.leaveDate !== undefined) patch.leaveDate = input.leaveDate || null;
     if (input.status !== undefined) patch.status = input.status;
-    if (input.userId !== undefined) patch.userId = input.userId || null;
+    if (canManageLogins && input.userId !== undefined) patch.userId = input.userId || null;
     if (patch.status === "LEFT" && !patch.leaveDate && !existing.leaveDate) {
-      patch.leaveDate = new Date().toISOString().slice(0, 10);
+      patch.leaveDate = schoolTodayIso();
     }
     try {
       const [row] = await tx
@@ -735,7 +848,18 @@ export const StaffService = {
 
   /** Deletes a profile that has no payroll history; otherwise asks to mark it as left. */
   async deleteStaff(tx: DbTransaction, tenantId: string, staffId: string, actor: AuthenticatedTenantActor) {
+    const lock = await tx.execute<{ id: string }>(sql`
+      SELECT id FROM staff_members WHERE tenant_id = ${tenantId} AND id = ${staffId} FOR UPDATE
+    `);
+    if (!lock.rows.length) throw new DomainError("STAFF_NOT_FOUND", 404, "Staff member not found.");
     const staff = await assertStaff(tx, tenantId, staffId);
+    if (staff.approvalStatus === "APPROVED" && !hasTenantPermission(actor.role, "hr:approve")) {
+      throw new DomainError(
+        "OWNER_APPROVAL_REQUIRED",
+        403,
+        "Only the School Owner can delete an approved staff profile."
+      );
+    }
     const [slip] = await tx
       .select({ id: payslips.id })
       .from(payslips)
@@ -772,6 +896,7 @@ export const StaffService = {
     }
     const designationFor: Record<string, string> = {
       TENANT_OWNER: "Director",
+      HR: "HR Manager",
       PRINCIPAL: "Principal",
       ACCOUNTANT: "Accountant",
       TEACHER: "Teacher",
@@ -863,7 +988,18 @@ export const StaffService = {
     },
     actor: AuthenticatedTenantActor
   ) {
+    const lock = await tx.execute<{ id: string }>(sql`
+      SELECT id FROM staff_members WHERE tenant_id = ${tenantId} AND id = ${staffId} FOR UPDATE
+    `);
+    if (!lock.rows.length) throw new DomainError("STAFF_NOT_FOUND", 404, "Staff member not found.");
     const staff = await assertStaff(tx, tenantId, staffId);
+    if (staff.approvalStatus === "REJECTED") {
+      throw new DomainError(
+        "STAFF_REJECTED",
+        409,
+        "Salary cannot be edited for a rejected staff profile."
+      );
+    }
     const items = input.items.filter((i) => i.amountMinor > 0);
     const ids = [...new Set(items.map((i) => i.componentId))];
     if (ids.length !== items.length) {
@@ -958,8 +1094,20 @@ export const StaffService = {
       const owned = await tx
         .select({ id: staffMembers.id })
         .from(staffMembers)
-        .where(and(eq(staffMembers.tenantId, tenantId), inArray(staffMembers.id, ids)));
-      if (owned.length !== ids.length) throw new DomainError("STAFF_NOT_FOUND", 404, "Staff member not found.");
+        .where(
+          and(
+            eq(staffMembers.tenantId, tenantId),
+            eq(staffMembers.approvalStatus, "APPROVED"),
+            inArray(staffMembers.id, ids)
+          )
+        );
+      if (owned.length !== ids.length) {
+        throw new DomainError(
+          "STAFF_NOT_FOUND",
+          404,
+          "One or more staff members were not found or are not yet approved."
+        );
+      }
     }
     await assertPeriodNotFinalized(tx, tenantId, date.slice(0, 7));
 

@@ -256,13 +256,17 @@ export function M3Select({
         onClick={() => {
           if (!disabled) setOpen((prev) => !prev);
         }}
-        className={`border-0 w-full h-12 pl-3.5 pr-3 bg-transparent text-left text-sm flex items-center justify-between gap-2 outline-none ${
+        className={`${
+          triggerClassName
+            ? `${triggerClassName} text-left flex items-center justify-between gap-2 outline-none`
+            : "border-0 w-full h-12 pl-3.5 pr-3 bg-transparent text-left text-sm flex items-center justify-between gap-2 outline-none"
+        } ${
           mono ? "font-mono" : ""
         } ${
           disabled
             ? "text-md-on-surface-variant cursor-not-allowed"
             : "text-md-on-surface"
-        } ${triggerClassName}`}
+        }`}
       >
         <span
           className={`truncate ${
