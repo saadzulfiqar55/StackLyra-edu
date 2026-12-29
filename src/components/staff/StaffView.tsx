@@ -25,6 +25,7 @@ export default function StaffView({
   const role = data.actor.role;
   const payrollFeatureEnabled = Boolean(data.entitlements.features.payroll);
   const canManageStaff = hasTenantPermission(role, "staff:manage");
+  const canApproveHr = hasTenantPermission(role, "hr:approve");
   const canMarkAttendance = hasTenantPermission(role, "staff:attendance:mark");
   const canViewPayroll = payrollFeatureEnabled && hasTenantPermission(role, "payroll:view");
   const canManagePayroll = payrollFeatureEnabled && hasTenantPermission(role, "payroll:manage");
@@ -71,9 +72,11 @@ export default function StaffView({
       <PageHeader
         title="Staff & HR"
         subtitle={
-          canViewPayroll
-            ? "HR structure for teaching & non-teaching staff, hiring forms, attendance, salary packages & ledger-backed payroll"
-            : "HR structure for teaching & non-teaching staff, hiring pipeline, and daily/monthly attendance"
+          canApproveHr
+            ? "Owner approval & oversight over HR hiring, staff onboarding, salary packages, advances, and monthly payroll"
+            : canManageStaff
+            ? "HR workspace — manage hiring, staff profiles, attendance, advances, and payroll (submitted to School Owner for approval)"
+            : "Staff directory and daily/monthly attendance"
         }
         actions={<SegmentedButton value={tab} onChange={setTab} options={tabs} />}
       />
@@ -93,6 +96,7 @@ export default function StaffView({
               directory={directory}
               school={school}
               canManageStaff={canManageStaff}
+              canApproveHr={canApproveHr}
               canManagePayroll={canManagePayroll}
               onReload={loadDirectory}
               onNotify={onNotify}
@@ -102,6 +106,7 @@ export default function StaffView({
             <StaffHiringPanel
               school={school}
               canManageStaff={canManageStaff}
+              canApproveHr={canApproveHr}
               canManagePayroll={canManagePayroll}
               onHired={loadDirectory}
               onNotify={onNotify}
@@ -111,12 +116,18 @@ export default function StaffView({
             <StaffAttendancePanel school={school} canMark={canMarkAttendance} onNotify={onNotify} />
           )}
           {tab === "PAYROLL" && canViewPayroll && (
-            <PayrollPanel school={school} canManage={canManagePayroll} onNotify={onNotify} />
+            <PayrollPanel
+              school={school}
+              canManage={canManagePayroll}
+              canApproveHr={canApproveHr}
+              onNotify={onNotify}
+            />
           )}
           {tab === "ADVANCES" && canViewPayroll && (
             <AdvancesPanel
               directory={directory}
               canManage={canManagePayroll}
+              canApproveHr={canApproveHr}
               onReload={loadDirectory}
               onNotify={onNotify}
             />

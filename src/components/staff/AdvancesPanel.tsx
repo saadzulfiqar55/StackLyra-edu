@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { HandCoins } from "lucide-react";
+import { CheckCircle2, HandCoins, XCircle } from "lucide-react";
 import { Button, Card, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
 import {
   fromRupeeInput,
@@ -19,11 +19,13 @@ import {
 export default function AdvancesPanel({
   directory,
   canManage,
+  canApproveHr,
   onReload,
   onNotify,
 }: {
   directory: StaffDirectory | null;
   canManage: boolean;
+  canApproveHr: boolean;
   onReload: () => Promise<void>;
   onNotify: (msg: string) => void;
 }) {
@@ -65,7 +67,7 @@ export default function AdvancesPanel({
     if (Object.keys(errs).length) return;
     setBusy(true);
     try {
-      const res = await staffApi<{ advance: { voucherNo: string } }>("/api/tenant/payroll/advances", {
+      const res = await staffApi<{ advance: { voucherNo: string | null; approvalStatus: string } }>("/api/tenant/payroll/advances", {
         method: "POST",
         json: {
           staffId: form.staffId,
@@ -77,7 +79,11 @@ export default function AdvancesPanel({
           idempotencyKey: advanceIdempotencyKey,
         },
       });
-      onNotify(`Advance recorded · voucher ${res.advance.voucherNo}. It will be recovered from payroll.`);
+      onNotify(
+        res.advance.approvalStatus === "PENDING_APPROVAL"
+          ? "Advance request submitted for School Owner approval."
+          : `Advance recorded · voucher ${res.advance.voucherNo}. It will be recovered from payroll.`
+      );
       setAdvanceIdempotencyKey(newIdempotencyKey());
       setForm({ ...form, staffId: "", amount: "", installment: "", notes: "" });
       await Promise.all([load(), onReload()]);
@@ -88,7 +94,35 @@ export default function AdvancesPanel({
     }
   }
 
-  const active = (directory?.staff ?? []).filter((s) => s.status === "ACTIVE");
+  async function decide(advanceId: string, decision: "APPROVE" | "REJECT") {
+    let reason = "";
+    if (decision === "REJECT") {
+      const entered = window.prompt("Reason for rejecting this advance request:");
+      if (entered === null) return;
+      reason = entered.trim();
+    }
+    setBusy(true);
+    try {
+      const res = await staffApi<{ voucherNo: string | null }>(
+        `/api/tenant/payroll/advances/${advanceId}/decision`,
+        { method: "POST", json: { decision, reason: reason || undefined } }
+      );
+      onNotify(
+        decision === "APPROVE"
+          ? `Advance approved & posted${res.voucherNo ? ` · voucher ${res.voucherNo}` : ""}.`
+          : "Advance request rejected."
+      );
+      await Promise.all([load(), onReload()]);
+    } catch (e) {
+      onNotify((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const active = (directory?.staff ?? []).filter(
+    (s) => s.status === "ACTIVE" && s.approvalStatus === "APPROVED"
+  );
   const err = (k: string) => (errors[k] ? <span className="text-md-error">{errors[k]}</span> : null);
   const bad = (k: string) => (errors[k] ? "border-md-error ring-2 ring-md-error/15" : "");
 
@@ -97,9 +131,13 @@ export default function AdvancesPanel({
       {canManage && (
         <Card className="space-y-4">
           <div>
-            <h3 className="text-base font-semibold">Give an advance or loan</h3>
+            <h3 className="text-base font-semibold">
+              {canApproveHr ? "Give an advance or loan" : "Request a staff advance or loan"}
+            </h3>
             <p className="text-xs text-md-on-surface-variant">
-              Paid out now from cash or bank, then recovered from salary in monthly instalments when payroll is finalised.
+              {canApproveHr
+                ? "Paid out now from cash or bank, then recovered from salary in monthly instalments when payroll is finalised."
+                : "Submitted to the School Owner for approval. No cash/bank ledger entry is posted until approved."}
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -143,7 +181,7 @@ export default function AdvancesPanel({
           </div>
           <div className="flex justify-end">
             <Button variant="filled" size="sm" disabled={busy} onClick={issue} icon={<HandCoins className="w-4 h-4" />}>
-              {busy ? "Saving…" : "Record advance"}
+              {busy ? "Saving…" : canApproveHr ? "Record advance" : "Request Owner approval"}
             </Button>
           </div>
         </Card>
@@ -176,6 +214,7 @@ export default function AdvancesPanel({
                   <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Recovered</th>
                   <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Outstanding</th>
                   <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Status</th>
+                  {canApproveHr && <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Approval</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-md-divider/60">
@@ -194,8 +233,52 @@ export default function AdvancesPanel({
                     <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">{pkr(a.recoveredMinor)}</td>
                     <td className="py-2.5 px-3 text-right font-mono text-xs font-semibold whitespace-nowrap">{pkr(a.outstandingMinor)}</td>
                     <td className="py-2.5 px-3">
-                      <StatusChip label={a.outstandingMinor > 0 ? "Recovering" : "Recovered"} variant={a.outstandingMinor > 0 ? "warning" : "success"} />
+                      {a.approvalStatus === "PENDING_APPROVAL" ? (
+                        <StatusChip label="Pending Owner" variant="warning" />
+                      ) : a.approvalStatus === "REJECTED" ? (
+                        <div className="space-y-0.5">
+                          <StatusChip label="Rejected" variant="error" />
+                          {a.rejectionReason && (
+                            <div className="text-[11px] text-md-error max-w-[140px] truncate" title={a.rejectionReason}>
+                              {a.rejectionReason}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <StatusChip
+                          label={a.outstandingMinor > 0 ? "Recovering" : "Recovered"}
+                          variant={a.outstandingMinor > 0 ? "warning" : "success"}
+                        />
+                      )}
                     </td>
+                    {canApproveHr && (
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        {a.approvalStatus === "PENDING_APPROVAL" ? (
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              variant="filled"
+                              size="sm"
+                              disabled={busy}
+                              icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                              onClick={() => void decide(a.id, "APPROVE")}
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              variant="outlined"
+                              size="sm"
+                              disabled={busy}
+                              icon={<XCircle className="w-3.5 h-3.5" />}
+                              onClick={() => void decide(a.id, "REJECT")}
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-md-on-surface-variant">—</span>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

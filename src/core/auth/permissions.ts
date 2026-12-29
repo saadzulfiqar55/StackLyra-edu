@@ -18,6 +18,7 @@ export type EduPermission =
   | "staff:view"
   | "staff:manage"
   | "staff:attendance:mark"
+  | "hr:approve"
   | "payroll:view"
   | "payroll:manage"
   | "timetable:view"
@@ -59,11 +60,22 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "staff:view",
     "staff:manage",
     "staff:attendance:mark",
+    "hr:approve",
     "payroll:view",
     "payroll:manage",
     "timetable:view",
     "timetable:manage",
     "admissions:manage",
+  ],
+  // Dedicated HR Manager role: manages staff profiles, hiring forms, attendance,
+  // salary packages, advances & draft payroll runs. Sees ONLY HR-related views.
+  // Final onboarding, advances & payroll runs require School Owner approval (hr:approve).
+  HR: [
+    "staff:view",
+    "staff:manage",
+    "staff:attendance:mark",
+    "payroll:view",
+    "payroll:manage",
   ],
   PRINCIPAL: [
     "sis:students:view",
@@ -77,14 +89,11 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
     "attendance:view",
     "attendance:mark",
     "accounting:ledger:view",
-    "users:manage",
     "settings:manage",
     "exams:manage",
     "exams:marks:enter",
     "exams:results:view",
     "staff:view",
-    "staff:manage",
-    "staff:attendance:mark",
     "timetable:view",
     "timetable:manage",
     "admissions:manage",
@@ -115,7 +124,6 @@ export const ROLE_PERMISSION_MATRIX: Record<TenantRole, EduPermission[]> = {
   ],
   // PARENT has no workspace permissions until a parent portal exists that
   // scopes every read to the parent's own children (guardians.portal_user_id).
-  // Granting school-wide view permissions here would expose every student.
   PARENT: [],
 };
 
@@ -128,12 +136,12 @@ export function hasTenantPermission(
 
 /**
  * Tenant role hierarchy used for user-management authorization (pure & client-safe).
- * An actor may only manage/assign roles strictly below their own whose permissions
- * are a subset of the actor's own permissions (preventing PRINCIPAL -> ACCOUNTANT escalation).
+ * Only TENANT_OWNER holds users:manage and may manage accounts across the school.
  */
 export const ROLE_RANK: Record<TenantRole, number> = {
   TENANT_OWNER: 100,
   PRINCIPAL: 80,
+  HR: 70,
   ACCOUNTANT: 60,
   TEACHER: 40,
   PARENT: 10,
@@ -149,6 +157,7 @@ export function canManageRole(actorRole: TenantRole, targetRole: TenantRole): bo
 
 export const ROLE_LABELS: Record<TenantRole, string> = {
   TENANT_OWNER: "School Owner",
+  HR: "HR Manager",
   PRINCIPAL: "Principal",
   ACCOUNTANT: "Accountant",
   TEACHER: "Teacher",
@@ -175,8 +184,9 @@ export const PERMISSION_LABELS: Record<EduPermission, string> = {
   "staff:view": "view the staff directory",
   "staff:manage": "add or edit staff profiles",
   "staff:attendance:mark": "mark staff attendance",
+  "hr:approve": "approve or reject HR onboarding, advances, and payroll runs",
   "payroll:view": "view salaries and payroll",
-  "payroll:manage": "set salaries, issue advances and run payroll",
+  "payroll:manage": "set salaries, prepare advances and draft payroll",
   "timetable:view": "view the timetable",
   "timetable:manage": "build and change the timetable",
   "admissions:manage": "handle admission inquiries and the online admission form",
@@ -184,12 +194,11 @@ export const PERMISSION_LABELS: Record<EduPermission, string> = {
   "accounting:journal:post": "post journal vouchers",
   "accounting:journal:reverse": "reverse journal vouchers",
   "accounting:period:close": "close or reopen accounting periods",
-  "users:manage": "manage staff accounts",
+  "users:manage": "manage HR logins and access",
   "billing:manage": "manage the school's subscription",
   "settings:manage": "change school settings",
 };
 
-/** e.g. "Your role (Teacher) can't add or change classes and sections. Ask your Principal or School Owner." */
 export function describeMissingPermission(role: TenantRole, permission: EduPermission): string {
   const allowed = (Object.keys(ROLE_PERMISSION_MATRIX) as TenantRole[])
     .filter((r) => ROLE_PERMISSION_MATRIX[r].includes(permission))

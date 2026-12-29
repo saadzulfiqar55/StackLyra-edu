@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Banknote, CheckCircle2, FileDown, Printer, RefreshCw, RotateCcw, Save, Trash2, Wallet } from "lucide-react";
+import { Banknote, CheckCircle2, FileDown, Printer, RefreshCw, RotateCcw, Save, Send, Trash2, Wallet, XCircle } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
 import { withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
 import {
@@ -34,10 +34,12 @@ const statusChip = (s: Payslip["status"]) =>
 export default function PayrollPanel({
   school,
   canManage,
+  canApproveHr,
   onNotify,
 }: {
   school: PdfSchoolInfo;
   canManage: boolean;
+  canApproveHr: boolean;
   onNotify: (msg: string) => void;
 }) {
   const [runs, setRuns] = useState<PayrollRunSummary[] | null>(null);
@@ -51,7 +53,9 @@ export default function PayrollPanel({
   const [deductAbsences, setDeductAbsences] = useState(true);
   const [adjust, setAdjust] = useState<Record<string, Adjust>>({});
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<null | "FINALIZE" | "DELETE" | "REOPEN">(null);
+  const [confirm, setConfirm] = useState<null | "SUBMIT" | "FINALIZE" | "DELETE" | "REOPEN">(null);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState("");
   const [pay, setPay] = useState<null | { slips: Payslip[]; amount: string; mode: PaymentMode; date: string; ref: string; idempotencyKey: string }>(null);
   const detailAbortRef = React.useRef<AbortController | null>(null);
 
@@ -157,7 +161,9 @@ export default function PayrollPanel({
     }
   }
 
-  const isDraft = detail?.run.status === "DRAFT";
+  const isDraft = detail?.run.status === "DRAFT" || detail?.run.status === "REJECTED";
+  const isPendingApproval = detail?.run.status === "PENDING_APPROVAL";
+  const isFinalized = detail?.run.status === "FINALIZED";
   const changed = (p: Payslip) => {
     const a = adjust[p.id];
     if (!a) return false;
@@ -217,7 +223,17 @@ export default function PayrollPanel({
 
   const runOptions = (runs ?? []).map((r) => ({
     value: r.id,
-    label: `${r.label} · ${r.status === "DRAFT" ? "Draft" : r.paidMinor >= r.netMinor ? "Paid" : "Finalised"}`,
+    label: `${r.label} · ${
+      r.status === "DRAFT"
+        ? "Draft"
+        : r.status === "PENDING_APPROVAL"
+        ? "Awaiting Owner"
+        : r.status === "REJECTED"
+        ? "Rejected"
+        : r.paidMinor >= r.netMinor
+        ? "Paid"
+        : "Finalised"
+    }`,
   }));
 
   return (
@@ -293,13 +309,29 @@ export default function PayrollPanel({
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <StatCard label="Gross pay" value={pkr(detail.totals.grossMinor)} icon={<Wallet className="w-5 h-5" />} chipLabel={`${detail.payslips.length} staff`} chipVariant="primary" />
             <StatCard label="Deductions" value={pkr(detail.totals.deductionsMinor)} icon={<RotateCcw className="w-5 h-5" />} chipLabel="Absence, tax, advances" chipVariant="neutral" />
-            <StatCard label="Net payable" value={pkr(detail.totals.netMinor)} icon={<Banknote className="w-5 h-5" />} chipLabel={isDraft ? "Draft" : "Finalised"} chipVariant={isDraft ? "warning" : "success"} />
+            <StatCard
+              label="Net payable"
+              value={pkr(detail.totals.netMinor)}
+              icon={<Banknote className="w-5 h-5" />}
+              chipLabel={
+                isFinalized
+                  ? "Approved & Finalised"
+                  : isPendingApproval
+                  ? "Awaiting Owner"
+                  : detail.run.status === "REJECTED"
+                  ? "Rejected"
+                  : "Draft"
+              }
+              chipVariant={
+                isFinalized ? "success" : detail.run.status === "REJECTED" ? "error" : "warning"
+              }
+            />
             <StatCard
               label="Paid so far"
               value={pkr(detail.totals.paidMinor)}
               icon={<CheckCircle2 className="w-5 h-5" />}
-              chipLabel={detail.totals.paidMinor >= detail.totals.netMinor && !isDraft ? "All paid" : `${pkr(detail.totals.netMinor - detail.totals.paidMinor)} due`}
-              chipVariant={detail.totals.paidMinor >= detail.totals.netMinor && !isDraft ? "success" : "warning"}
+              chipLabel={detail.totals.paidMinor >= detail.totals.netMinor && isFinalized ? "All paid" : `${pkr(detail.totals.netMinor - detail.totals.paidMinor)} due`}
+              chipVariant={detail.totals.paidMinor >= detail.totals.netMinor && isFinalized ? "success" : "warning"}
             />
           </div>
 
@@ -351,19 +383,50 @@ export default function PayrollPanel({
                     >
                       Recalculate
                     </Button>
-                    <Button variant="filled" size="sm" disabled={busy || anyChanged} title={anyChanged ? "Save your payslip changes first" : undefined} icon={<CheckCircle2 className="w-4 h-4" />} onClick={() => setConfirm("FINALIZE")}>
-                      Finalise
+                    {canApproveHr ? (
+                      <Button variant="filled" size="sm" disabled={busy || anyChanged} title={anyChanged ? "Save your payslip changes first" : undefined} icon={<CheckCircle2 className="w-4 h-4" />} onClick={() => setConfirm("FINALIZE")}>
+                        Approve &amp; Finalise
+                      </Button>
+                    ) : (
+                      <Button variant="filled" size="sm" disabled={busy || anyChanged} title={anyChanged ? "Save your payslip changes first" : undefined} icon={<Send className="w-4 h-4" />} onClick={() => setConfirm("SUBMIT")}>
+                        Submit to Owner
+                      </Button>
+                    )}
+                  </>
+                )}
+                {canApproveHr && isPendingApproval && (
+                  <>
+                    <Button
+                      variant="outlined"
+                      size="sm"
+                      disabled={busy}
+                      icon={<XCircle className="w-4 h-4" />}
+                      onClick={() => {
+                        setRejectReason("");
+                        setRejectOpen(true);
+                      }}
+                    >
+                      Reject
+                    </Button>
+                    <Button
+                      variant="filled"
+                      size="sm"
+                      disabled={busy}
+                      icon={<CheckCircle2 className="w-4 h-4" />}
+                      onClick={() => setConfirm("FINALIZE")}
+                    >
+                      Approve &amp; Finalise
                     </Button>
                   </>
                 )}
-                {canManage && !isDraft && (
+                {isFinalized && (
                   <>
-                    {detail.payments.length === 0 && (
+                    {canApproveHr && detail.payments.length === 0 && (
                       <Button variant="text" size="sm" disabled={busy} icon={<RotateCcw className="w-4 h-4" />} onClick={() => setConfirm("REOPEN")}>
                         Reopen
                       </Button>
                     )}
-                    {unpaid.length > 0 && (
+                    {canManage && unpaid.length > 0 && (
                       <Button
                         variant="filled"
                         size="sm"
@@ -379,10 +442,25 @@ export default function PayrollPanel({
               </div>
             </div>
 
+            {detail.run.status === "REJECTED" && (
+              <div className="p-3 rounded-xl bg-md-error-container/40 border border-md-error/30 text-xs text-md-on-surface">
+                <strong>Rejected by School Owner:</strong> {detail.run.rejectionReason || "Please review and resubmit."} Adjust payslips below and submit again for approval.
+              </div>
+            )}
+
+            {isPendingApproval && (
+              <div className="p-3 rounded-xl bg-md-warning-container/40 border border-md-warning/30 text-xs">
+                {canApproveHr
+                  ? "HR has submitted this payroll run for your review. Approve & Finalise to post salaries to the ledger, or Reject with feedback."
+                  : "Submitted and locked while awaiting School Owner approval. Once approved, salaries will post to the ledger and unlock for disbursement."}
+              </div>
+            )}
+
             {isDraft && canManage && (
               <div className="p-3 rounded-xl bg-md-surface-container text-xs">
-                Draft: adjust bonuses, other deductions (fines), advance recovery or the absence deduction, then save each row.
-                Finalising posts the salary expense to the ledger and recovers advances; after that, salaries can be paid.
+                {canApproveHr
+                  ? "Draft: adjust bonuses, other deductions, advance recovery or absence deductions, then save each row. Approving & finalising posts the salary expense to the ledger."
+                  : "Draft: adjust bonuses, other deductions, advance recovery or absence deductions, save each row, then click Submit to Owner for approval."}
               </div>
             )}
 
@@ -437,7 +515,7 @@ export default function PayrollPanel({
                           <td className="py-2.5 px-3 text-right font-mono text-xs whitespace-nowrap">{edit ? moneyInput("advance", "Advance recovery") : p.advanceRecoveryMinor ? pkr(p.advanceRecoveryMinor) : "—"}</td>
                           <td className="py-2.5 px-3 text-right font-mono font-semibold whitespace-nowrap">{pkr(p.netMinor)}</td>
                           <td className="py-2.5 px-3">
-                            {!isDraft && (
+                            {isFinalized && (
                               <div className="space-y-1">
                                 {statusChip(p.status)}
                                 {p.status === "PARTIAL" && <div className="text-[11px] font-mono">{pkr(p.paidMinor)}</div>}
@@ -452,7 +530,7 @@ export default function PayrollPanel({
                                 </Button>
                               )}
                               <Button variant="icon" size="sm" aria-label={`Print payslip for ${p.staffName}`} title="Print payslip" icon={<Printer className="w-4 h-4" />} onClick={() => window.open(`/print/payroll/payslips?runId=${p.runId}&payslipId=${p.id}`, "_blank", "noopener,noreferrer")} />
-                              {canManage && !isDraft && p.netMinor > p.paidMinor && (
+                              {canManage && isFinalized && p.netMinor > p.paidMinor && (
                                 <Button
                                   variant="text"
                                   size="sm"
@@ -565,21 +643,25 @@ export default function PayrollPanel({
       <ConfirmDialog
         open={confirm !== null}
         title={
-          confirm === "FINALIZE"
-            ? `Finalise payroll for ${detail?.run.label}?`
+          confirm === "SUBMIT"
+            ? `Submit ${detail?.run.label} payroll to School Owner?`
+            : confirm === "FINALIZE"
+            ? `Approve & finalise payroll for ${detail?.run.label}?`
             : confirm === "DELETE"
             ? `Delete the draft payroll for ${detail?.run.label}?`
             : `Reopen payroll for ${detail?.run.label}?`
         }
         description={
-          confirm === "FINALIZE"
-            ? `This posts ${pkr(detail?.totals.netMinor ?? 0)} of net salaries to the ledger, recovers advances, and locks staff attendance for the month.`
+          confirm === "SUBMIT"
+            ? `This locks ${pkr(detail?.totals.netMinor ?? 0)} of net salaries for School Owner approval. Nothing is posted to the ledger until the Owner approves.`
+            : confirm === "FINALIZE"
+            ? `This approves and posts ${pkr(detail?.totals.netMinor ?? 0)} of net salaries to the ledger, recovers advances, and locks staff attendance for the month.`
             : confirm === "DELETE"
             ? "The draft payslips are removed. Nothing has been posted to the ledger yet."
             : "The salary journal is reversed, recovered advances are restored, and the payslips become editable again."
         }
-        confirmLabel={confirm === "FINALIZE" ? "Finalise" : confirm === "DELETE" ? "Delete" : "Reopen"}
-        danger={confirm !== "FINALIZE"}
+        confirmLabel={confirm === "SUBMIT" ? "Submit to Owner" : confirm === "FINALIZE" ? "Approve & Finalise" : confirm === "DELETE" ? "Delete" : "Reopen"}
+        danger={confirm === "DELETE" || confirm === "REOPEN"}
         busy={busy}
         onCancel={() => setConfirm(null)}
         onConfirm={async () => {
@@ -587,10 +669,15 @@ export default function PayrollPanel({
           const id = detail.run.id;
           const kind = confirm;
           setConfirm(null);
-          if (kind === "FINALIZE") {
+          if (kind === "SUBMIT") {
+            await act(
+              () => staffApi(`/api/tenant/payroll/runs/${id}/submit`, { method: "POST" }),
+              () => "Payroll submitted to the School Owner for approval."
+            );
+          } else if (kind === "FINALIZE") {
             await act(
               () => staffApi<{ voucherNo: string | null }>(`/api/tenant/payroll/runs/${id}/finalize`, { method: "POST" }),
-              (r) => `Payroll finalised${r.voucherNo ? ` · voucher ${r.voucherNo}` : ""}. You can now pay salaries.`
+              (r) => `Payroll approved & finalised${r.voucherNo ? ` · voucher ${r.voucherNo}` : ""}. Salaries can now be paid.`
             );
           } else if (kind === "DELETE") {
             setBusy(true);
@@ -613,6 +700,48 @@ export default function PayrollPanel({
           }
         }}
       />
+
+      {rejectOpen && detail && (
+        <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <Card className="w-full max-w-md space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
+            <h3 className="text-base font-semibold">Reject Payroll · {detail.run.label}</h3>
+            <label className="block text-xs space-y-1">
+              <span className="text-md-on-surface-variant">Reason / instructions for HR *</span>
+              <textarea
+                rows={3}
+                maxLength={400}
+                value={rejectReason}
+                autoFocus
+                placeholder="e.g. Recheck overtime bonus for Science department…"
+                onChange={(e) => setRejectReason(e.target.value)}
+                className={`${inputClass} w-full`}
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <Button variant="text" onClick={() => setRejectOpen(false)} disabled={busy}>
+                Cancel
+              </Button>
+              <Button
+                variant="filled"
+                disabled={busy || !rejectReason.trim()}
+                onClick={async () => {
+                  const ok = await act(
+                    () =>
+                      staffApi(`/api/tenant/payroll/runs/${detail.run.id}/reject`, {
+                        method: "POST",
+                        json: { reason: rejectReason.trim() },
+                      }),
+                    () => "Payroll rejected and returned to HR for edits."
+                  );
+                  if (ok) setRejectOpen(false);
+                }}
+              >
+                {busy ? "Rejecting…" : "Reject to HR"}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

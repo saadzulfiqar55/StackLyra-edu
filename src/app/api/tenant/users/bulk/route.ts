@@ -24,7 +24,7 @@ const BulkUsersSchema = z.object({
           .regex(/^[a-zA-Z0-9._-]+$/),
         email: z.string().email().max(120),
         phone: z.string().max(30).optional(),
-        role: z.enum(["PRINCIPAL", "ACCOUNTANT", "TEACHER", "PARENT"]).default("TEACHER"),
+        role: z.literal("HR").default("HR"),
         password: z.string().min(8).max(128),
       })
     )
@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
             role: r.role,
             isActive: true,
           });
-          if (r.role !== "PARENT") newStaffCount += 1;
+          newStaffCount += 1;
           existingSet.add(uname);
         }
 

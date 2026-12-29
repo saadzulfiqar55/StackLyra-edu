@@ -14,9 +14,11 @@ import {
   type StaffEducationEntry,
   type StaffExperienceEntry,
   type StaffGender,
+  type StaffLoginRole,
   type StaffShift,
 } from "@/db/schema/payroll";
 import { tenants } from "@/db/schema/platform";
+import { hasTenantPermission } from "@/core/auth/permissions";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
@@ -26,6 +28,7 @@ import {
   StaffService,
   sanitizeEducationHistory,
   sanitizeExperienceHistory,
+  type ProvisionStaffLoginInput,
   type StaffSalaryPackageInput,
 } from "./staff.service";
 
@@ -61,6 +64,8 @@ export interface StaffApplicationInput {
   offeredBankAccount?: string;
   source?: HiringSource;
   status?: HiringStatus;
+  requestedLoginRole?: StaffLoginRole | null;
+  requestedUsername?: string;
   interviewDate?: string | null;
   interviewNotes?: string;
   notes?: string;
@@ -76,6 +81,8 @@ export interface HireApplicationInput {
   joinDate?: string | null;
   probationEndDate?: string | null;
   contractEndDate?: string | null;
+  requestedLoginRole?: StaffLoginRole | null;
+  requestedUsername?: string;
   notes?: string;
   salaryPackage?: StaffSalaryPackageInput;
 }
@@ -204,6 +211,7 @@ export const HrHiringService = {
       INTERVIEW: 0,
       DEMO_CLASS: 0,
       OFFERED: 0,
+      PENDING_APPROVAL: 0,
       HIRED: 0,
       REJECTED: 0,
     };
@@ -244,6 +252,11 @@ export const HrHiringService = {
         offeredBankAccount: app.offeredBankAccount,
         source: app.source,
         status: app.status,
+        ownerDecision: app.ownerDecision,
+        ownerDecidedAt: app.ownerDecidedAt ? app.ownerDecidedAt.toISOString() : null,
+        ownerDecisionNote: app.ownerDecisionNote,
+        requestedLoginRole: app.requestedLoginRole,
+        requestedUsername: app.requestedUsername,
         interviewDate: app.interviewDate,
         interviewNotes: app.interviewNotes,
         notes: app.notes,
@@ -301,6 +314,8 @@ export const HrHiringService = {
         offeredBankAccount: input.offeredBankAccount?.trim() ?? "",
         source: input.source ?? (actor ? "WALK_IN" : "ONLINE"),
         status: input.status ?? "APPLIED",
+        requestedLoginRole: input.requestedLoginRole ?? null,
+        requestedUsername: input.requestedUsername?.trim().toLowerCase() ?? "",
         interviewDate: input.interviewDate || null,
         interviewNotes: input.interviewNotes?.trim() ?? "",
         notes: input.notes?.trim() ?? "",
@@ -380,6 +395,8 @@ export const HrHiringService = {
     if (input.offeredPaymentMode !== undefined) patch.offeredPaymentMode = input.offeredPaymentMode;
     if (input.source !== undefined) patch.source = input.source;
     if (input.status !== undefined) patch.status = input.status;
+    if (input.requestedLoginRole !== undefined) patch.requestedLoginRole = input.requestedLoginRole || null;
+    if (input.requestedUsername !== undefined) patch.requestedUsername = input.requestedUsername.trim().toLowerCase();
 
     const [row] = await tx
       .update(staffApplications)
@@ -432,9 +449,11 @@ export const HrHiringService = {
   },
 
   /**
-   * Atomically converts an applicant into an active staff member with full Education,
-   * Experience, and Salary Package (when payroll management is permitted).
-   * Acquires FOR UPDATE row lock to prevent concurrent double-hiring.
+   * Governance-aware hiring:
+   * - If actor is HR (lacks `hr:approve`): saves proposed role, salary package & requested login,
+   *   and moves the application to `PENDING_APPROVAL` for the School Owner to approve or reject.
+   * - If actor is School Owner (`hr:approve`): atomically hires & onboards into `staff_members`,
+   *   applies salary package, and optionally provisions their school login.
    */
   async hireApplication(
     tx: DbTransaction,
@@ -442,7 +461,7 @@ export const HrHiringService = {
     applicationId: string,
     overrides: HireApplicationInput,
     actor: AuthenticatedTenantActor,
-    opts: { canSetSalary: boolean }
+    opts: { canSetSalary: boolean; createLogin?: ProvisionStaffLoginInput }
   ) {
     const lockRes = await tx.execute<{ id: string }>(sql`
       SELECT id FROM staff_applications
@@ -464,6 +483,82 @@ export const HrHiringService = {
     }
     if (app.status === "REJECTED") {
       throw new DomainError("APPLICATION_REJECTED", 409, "Move this application out of Rejected before hiring.");
+    }
+
+    const isOwnerApprover = hasTenantPermission(actor.role, "hr:approve");
+
+    // HR submission path: stage proposed placement + salary package and await Owner approval
+    if (!isOwnerApprover) {
+      let offeredAllowances = Array.isArray(app.offeredAllowances) ? app.offeredAllowances : [];
+      if (overrides.salaryPackage?.items) {
+        const compIds = overrides.salaryPackage.items.map((i) => i.componentId);
+        const comps = compIds.length
+          ? await tx
+              .select({ id: salaryComponents.id, name: salaryComponents.name, kind: salaryComponents.kind })
+              .from(salaryComponents)
+              .where(and(eq(salaryComponents.tenantId, tenantId), inArray(salaryComponents.id, compIds)))
+          : [];
+        const byId = new Map(comps.map((c) => [c.id, c]));
+        offeredAllowances = overrides.salaryPackage.items
+          .filter((i) => i.amountMinor > 0 && byId.has(i.componentId))
+          .map((i) => {
+            const c = byId.get(i.componentId)!;
+            return { componentId: c.id, name: c.name, kind: c.kind, amountMinor: i.amountMinor };
+          });
+      }
+
+      const [pendingApp] = await tx
+        .update(staffApplications)
+        .set({
+          staffCategory: overrides.staffCategory ?? app.staffCategory,
+          appliedDesignation: overrides.designation?.trim() || app.appliedDesignation,
+          department: overrides.department?.trim() || app.department,
+          employmentType: overrides.employmentType ?? app.employmentType,
+          shift: overrides.shift ?? app.shift,
+          availableFrom: overrides.joinDate || app.availableFrom,
+          requestedLoginRole:
+            overrides.requestedLoginRole !== undefined ? overrides.requestedLoginRole : app.requestedLoginRole,
+          requestedUsername:
+            overrides.requestedUsername !== undefined
+              ? overrides.requestedUsername.trim().toLowerCase()
+              : app.requestedUsername,
+          offeredBasicMinor: overrides.salaryPackage
+            ? overrides.salaryPackage.basicMinor
+            : app.offeredBasicMinor,
+          offeredAllowances,
+          offeredPaymentMode: overrides.salaryPackage
+            ? overrides.salaryPackage.paymentMode
+            : app.offeredPaymentMode,
+          offeredBankName: overrides.salaryPackage
+            ? (overrides.salaryPackage.bankName ?? "")
+            : app.offeredBankName,
+          offeredBankAccount: overrides.salaryPackage
+            ? (overrides.salaryPackage.bankAccount ?? "")
+            : app.offeredBankAccount,
+          notes: overrides.notes?.trim() || app.notes,
+          status: "PENDING_APPROVAL",
+          ownerDecision: "PENDING",
+          ownerDecisionNote: "",
+          updatedAt: new Date(),
+        })
+        .where(and(eq(staffApplications.tenantId, tenantId), eq(staffApplications.id, applicationId)))
+        .returning();
+
+      await audit(
+        tx,
+        actor,
+        tenantId,
+        "SUBMIT_HIRING_FOR_APPROVAL",
+        app.id,
+        `HR submitted ${app.fullName} (${app.applicationNo}) for School Owner hiring approval`
+      );
+
+      return {
+        submittedForApproval: true,
+        application: pendingApp,
+        staff: null,
+        salaryApplied: false,
+      };
     }
 
     // Build salary package if caller has payroll permission
@@ -528,18 +623,24 @@ export const HrHiringService = {
         joinDate: overrides.joinDate || app.availableFrom || schoolTodayIso(),
         probationEndDate: overrides.probationEndDate || null,
         contractEndDate: overrides.contractEndDate || null,
+        requestedLoginRole: overrides.requestedLoginRole ?? app.requestedLoginRole,
+        requestedUsername: overrides.requestedUsername ?? app.requestedUsername,
         status: "ACTIVE",
         notes: overrides.notes?.trim() || app.notes,
         salaryPackage: resolvedSalaryPkg,
       },
       actor,
-      { canSetSalary: opts.canSetSalary }
+      { canSetSalary: opts.canSetSalary, createLogin: opts.createLogin }
     );
 
     const [updatedApp] = await tx
       .update(staffApplications)
       .set({
         status: "HIRED",
+        ownerDecision: "APPROVED",
+        ownerDecidedByUserId: actor.id,
+        ownerDecidedAt: new Date(),
+        ownerDecisionNote: "",
         hiredStaffId: staff.id,
         offeredBasicMinor: resolvedSalaryPkg ? resolvedSalaryPkg.basicMinor : app.offeredBasicMinor,
         offeredPaymentMode: resolvedSalaryPkg ? resolvedSalaryPkg.paymentMode : app.offeredPaymentMode,
@@ -556,14 +657,56 @@ export const HrHiringService = {
       tenantId,
       "HIRE_APPLICANT",
       app.id,
-      `Hired ${app.fullName} (${app.applicationNo}) as ${staff.employeeCode}`,
+      `Owner approved & hired ${app.fullName} (${app.applicationNo}) as ${staff.employeeCode}`,
       { staffId: staff.id, employeeCode: staff.employeeCode, salaryApplied: Boolean(resolvedSalaryPkg) }
     );
 
     return {
+      submittedForApproval: false,
       application: updatedApp,
       staff,
       salaryApplied: Boolean(resolvedSalaryPkg),
     };
+  },
+
+  async rejectApplicationByOwner(
+    tx: DbTransaction,
+    tenantId: string,
+    applicationId: string,
+    reason: string,
+    actor: AuthenticatedTenantActor
+  ) {
+    const [app] = await tx
+      .select()
+      .from(staffApplications)
+      .where(and(eq(staffApplications.tenantId, tenantId), eq(staffApplications.id, applicationId)))
+      .for("update")
+      .limit(1);
+    if (!app) throw new DomainError("APPLICATION_NOT_FOUND", 404, "Hiring application not found.");
+    if (app.status === "HIRED") {
+      throw new DomainError("ALREADY_HIRED", 409, "Cannot reject an already hired applicant.");
+    }
+    const cleanReason = reason.trim() || "Rejected by School Owner";
+    const [updated] = await tx
+      .update(staffApplications)
+      .set({
+        status: "REJECTED",
+        ownerDecision: "REJECTED",
+        ownerDecidedByUserId: actor.id,
+        ownerDecidedAt: new Date(),
+        ownerDecisionNote: cleanReason,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(staffApplications.tenantId, tenantId), eq(staffApplications.id, applicationId)))
+      .returning();
+    await audit(
+      tx,
+      actor,
+      tenantId,
+      "REJECT_HIRING_APPLICATION",
+      applicationId,
+      `Owner rejected hiring application ${app.applicationNo} (${app.fullName}): ${cleanReason}`
+    );
+    return { application: updated };
   },
 };

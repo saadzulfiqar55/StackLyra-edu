@@ -11,9 +11,11 @@ import {
   Plus,
   Save,
   Search,
+  Send,
   Trash2,
   User,
   UserCheck,
+  XCircle,
 } from "lucide-react";
 import { Button, Card, EmptyState, StatusChip, Switch } from "@/components/ui/m3";
 import { withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
@@ -41,6 +43,7 @@ import {
   type StaffEducationEntry,
   type StaffExperienceEntry,
   type StaffGender,
+  type StaffLoginRole,
   type StaffShift,
 } from "./staff-api";
 import {
@@ -124,6 +127,7 @@ const STATUS_BADGE: Record<HiringStatus, "neutral" | "primary" | "warning" | "su
   INTERVIEW: "warning",
   DEMO_CLASS: "warning",
   OFFERED: "primary",
+  PENDING_APPROVAL: "warning",
   HIRED: "success",
   REJECTED: "error",
 };
@@ -134,6 +138,7 @@ const PIPELINE_STAGES: HiringStatus[] = [
   "INTERVIEW",
   "DEMO_CLASS",
   "OFFERED",
+  "PENDING_APPROVAL",
   "HIRED",
   "REJECTED",
 ];
@@ -141,12 +146,14 @@ const PIPELINE_STAGES: HiringStatus[] = [
 export default function StaffHiringPanel({
   school,
   canManageStaff,
+  canApproveHr,
   canManagePayroll,
   onHired,
   onNotify,
 }: {
   school: PdfSchoolInfo;
   canManageStaff: boolean;
+  canApproveHr: boolean;
   canManagePayroll: boolean;
   onHired: () => Promise<void>;
   onNotify: (msg: string) => void;
@@ -167,6 +174,15 @@ export default function StaffHiringPanel({
   const [draft, setDraft] = useState<ApplicationDraft>(emptyApplication);
 
   const [hiringTarget, setHiringTarget] = useState<StaffApplication | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<StaffApplication | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [provisionLogin, setProvisionLogin] = useState(false);
+  const [loginDraft, setLoginDraft] = useState<{ username: string; email: string; role: StaffLoginRole; password: string }>({
+    username: "",
+    email: "",
+    role: "TEACHER",
+    password: "",
+  });
   const [hireDraft, setHireDraft] = useState({
     employeeCode: "",
     staffCategory: "TEACHING" as StaffCategory,
@@ -177,6 +193,8 @@ export default function StaffHiringPanel({
     joinDate: todayIso(),
     probationEndDate: "",
     contractEndDate: "",
+    requestedLoginRole: "" as StaffLoginRole | "",
+    requestedUsername: "",
     notes: "",
     salary: { basic: "", paymentMode: "CASH" as PaymentMode, bankName: "", bankAccount: "", amounts: {} as Record<string, string> },
   });
@@ -295,6 +313,10 @@ export default function StaffHiringPanel({
       joinDate: a.availableFrom || todayIso(),
       probationEndDate: "",
       contractEndDate: "",
+      requestedLoginRole: a.requestedLoginRole ?? (a.staffCategory === "TEACHING" ? "TEACHER" : ""),
+      requestedUsername:
+        a.requestedUsername ||
+        a.fullName.toLowerCase().replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "").slice(0, 32),
       notes: a.notes,
       salary: {
         basic: toRupeeInput(defaultBasic),
@@ -303,6 +325,15 @@ export default function StaffHiringPanel({
         bankAccount: a.offeredBankAccount,
         amounts,
       },
+    });
+    setProvisionLogin(Boolean(a.requestedLoginRole));
+    setLoginDraft({
+      username:
+        a.requestedUsername ||
+        a.fullName.toLowerCase().replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "").slice(0, 32),
+      email: a.email || "",
+      role: a.requestedLoginRole || "TEACHER",
+      password: "",
     });
     setHiringTarget(a);
   }
@@ -428,32 +459,69 @@ export default function StaffHiringPanel({
         }
       }
 
-      const res = await staffApi<{ staff: { employeeCode: string; fullName: string }; salaryApplied: boolean }>(
-        `/api/tenant/staff/hiring/${hiringTarget.id}/hire`,
-        {
-          method: "POST",
-          json: {
-            employeeCode: hireDraft.employeeCode.trim() || undefined,
-            staffCategory: hireDraft.staffCategory,
-            designation: hireDraft.designation.trim(),
-            department: hireDraft.department.trim(),
-            employmentType: hireDraft.employmentType,
-            shift: hireDraft.shift,
-            joinDate: hireDraft.joinDate || null,
-            probationEndDate: hireDraft.probationEndDate || null,
-            contractEndDate: hireDraft.contractEndDate || null,
-            notes: hireDraft.notes.trim(),
-            salaryPackage,
-          },
-        }
-      );
-      onNotify(
-        `Hired ${res.staff.fullName} as ${res.staff.employeeCode}${
-          res.salaryApplied ? " with salary package configured." : "."
-        }`
-      );
+      const payload: Record<string, unknown> = {
+        employeeCode: hireDraft.employeeCode.trim() || undefined,
+        staffCategory: hireDraft.staffCategory,
+        designation: hireDraft.designation.trim(),
+        department: hireDraft.department.trim(),
+        employmentType: hireDraft.employmentType,
+        shift: hireDraft.shift,
+        joinDate: hireDraft.joinDate || null,
+        probationEndDate: hireDraft.probationEndDate || null,
+        contractEndDate: hireDraft.contractEndDate || null,
+        requestedLoginRole: hireDraft.requestedLoginRole || null,
+        requestedUsername: hireDraft.requestedUsername.trim().toLowerCase(),
+        notes: hireDraft.notes.trim(),
+        salaryPackage,
+      };
+      if (canApproveHr && provisionLogin) {
+        payload.createLogin = {
+          username: loginDraft.username.trim(),
+          email: loginDraft.email.trim(),
+          role: loginDraft.role,
+          password: loginDraft.password,
+        };
+      }
+
+      const res = await staffApi<{
+        submittedForApproval?: boolean;
+        staff?: { employeeCode: string; fullName: string } | null;
+        salaryApplied?: boolean;
+      }>(`/api/tenant/staff/hiring/${hiringTarget.id}/hire`, {
+        method: "POST",
+        json: payload,
+      });
+      if (res.submittedForApproval) {
+        onNotify(`Submitted ${hiringTarget.fullName} for School Owner hiring approval.`);
+      } else if (res.staff) {
+        onNotify(
+          `Approved & hired ${res.staff.fullName} as ${res.staff.employeeCode}${
+            res.salaryApplied ? " with salary package configured." : "."
+          }`
+        );
+      }
       setHiringTarget(null);
       await Promise.all([load(), onHired()]);
+    } catch (err) {
+      onNotify((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmOwnerReject(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rejectTarget) return;
+    setBusy(true);
+    try {
+      await staffApi(`/api/tenant/staff/hiring/${rejectTarget.id}/decision`, {
+        method: "POST",
+        json: { decision: "REJECT", reason: rejectReason.trim() },
+      });
+      onNotify(`Rejected application ${rejectTarget.applicationNo} (${rejectTarget.fullName}).`);
+      setRejectTarget(null);
+      setRejectReason("");
+      await load();
     } catch (err) {
       onNotify((err as Error).message);
     } finally {
@@ -821,20 +889,29 @@ export default function StaffHiringPanel({
                               </div>
                             )}
                           </div>
+                        ) : a.status === "PENDING_APPROVAL" ? (
+                          <StatusChip label="Awaiting Owner" variant="warning" />
                         ) : canManageStaff ? (
-                          <select
-                            value={a.status}
-                            disabled={busy}
-                            aria-label={`Hiring stage for ${a.fullName}`}
-                            onChange={(e) => void quickStatus(a, e.target.value as HiringStatus)}
-                            className={`${inputClass} text-xs py-1`}
-                          >
-                            {PIPELINE_STAGES.filter((s) => s !== "HIRED").map((st) => (
-                              <option key={st} value={st}>
-                                {HIRING_STATUS_LABEL[st]}
-                              </option>
-                            ))}
-                          </select>
+                          <div className="space-y-1">
+                            <select
+                              value={a.status}
+                              disabled={busy}
+                              aria-label={`Hiring stage for ${a.fullName}`}
+                              onChange={(e) => void quickStatus(a, e.target.value as HiringStatus)}
+                              className={`${inputClass} text-xs py-1`}
+                            >
+                              {PIPELINE_STAGES.filter((s) => s !== "HIRED" && s !== "PENDING_APPROVAL").map((st) => (
+                                <option key={st} value={st}>
+                                  {HIRING_STATUS_LABEL[st]}
+                                </option>
+                              ))}
+                            </select>
+                            {a.status === "REJECTED" && a.ownerDecisionNote && (
+                              <div className="text-[11px] text-md-error max-w-[150px] truncate" title={a.ownerDecisionNote}>
+                                {a.ownerDecisionNote}
+                              </div>
+                            )}
+                          </div>
                         ) : (
                           <StatusChip label={HIRING_STATUS_LABEL[a.status]} variant={STATUS_BADGE[a.status]} />
                         )}
@@ -849,16 +926,42 @@ export default function StaffHiringPanel({
                           >
                             PDF
                           </Button>
-                          {canManageStaff && a.status !== "HIRED" && a.status !== "REJECTED" && (
-                            <Button
-                              variant="filled"
-                              size="sm"
-                              icon={<UserCheck className="w-3.5 h-3.5" />}
-                              onClick={() => openHireModal(a)}
-                            >
-                              Hire
-                            </Button>
+                          {canApproveHr && a.status === "PENDING_APPROVAL" && (
+                            <>
+                              <Button
+                                variant="filled"
+                                size="sm"
+                                icon={<UserCheck className="w-3.5 h-3.5" />}
+                                onClick={() => openHireModal(a)}
+                              >
+                                Approve &amp; Hire
+                              </Button>
+                              <Button
+                                variant="outlined"
+                                size="sm"
+                                icon={<XCircle className="w-3.5 h-3.5" />}
+                                onClick={() => {
+                                  setRejectTarget(a);
+                                  setRejectReason("");
+                                }}
+                              >
+                                Reject
+                              </Button>
+                            </>
                           )}
+                          {canManageStaff &&
+                            a.status !== "HIRED" &&
+                            a.status !== "REJECTED" &&
+                            a.status !== "PENDING_APPROVAL" && (
+                              <Button
+                                variant="filled"
+                                size="sm"
+                                icon={canApproveHr ? <UserCheck className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
+                                onClick={() => openHireModal(a)}
+                              >
+                                {canApproveHr ? "Approve & Hire" : "Submit to Owner"}
+                              </Button>
+                            )}
                           {canManageStaff && (
                             <Button variant="tonal" size="sm" icon={<Pencil className="w-3.5 h-3.5" />} onClick={() => openEdit(a)}>
                               Edit
@@ -1237,11 +1340,17 @@ export default function StaffHiringPanel({
         </form>
       </HrModal>
 
-      {/* 1-Click Hire & Onboard Modal */}
+      {/* 1-Click Hire & Onboard / Submit to Owner Modal */}
       <HrModal
         open={Boolean(hiringTarget)}
         onClose={() => !busy && setHiringTarget(null)}
-        title={hiringTarget ? `Hire & Onboard · ${hiringTarget.fullName}` : ""}
+        title={
+          hiringTarget
+            ? canApproveHr
+              ? `Approve & Hire · ${hiringTarget.fullName}`
+              : `Submit for Owner Approval · ${hiringTarget.fullName}`
+            : ""
+        }
         maxWidth="max-w-3xl"
       >
         {hiringTarget && (
@@ -1249,9 +1358,18 @@ export default function StaffHiringPanel({
             <div className="rounded-xl bg-md-success-container/30 border border-md-success/30 p-3 text-xs flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-md-success shrink-0 mt-0.5" />
               <div>
-                Converting <strong>{hiringTarget.fullName}</strong> ({hiringTarget.applicationNo}) into an active staff profile will carry over their photo, personal details,{" "}
-                <strong>{hiringTarget.educationHistory.length} education record(s)</strong>, and{" "}
-                <strong>{hiringTarget.experienceHistory.length} experience record(s)</strong>.
+                {canApproveHr ? (
+                  <>
+                    Approving <strong>{hiringTarget.fullName}</strong> ({hiringTarget.applicationNo}) will activate their staff profile with{" "}
+                    <strong>{hiringTarget.educationHistory.length} education record(s)</strong>,{" "}
+                    <strong>{hiringTarget.experienceHistory.length} experience record(s)</strong>, and their salary package.
+                  </>
+                ) : (
+                  <>
+                    Submitting <strong>{hiringTarget.fullName}</strong> ({hiringTarget.applicationNo}) sends the proposed role, salary package, and requested portal access to the{" "}
+                    <strong>School Owner</strong> to approve or reject.
+                  </>
+                )}
               </div>
             </div>
 
@@ -1356,7 +1474,7 @@ export default function StaffHiringPanel({
                 value={hireDraft.salary}
                 components={components}
                 onChange={(salary) => setHireDraft({ ...hireDraft, salary })}
-                title="Final Appointment Salary Package"
+                title={canApproveHr ? "Final Appointment Salary Package" : "Proposed Monthly Salary Package (for Owner Review)"}
               />
             ) : (
               <p className="text-xs text-md-on-surface-variant rounded-xl bg-md-surface-container-low p-3">
@@ -1364,16 +1482,143 @@ export default function StaffHiringPanel({
               </p>
             )}
 
+            {/* Portal Login Request (HR) or Provisioning (Owner) */}
+            {!canApproveHr ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-md-surface-container-low p-3">
+                <label className="block text-xs space-y-1">
+                  <span className="text-md-on-surface-variant">Requested school login role (optional)</span>
+                  <select
+                    value={hireDraft.requestedLoginRole}
+                    onChange={(e) => setHireDraft({ ...hireDraft, requestedLoginRole: e.target.value as StaffLoginRole | "" })}
+                    className={`${inputClass} w-full`}
+                  >
+                    <option value="">No portal login needed</option>
+                    <option value="TEACHER">Teacher login</option>
+                    <option value="PRINCIPAL">Principal login</option>
+                    <option value="ACCOUNTANT">Accountant login</option>
+                  </select>
+                </label>
+                {hireDraft.requestedLoginRole && (
+                  <label className="block text-xs space-y-1">
+                    <span className="text-md-on-surface-variant">Suggested username</span>
+                    <input
+                      value={hireDraft.requestedUsername}
+                      maxLength={40}
+                      onChange={(e) => setHireDraft({ ...hireDraft, requestedUsername: e.target.value })}
+                      className={`${inputClass} w-full font-mono`}
+                    />
+                  </label>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3 rounded-xl border border-md-outline-variant/60 p-3">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={provisionLogin}
+                    onChange={(e) => setProvisionLogin(e.target.checked)}
+                  />
+                  Provision a school portal login upon hiring approval
+                </label>
+                {provisionLogin && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <label className="block text-xs space-y-1">
+                      <span className="text-md-on-surface-variant">Portal role</span>
+                      <select
+                        value={loginDraft.role}
+                        onChange={(e) => setLoginDraft({ ...loginDraft, role: e.target.value as StaffLoginRole })}
+                        className={`${inputClass} w-full`}
+                      >
+                        <option value="TEACHER">Teacher</option>
+                        <option value="PRINCIPAL">Principal</option>
+                        <option value="ACCOUNTANT">Accountant</option>
+                      </select>
+                    </label>
+                    <label className="block text-xs space-y-1">
+                      <span className="text-md-on-surface-variant">Username *</span>
+                      <input
+                        required
+                        value={loginDraft.username}
+                        onChange={(e) => setLoginDraft({ ...loginDraft, username: e.target.value })}
+                        className={`${inputClass} w-full font-mono`}
+                      />
+                    </label>
+                    <label className="block text-xs space-y-1">
+                      <span className="text-md-on-surface-variant">Email *</span>
+                      <input
+                        required
+                        type="email"
+                        value={loginDraft.email}
+                        onChange={(e) => setLoginDraft({ ...loginDraft, email: e.target.value })}
+                        className={`${inputClass} w-full`}
+                      />
+                    </label>
+                    <label className="block text-xs space-y-1">
+                      <span className="text-md-on-surface-variant">Temporary password (min 8) *</span>
+                      <input
+                        required
+                        minLength={8}
+                        type="password"
+                        value={loginDraft.password}
+                        onChange={(e) => setLoginDraft({ ...loginDraft, password: e.target.value })}
+                        className={`${inputClass} w-full`}
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="text" onClick={() => setHiringTarget(null)} disabled={busy}>
                 Cancel
               </Button>
-              <Button type="submit" variant="filled" disabled={busy} icon={<UserCheck className="w-4 h-4" />}>
-                {busy ? "Onboarding…" : "Confirm Hire & Onboard"}
+              <Button
+                type="submit"
+                variant="filled"
+                disabled={busy}
+                icon={canApproveHr ? <UserCheck className="w-4 h-4" /> : <Send className="w-4 h-4" />}
+              >
+                {busy
+                  ? "Processing…"
+                  : canApproveHr
+                  ? "Approve & Onboard Staff"
+                  : "Submit for Owner Approval"}
               </Button>
             </div>
           </form>
         )}
+      </HrModal>
+
+      {/* Owner Reject Application Modal */}
+      <HrModal
+        open={Boolean(rejectTarget)}
+        onClose={() => !busy && setRejectTarget(null)}
+        title={rejectTarget ? `Reject Application · ${rejectTarget.fullName}` : ""}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={confirmOwnerReject} className="space-y-4">
+          <label className="block text-xs space-y-1">
+            <span className="text-md-on-surface-variant">Reason for rejection *</span>
+            <textarea
+              required
+              rows={3}
+              maxLength={400}
+              value={rejectReason}
+              placeholder="Explain why this hiring request is rejected…"
+              onChange={(e) => setRejectReason(e.target.value)}
+              className={`${inputClass} w-full`}
+            />
+          </label>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="text" onClick={() => setRejectTarget(null)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="filled" disabled={busy}>
+              {busy ? "Rejecting…" : "Reject Application"}
+            </Button>
+          </div>
+        </form>
       </HrModal>
     </div>
   );

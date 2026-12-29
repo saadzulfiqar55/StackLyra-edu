@@ -4,21 +4,24 @@ import React, { useMemo, useState } from "react";
 import {
   Briefcase,
   Building2,
+  CheckCircle2,
   Eye,
   FileDown,
   GraduationCap,
   Pencil,
   Plus,
   Search,
+  ShieldAlert,
   Trash2,
   User,
-  UserPlus,
   Users,
   Wallet,
+  XCircle,
 } from "lucide-react";
 import { Button, Card, EmptyState, StatusChip } from "@/components/ui/m3";
 import { withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
 import {
+  APPROVAL_STATUS_LABEL,
   CATEGORY_LABEL,
   DEPARTMENT_PRESETS,
   DESIGNATION_PRESETS,
@@ -31,6 +34,7 @@ import {
   staffApi,
   toRupeeInput,
   todayIso,
+  type ApprovalStatus,
   type EmploymentType,
   type PaymentMode,
   type StaffCategory,
@@ -38,6 +42,7 @@ import {
   type StaffEducationEntry,
   type StaffExperienceEntry,
   type StaffGender,
+  type StaffLoginRole,
   type StaffMember,
   type StaffShift,
 } from "./staff-api";
@@ -78,6 +83,8 @@ interface ProfileDraft {
   contractEndDate: string;
   leaveDate: string;
   status: "ACTIVE" | "LEFT";
+  requestedLoginRole: StaffLoginRole | "";
+  requestedUsername: string;
   userId: string;
   notes: string;
 }
@@ -110,6 +117,8 @@ const emptyProfile = (): ProfileDraft => ({
   contractEndDate: "",
   leaveDate: "",
   status: "ACTIVE",
+  requestedLoginRole: "",
+  requestedUsername: "",
   userId: "",
   notes: "",
 });
@@ -132,6 +141,7 @@ export default function StaffDirectoryPanel({
   directory,
   school,
   canManageStaff,
+  canApproveHr,
   canManagePayroll,
   onReload,
   onNotify,
@@ -139,6 +149,7 @@ export default function StaffDirectoryPanel({
   directory: StaffDirectory | null;
   school: PdfSchoolInfo;
   canManageStaff: boolean;
+  canApproveHr: boolean;
   canManagePayroll: boolean;
   onReload: () => Promise<void>;
   onNotify: (msg: string) => void;
@@ -146,7 +157,7 @@ export default function StaffDirectoryPanel({
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<"ALL" | StaffCategory>("ALL");
   const [departmentFilter, setDepartmentFilter] = useState<string>("ALL");
-  const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "LEFT" | "ALL">("ACTIVE");
+  const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "LEFT" | "PENDING" | "REJECTED" | "ALL">("ACTIVE");
   const [busy, setBusy] = useState(false);
 
   const [viewing, setViewing] = useState<StaffMember | null>(null);
@@ -154,6 +165,17 @@ export default function StaffDirectoryPanel({
   const [draft, setDraft] = useState<ProfileDraft>(emptyProfile);
   const [includeInitialSalary, setIncludeInitialSalary] = useState(false);
   const [initialSalary, setInitialSalary] = useState<SalaryPackageDraft>(emptySalaryDraft);
+
+  const [approvalTarget, setApprovalTarget] = useState<StaffMember | null>(null);
+  const [approvalDecision, setApprovalDecision] = useState<"APPROVE" | "REJECT">("APPROVE");
+  const [approvalReason, setApprovalReason] = useState("");
+  const [provisionLogin, setProvisionLogin] = useState(false);
+  const [loginDraft, setLoginDraft] = useState<{ username: string; email: string; role: StaffLoginRole; password: string }>({
+    username: "",
+    email: "",
+    role: "TEACHER",
+    password: "",
+  });
 
   const [salaryFor, setSalaryFor] = useState<StaffMember | null>(null);
   const [salDraft, setSalDraft] = useState<SalaryPackageDraft>(emptySalaryDraft);
@@ -167,7 +189,10 @@ export default function StaffDirectoryPanel({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (directory?.staff ?? []).filter((s) => {
-      if (statusFilter !== "ALL" && s.status !== statusFilter) return false;
+      if (statusFilter === "PENDING" && s.approvalStatus !== "PENDING_APPROVAL") return false;
+      if (statusFilter === "REJECTED" && s.approvalStatus !== "REJECTED") return false;
+      if (statusFilter === "ACTIVE" && (s.status !== "ACTIVE" || s.approvalStatus === "REJECTED")) return false;
+      if (statusFilter === "LEFT" && s.status !== "LEFT") return false;
       if (categoryFilter !== "ALL" && s.staffCategory !== categoryFilter) return false;
       if (departmentFilter !== "ALL") {
         const d = s.department.trim() || "Unassigned";
@@ -223,11 +248,62 @@ export default function StaffDirectoryPanel({
       contractEndDate: s.contractEndDate ?? "",
       leaveDate: s.leaveDate ?? "",
       status: s.status,
+      requestedLoginRole: s.requestedLoginRole ?? "",
+      requestedUsername: s.requestedUsername ?? "",
       userId: s.userId ?? "",
       notes: s.notes,
     });
     setIncludeInitialSalary(false);
     setEditing(s);
+  }
+
+  function openApprovalModal(s: StaffMember, mode: "APPROVE" | "REJECT") {
+    setApprovalTarget(s);
+    setApprovalDecision(mode);
+    setApprovalReason("");
+    const wantsLogin = Boolean(s.requestedLoginRole) && !s.userId;
+    setProvisionLogin(wantsLogin);
+    setLoginDraft({
+      username: s.requestedUsername || s.fullName.toLowerCase().replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "").slice(0, 32),
+      email: s.email || "",
+      role: s.requestedLoginRole || "TEACHER",
+      password: "",
+    });
+  }
+
+  async function submitApproval(e: React.FormEvent) {
+    e.preventDefault();
+    if (!approvalTarget) return;
+    setBusy(true);
+    try {
+      const payload: Record<string, unknown> = {
+        decision: approvalDecision,
+        reason: approvalReason.trim() || undefined,
+      };
+      if (approvalDecision === "APPROVE" && provisionLogin && !approvalTarget.userId) {
+        payload.createLogin = {
+          username: loginDraft.username.trim(),
+          email: loginDraft.email.trim(),
+          role: loginDraft.role,
+          password: loginDraft.password,
+        };
+      }
+      const res = await staffApi<{ provisionedLogin: { username: string; role: string } | null }>(
+        `/api/tenant/staff/${approvalTarget.id}/approval`,
+        { method: "POST", json: payload }
+      );
+      onNotify(
+        approvalDecision === "APPROVE"
+          ? `Approved ${approvalTarget.fullName}${res.provisionedLogin ? ` and created ${res.provisionedLogin.role} login @${res.provisionedLogin.username}` : ""}.`
+          : `Rejected ${approvalTarget.fullName}.`
+      );
+      setApprovalTarget(null);
+      await onReload();
+    } catch (err) {
+      onNotify((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
 
   function openSalary(s: StaffMember) {
@@ -296,7 +372,9 @@ export default function StaffDirectoryPanel({
         contractEndDate: draft.contractEndDate || null,
         leaveDate: draft.leaveDate || null,
         status: draft.status,
-        userId: draft.userId || null,
+        requestedLoginRole: draft.requestedLoginRole || null,
+        requestedUsername: draft.requestedUsername.trim().toLowerCase(),
+        userId: canApproveHr ? draft.userId || null : undefined,
         notes: draft.notes.trim(),
       };
 
@@ -308,7 +386,11 @@ export default function StaffDirectoryPanel({
           }
         }
         await staffApi("/api/tenant/staff", { method: "POST", json: body });
-        onNotify(`Added ${draft.fullName.trim()} to the staff directory.`);
+        onNotify(
+          canApproveHr
+            ? `Added and approved ${draft.fullName.trim()} in the staff directory.`
+            : `Submitted ${draft.fullName.trim()} for School Owner approval.`
+        );
       } else if (editing) {
         await staffApi(`/api/tenant/staff/${editing.id}`, { method: "PATCH", json: body });
         onNotify(`Updated ${draft.fullName.trim()}'s HR profile.`);
@@ -331,23 +413,6 @@ export default function StaffDirectoryPanel({
       await staffApi(`/api/tenant/staff/${salaryFor.id}/salary`, { method: "PUT", json: payload });
       onNotify(`Saved salary package for ${salaryFor.fullName}.`);
       setSalaryFor(null);
-      await onReload();
-    } catch (err) {
-      onNotify((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function importLogins() {
-    setBusy(true);
-    try {
-      const res = await staffApi<{ created: number }>("/api/tenant/staff/import-logins", { method: "POST" });
-      onNotify(
-        res.created
-          ? `Created ${res.created} staff profile(s) from existing logins.`
-          : "All active logins already have staff profiles."
-      );
       await onReload();
     } catch (err) {
       onNotify((err as Error).message);
@@ -472,7 +537,7 @@ export default function StaffDirectoryPanel({
             </div>
             <div className="mt-1 text-2xl font-bold tabular-nums">{hrSummary.active}</div>
             <div className="text-[11px] text-md-on-surface-variant">
-              {hrSummary.left > 0 ? `${hrSummary.left} left · ` : ""}
+              {hrSummary.pendingApproval > 0 ? `${hrSummary.pendingApproval} pending Owner · ` : ""}
               {hrSummary.probation} probation
             </div>
           </button>
@@ -552,6 +617,26 @@ export default function StaffDirectoryPanel({
         </div>
       )}
 
+      {/* Pending Owner Approval Alert Banner */}
+      {hrSummary && hrSummary.pendingApproval > 0 && (
+        <Card className="bg-md-warning-container/30 border-md-warning/40 flex flex-wrap items-center justify-between gap-3 py-3">
+          <div className="flex items-center gap-2.5 text-xs">
+            <ShieldAlert className="w-4 h-4 text-md-warning shrink-0" />
+            <span>
+              <strong>{hrSummary.pendingApproval}</strong> staff profile(s) submitted by HR are awaiting{" "}
+              <strong>School Owner approval</strong> before entering attendance or payroll.
+            </span>
+          </div>
+          <Button
+            variant="tonal"
+            size="sm"
+            onClick={() => setStatusFilter("PENDING")}
+          >
+            Review pending ({hrSummary.pendingApproval})
+          </Button>
+        </Card>
+      )}
+
       {/* Department Org Structure Chips */}
       {departments.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -609,11 +694,13 @@ export default function StaffDirectoryPanel({
             </select>
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as "ACTIVE" | "LEFT" | "ALL")}
+              onChange={(e) => setStatusFilter(e.target.value as "ACTIVE" | "LEFT" | "PENDING" | "REJECTED" | "ALL")}
               aria-label="Filter by employment status"
               className={inputClass}
             >
               <option value="ACTIVE">Active</option>
+              <option value="PENDING">Pending Owner Approval</option>
+              <option value="REJECTED">Rejected</option>
               <option value="LEFT">Left</option>
               <option value="ALL">All statuses</option>
             </select>
@@ -651,14 +738,9 @@ export default function StaffDirectoryPanel({
               Directory PDF
             </Button>
             {canManageStaff && (
-              <>
-                <Button variant="outlined" size="sm" disabled={busy} icon={<UserPlus className="w-4 h-4" />} onClick={importLogins}>
-                  Import logins
-                </Button>
-                <Button variant="filled" size="sm" icon={<Plus className="w-4 h-4" />} onClick={openNew}>
-                  Add / Hire staff
-                </Button>
-              </>
+              <Button variant="filled" size="sm" icon={<Plus className="w-4 h-4" />} onClick={openNew}>
+                {canApproveHr ? "Add / Hire staff" : "Submit new staff"}
+              </Button>
             )}
           </div>
         </div>
@@ -754,13 +836,47 @@ export default function StaffDirectoryPanel({
                         </td>
                       )}
                       <td className="py-2.5 px-3">
-                        <StatusChip
-                          label={s.status === "ACTIVE" ? "Active" : "Left"}
-                          variant={s.status === "ACTIVE" ? "success" : "neutral"}
-                        />
+                        <div className="flex flex-col gap-1 items-start">
+                          {s.approvalStatus !== "APPROVED" ? (
+                            <StatusChip
+                              label={APPROVAL_STATUS_LABEL[s.approvalStatus]}
+                              variant={s.approvalStatus === "PENDING_APPROVAL" ? "warning" : "error"}
+                            />
+                          ) : (
+                            <StatusChip
+                              label={s.status === "ACTIVE" ? "Active" : "Left"}
+                              variant={s.status === "ACTIVE" ? "success" : "neutral"}
+                            />
+                          )}
+                          {s.approvalStatus === "REJECTED" && s.rejectionReason && (
+                            <span className="text-[11px] text-md-error max-w-[160px] truncate" title={s.rejectionReason}>
+                              {s.rejectionReason}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2.5 px-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          {canApproveHr && s.approvalStatus === "PENDING_APPROVAL" && (
+                            <>
+                              <Button
+                                variant="filled"
+                                size="sm"
+                                icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                                onClick={() => openApprovalModal(s, "APPROVE")}
+                              >
+                                Approve
+                              </Button>
+                              <Button
+                                variant="outlined"
+                                size="sm"
+                                icon={<XCircle className="w-3.5 h-3.5" />}
+                                onClick={() => openApprovalModal(s, "REJECT")}
+                              >
+                                Reject
+                              </Button>
+                            </>
+                          )}
                           <Button variant="text" size="sm" icon={<Eye className="w-3.5 h-3.5" />} onClick={() => setViewing(s)}>
                             Profile
                           </Button>
@@ -1198,20 +1314,47 @@ export default function StaffDirectoryPanel({
                 />
               </label>
               <label className="block text-xs space-y-1">
-                <span className="text-md-on-surface-variant">Linked login (optional)</span>
+                <span className="text-md-on-surface-variant">Requested portal access (Owner provisions)</span>
                 <select
-                  value={draft.userId}
-                  onChange={(e) => setDraft({ ...draft, userId: e.target.value })}
+                  value={draft.requestedLoginRole}
+                  onChange={(e) => setDraft({ ...draft, requestedLoginRole: e.target.value as StaffLoginRole | "" })}
                   className={`${inputClass} w-full`}
                 >
-                  <option value="">No linked login</option>
-                  {directory.loginUsers.map((u) => (
-                    <option key={u.id} value={u.id} disabled={linkedUsers.has(u.id)}>
-                      {u.fullName} (@{u.username}, {u.role})
-                    </option>
-                  ))}
+                  <option value="">No portal login needed</option>
+                  <option value="TEACHER">Teacher login</option>
+                  <option value="PRINCIPAL">Principal login</option>
+                  <option value="ACCOUNTANT">Accountant login</option>
                 </select>
               </label>
+              {draft.requestedLoginRole && (
+                <label className="block text-xs space-y-1">
+                  <span className="text-md-on-surface-variant">Preferred username</span>
+                  <input
+                    value={draft.requestedUsername}
+                    maxLength={40}
+                    placeholder="e.g. ayesha.physics"
+                    onChange={(e) => setDraft({ ...draft, requestedUsername: e.target.value })}
+                    className={`${inputClass} w-full font-mono`}
+                  />
+                </label>
+              )}
+              {canApproveHr && directory.loginUsers.length > 0 && (
+                <label className="block text-xs space-y-1">
+                  <span className="text-md-on-surface-variant">Link existing login (Owner only)</span>
+                  <select
+                    value={draft.userId}
+                    onChange={(e) => setDraft({ ...draft, userId: e.target.value })}
+                    className={`${inputClass} w-full`}
+                  >
+                    <option value="">No linked login</option>
+                    {directory.loginUsers.map((u) => (
+                      <option key={u.id} value={u.id} disabled={linkedUsers.has(u.id)}>
+                        {u.fullName} (@{u.username}, {u.role})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="block text-xs space-y-1">
                 <span className="text-md-on-surface-variant">Emergency contact name</span>
                 <input
@@ -1394,6 +1537,124 @@ export default function StaffDirectoryPanel({
             </Button>
           </div>
         </form>
+      </HrModal>
+
+      {/* Owner Approval / Rejection Modal */}
+      <HrModal
+        open={Boolean(approvalTarget)}
+        onClose={() => !busy && setApprovalTarget(null)}
+        title={
+          approvalTarget
+            ? `${approvalDecision === "APPROVE" ? "Approve" : "Reject"} Staff · ${approvalTarget.fullName}`
+            : ""
+        }
+        maxWidth="max-w-lg"
+      >
+        {approvalTarget && (
+          <form onSubmit={submitApproval} className="space-y-4">
+            <div className="rounded-xl bg-md-surface-container-low p-3 text-xs space-y-1">
+              <div className="font-semibold">
+                {approvalTarget.fullName} ({approvalTarget.employeeCode})
+              </div>
+              <div className="text-md-on-surface-variant">
+                {CATEGORY_LABEL[approvalTarget.staffCategory]} · {approvalTarget.designation || "—"} ·{" "}
+                {approvalTarget.department || "—"}
+              </div>
+              {approvalTarget.highestQualification && (
+                <div className="text-md-on-surface-variant">
+                  {approvalTarget.highestQualification} · {approvalTarget.experienceYears} yr exp
+                </div>
+              )}
+            </div>
+
+            {approvalDecision === "APPROVE" ? (
+              !approvalTarget.userId && (
+                <div className="space-y-3 rounded-xl border border-md-outline-variant/60 p-3">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={provisionLogin}
+                      onChange={(e) => setProvisionLogin(e.target.checked)}
+                    />
+                    Also create a school portal login for this staff member
+                  </label>
+                  {provisionLogin && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <label className="block text-xs space-y-1">
+                        <span className="text-md-on-surface-variant">Portal role</span>
+                        <select
+                          value={loginDraft.role}
+                          onChange={(e) => setLoginDraft({ ...loginDraft, role: e.target.value as StaffLoginRole })}
+                          className={`${inputClass} w-full`}
+                        >
+                          <option value="TEACHER">Teacher</option>
+                          <option value="PRINCIPAL">Principal</option>
+                          <option value="ACCOUNTANT">Accountant</option>
+                        </select>
+                      </label>
+                      <label className="block text-xs space-y-1">
+                        <span className="text-md-on-surface-variant">Username *</span>
+                        <input
+                          required
+                          value={loginDraft.username}
+                          onChange={(e) => setLoginDraft({ ...loginDraft, username: e.target.value })}
+                          className={`${inputClass} w-full font-mono`}
+                        />
+                      </label>
+                      <label className="block text-xs space-y-1">
+                        <span className="text-md-on-surface-variant">Email *</span>
+                        <input
+                          required
+                          type="email"
+                          value={loginDraft.email}
+                          onChange={(e) => setLoginDraft({ ...loginDraft, email: e.target.value })}
+                          className={`${inputClass} w-full`}
+                        />
+                      </label>
+                      <label className="block text-xs space-y-1">
+                        <span className="text-md-on-surface-variant">Temporary password (min 8) *</span>
+                        <input
+                          required
+                          minLength={8}
+                          type="password"
+                          value={loginDraft.password}
+                          onChange={(e) => setLoginDraft({ ...loginDraft, password: e.target.value })}
+                          className={`${inputClass} w-full`}
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )
+            ) : (
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Reason for rejection *</span>
+                <textarea
+                  required
+                  rows={3}
+                  maxLength={400}
+                  value={approvalReason}
+                  placeholder="Explain why HR's request is rejected…"
+                  onChange={(e) => setApprovalReason(e.target.value)}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="text" onClick={() => setApprovalTarget(null)} disabled={busy}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="filled" disabled={busy}>
+                {busy
+                  ? "Saving…"
+                  : approvalDecision === "APPROVE"
+                  ? "Approve Staff Member"
+                  : "Reject Staff Member"}
+              </Button>
+            </div>
+          </form>
+        )}
       </HrModal>
     </div>
   );

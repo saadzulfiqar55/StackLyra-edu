@@ -422,9 +422,19 @@ export default function EduWorkspaceShell({
   const permittedNavItems = useMemo(() => {
     if (!data) return [];
     return EDU_NAV_ITEMS.filter(
-      (n) => !n.permission || hasTenantPermission(data.actor.role, n.permission)
+      (n) =>
+        !n.excludeRoles?.includes(data.actor.role) &&
+        (!n.permission || hasTenantPermission(data.actor.role, n.permission))
     );
   }, [data]);
+
+  // Keep the active tab within the actor's permitted views (e.g. HR lands directly on Staff & HR).
+  useEffect(() => {
+    if (!data || permittedNavItems.length === 0) return;
+    if (!permittedNavItems.some((n) => n.key === tab)) {
+      setTab(permittedNavItems[0].key);
+    }
+  }, [data, permittedNavItems, tab]);
 
   // Views call this to jump between tabs; never open a tab the role can't use.
   const navigateTo = useCallback(
@@ -652,6 +662,18 @@ export default function EduWorkspaceShell({
                       Mark daily attendance
                     </button>
                   )}
+                  {hasTenantPermission(data.actor.role, "staff:manage") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab("staff");
+                        setCreateMenuOpen(false);
+                      }}
+                      className="w-full px-4 py-2.5 text-left rounded-xl hover:bg-md-surface-container-low text-md-on-surface"
+                    >
+                      Staff &amp; HR / Hiring
+                    </button>
+                  )}
                   {hasTenantPermission(data.actor.role, "users:manage") && (
                     <button
                       type="button"
@@ -661,7 +683,7 @@ export default function EduWorkspaceShell({
                       }}
                       className="w-full px-4 py-2.5 text-left rounded-xl hover:bg-md-surface-container-low text-md-on-surface"
                     >
-                      New teacher / bulk faculty
+                      Add HR manager login
                     </button>
                   )}
                 </div>

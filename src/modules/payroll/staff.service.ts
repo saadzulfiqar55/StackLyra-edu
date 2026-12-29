@@ -8,6 +8,7 @@ import {
   staffMembers,
   staffSalaryItems,
   payslips,
+  type ApprovalStatus,
   type EmploymentType,
   type SalaryComponentKind,
   type SalaryPaymentMode,
@@ -16,15 +17,18 @@ import {
   type StaffEducationEntry,
   type StaffExperienceEntry,
   type StaffGender,
+  type StaffLoginRole,
   type StaffShift,
   type StaffStatus,
 } from "@/db/schema/payroll";
 import { users } from "@/db/schema/tenant";
+import { hasTenantPermission } from "@/core/auth/permissions";
 import type { AuthenticatedTenantActor } from "@/core/auth/session";
 import { appendTenantAuditLog } from "@/core/db/audit";
 import { DomainError } from "@/core/db/http-errors";
 import { nextEmployeeCodes } from "@/core/db/sequences";
-import { assertStaffQuota } from "@/core/saas/entitlements";
+import { assertStaffLoginQuota, assertStaffQuota } from "@/core/saas/entitlements";
+import { SisService } from "@/modules/sis/sis.service";
 import { schoolTodayIso } from "@/core/time";
 import { AccountingService } from "@/modules/accounting/accounting.service";
 import { daysInMonth } from "./payslip-calc";
@@ -85,12 +89,79 @@ export interface StaffInput {
   joinDate?: string | null;
   leaveDate?: string | null;
   status?: StaffStatus;
+  requestedLoginRole?: StaffLoginRole | null;
+  requestedUsername?: string;
   userId?: string | null;
   salaryPaymentMode?: SalaryPaymentMode;
   bankName?: string;
   bankAccount?: string;
   notes?: string;
   salaryPackage?: StaffSalaryPackageInput;
+}
+
+export interface ProvisionStaffLoginInput {
+  username: string;
+  email: string;
+  role: StaffLoginRole;
+  passwordHash: string;
+}
+
+export async function provisionAndLinkStaffLogin(
+  tx: DbTransaction,
+  tenantId: string,
+  staffId: string,
+  staffFullName: string,
+  staffPhone: string,
+  login: ProvisionStaffLoginInput,
+  actor: AuthenticatedTenantActor
+) {
+  await assertStaffLoginQuota(tx, tenantId, 1);
+  const normalizedUsername = login.username.trim().toLowerCase();
+  const [dup] = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.tenantId, tenantId), eq(users.username, normalizedUsername)))
+    .limit(1);
+  if (dup) {
+    throw new DomainError(
+      "USERNAME_TAKEN",
+      409,
+      `Username "${normalizedUsername}" already exists in this school.`
+    );
+  }
+  const campusId = actor.campusId || (await SisService.getPrimaryCampusId(tx, tenantId));
+  const [createdUser] = await tx
+    .insert(users)
+    .values({
+      tenantId,
+      campusId,
+      username: normalizedUsername,
+      email: login.email.trim().toLowerCase(),
+      fullName: staffFullName,
+      phone: staffPhone,
+      passwordHash: login.passwordHash,
+      role: login.role,
+      isActive: true,
+    })
+    .returning({ id: users.id, username: users.username, role: users.role });
+
+  await tx
+    .update(staffMembers)
+    .set({ userId: createdUser.id, updatedAt: new Date() })
+    .where(and(eq(staffMembers.tenantId, tenantId), eq(staffMembers.id, staffId)));
+
+  await appendTenantAuditLog(tx, {
+    tenantId,
+    actorUserId: actor.id,
+    actorName: actor.fullName,
+    actorRole: actor.role,
+    module: "USERS",
+    action: "PROVISION_STAFF_LOGIN",
+    entityType: "User",
+    entityId: createdUser.id,
+    summary: `Owner approved and provisioned ${createdUser.role} login "${createdUser.username}" for ${staffFullName}.`,
+  });
+  return createdUser;
 }
 
 export function sanitizeEducationHistory(entries?: StaffEducationEntry[]): StaffEducationEntry[] {
@@ -280,7 +351,7 @@ export const StaffService = {
           outstanding: sql<number>`SUM(${staffAdvances.amountMinor} - ${staffAdvances.recoveredMinor})::bigint`,
         })
         .from(staffAdvances)
-        .where(eq(staffAdvances.tenantId, tenantId))
+        .where(and(eq(staffAdvances.tenantId, tenantId), eq(staffAdvances.approvalStatus, "APPROVED")))
         .groupBy(staffAdvances.staffId);
       outstandingByStaff = new Map(adv.map((a) => [a.staffId, Number(a.outstanding)]));
       components = await tx
@@ -321,6 +392,11 @@ export const StaffService = {
         joinDate: staff.joinDate,
         leaveDate: staff.leaveDate,
         status: staff.status,
+        approvalStatus: staff.approvalStatus,
+        approvedAt: staff.approvedAt ? staff.approvedAt.toISOString() : null,
+        rejectionReason: staff.rejectionReason,
+        requestedLoginRole: staff.requestedLoginRole,
+        requestedUsername: staff.requestedUsername,
         notes: staff.notes,
         userId: staff.userId,
         login: staff.userId ? { username: loginUsername, role: loginRole, isActive: loginActive } : null,
@@ -342,6 +418,7 @@ export const StaffService = {
     const deptMap = new Map<string, { name: string; count: number; teaching: number; admin: number; support: number }>();
     let activeCount = 0;
     let leftCount = 0;
+    let pendingApprovalCount = 0;
     let teachingCount = 0;
     let adminCount = 0;
     let supportCount = 0;
@@ -350,7 +427,10 @@ export const StaffService = {
     let monthlyPayrollMinor = 0;
 
     for (const s of staffList) {
-      if (s.status === "ACTIVE") {
+      if (s.approvalStatus === "PENDING_APPROVAL") {
+        pendingApprovalCount++;
+      }
+      if (s.status === "ACTIVE" && s.approvalStatus === "APPROVED") {
         activeCount++;
         if (s.staffCategory === "TEACHING") teachingCount++;
         else if (s.staffCategory === "ADMIN") adminCount++;
@@ -371,7 +451,7 @@ export const StaffService = {
             .reduce((sum, i) => sum + i.amountMinor, 0);
           monthlyPayrollMinor += s.salary.basicMinor + earnings;
         }
-      } else {
+      } else if (s.status === "LEFT") {
         leftCount++;
       }
     }
@@ -382,6 +462,7 @@ export const StaffService = {
         total: staffList.length,
         active: activeCount,
         left: leftCount,
+        pendingApproval: pendingApprovalCount,
         teaching: teachingCount,
         admin: adminCount,
         support: supportCount,
@@ -401,9 +482,11 @@ export const StaffService = {
     tenantId: string,
     input: StaffInput,
     actor: AuthenticatedTenantActor,
-    opts?: { canSetSalary?: boolean }
+    opts?: { canSetSalary?: boolean; createLogin?: ProvisionStaffLoginInput }
   ) {
-    if ((input.status ?? "ACTIVE") === "ACTIVE") {
+    const isOwnerApprover = hasTenantPermission(actor.role, "hr:approve");
+    const approvalStatus: ApprovalStatus = isOwnerApprover ? "APPROVED" : "PENDING_APPROVAL";
+    if ((input.status ?? "ACTIVE") === "ACTIVE" && approvalStatus === "APPROVED") {
       await assertStaffQuota(tx, tenantId, 1);
     }
     if (input.userId) await assertUserLinkable(tx, tenantId, input.userId);
@@ -441,6 +524,11 @@ export const StaffService = {
           joinDate: input.joinDate || null,
           leaveDate: input.leaveDate || null,
           status: input.status ?? "ACTIVE",
+          approvalStatus,
+          approvedByUserId: isOwnerApprover ? actor.id : null,
+          approvedAt: isOwnerApprover ? new Date() : null,
+          requestedLoginRole: input.requestedLoginRole ?? null,
+          requestedUsername: input.requestedUsername?.trim().toLowerCase() ?? "",
           userId: input.userId || null,
           notes: input.notes?.trim() ?? "",
         })
@@ -469,11 +557,114 @@ export const StaffService = {
         );
       }
 
-      await audit(tx, actor, "CREATE_STAFF", "StaffMember", row.id, `Added staff member ${row.fullName} (${row.employeeCode})`);
+      if (isOwnerApprover && opts?.createLogin) {
+        await provisionAndLinkStaffLogin(
+          tx,
+          tenantId,
+          row.id,
+          row.fullName,
+          row.phone,
+          opts.createLogin,
+          actor
+        );
+      }
+
+      await audit(
+        tx,
+        actor,
+        isOwnerApprover ? "CREATE_STAFF" : "SUBMIT_STAFF_FOR_APPROVAL",
+        "StaffMember",
+        row.id,
+        isOwnerApprover
+          ? `Added staff member ${row.fullName} (${row.employeeCode})`
+          : `Submitted staff member ${row.fullName} (${row.employeeCode}) for Owner approval`
+      );
       return row;
     } catch (err) {
       mapUniqueViolation(err);
     }
+  },
+
+  async decideStaffApproval(
+    tx: DbTransaction,
+    tenantId: string,
+    staffId: string,
+    input: {
+      decision: "APPROVE" | "REJECT";
+      reason?: string;
+      createLogin?: ProvisionStaffLoginInput;
+    },
+    actor: AuthenticatedTenantActor
+  ) {
+    const lockRes = await tx.execute<{ id: string }>(sql`
+      SELECT id FROM staff_members
+      WHERE tenant_id = ${tenantId} AND id = ${staffId}
+      FOR UPDATE
+    `);
+    if (!lockRes.rows.length) throw new DomainError("STAFF_NOT_FOUND", 404, "Staff member not found.");
+    const staff = await assertStaff(tx, tenantId, staffId);
+
+    if (input.decision === "APPROVE") {
+      if (staff.approvalStatus !== "APPROVED" && staff.status === "ACTIVE") {
+        await assertStaffQuota(tx, tenantId, 1);
+      }
+      const [row] = await tx
+        .update(staffMembers)
+        .set({
+          approvalStatus: "APPROVED",
+          approvedByUserId: actor.id,
+          approvedAt: new Date(),
+          rejectionReason: "",
+          updatedAt: new Date(),
+        })
+        .where(and(eq(staffMembers.tenantId, tenantId), eq(staffMembers.id, staffId)))
+        .returning();
+
+      let provisionedLogin: { id: string; username: string; role: string } | null = null;
+      if (input.createLogin && !staff.userId) {
+        provisionedLogin = await provisionAndLinkStaffLogin(
+          tx,
+          tenantId,
+          staff.id,
+          staff.fullName,
+          staff.phone,
+          input.createLogin,
+          actor
+        );
+      }
+      await audit(
+        tx,
+        actor,
+        "APPROVE_STAFF",
+        "StaffMember",
+        staffId,
+        `Owner approved staff profile ${row.fullName} (${row.employeeCode})`
+      );
+      return { staff: row, provisionedLogin };
+    }
+
+    const reason = input.reason?.trim() || "Rejected by School Owner";
+    const [row] = await tx
+      .update(staffMembers)
+      .set({
+        approvalStatus: "REJECTED",
+        approvedByUserId: actor.id,
+        approvedAt: new Date(),
+        rejectionReason: reason,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(staffMembers.tenantId, tenantId), eq(staffMembers.id, staffId)))
+      .returning();
+
+    await audit(
+      tx,
+      actor,
+      "REJECT_STAFF",
+      "StaffMember",
+      staffId,
+      `Owner rejected staff profile ${row.fullName} (${row.employeeCode}): ${reason}`
+    );
+    return { staff: row, provisionedLogin: null };
   },
 
   async updateStaff(
@@ -520,6 +711,8 @@ export const StaffService = {
     if (input.experienceHistory !== undefined) patch.experienceHistory = sanitizeExperienceHistory(input.experienceHistory);
     if (input.probationEndDate !== undefined) patch.probationEndDate = input.probationEndDate || null;
     if (input.contractEndDate !== undefined) patch.contractEndDate = input.contractEndDate || null;
+    if (input.requestedLoginRole !== undefined) patch.requestedLoginRole = input.requestedLoginRole || null;
+    if (input.requestedUsername !== undefined) patch.requestedUsername = input.requestedUsername.trim().toLowerCase();
     if (input.joinDate !== undefined) patch.joinDate = input.joinDate || null;
     if (input.leaveDate !== undefined) patch.leaveDate = input.leaveDate || null;
     if (input.status !== undefined) patch.status = input.status;
@@ -728,6 +921,7 @@ export const StaffService = {
       .where(
         and(
           eq(staffMembers.tenantId, tenantId),
+          eq(staffMembers.approvalStatus, "APPROVED"),
           sql`(${staffMembers.status} = 'ACTIVE' OR ${staffMembers.leaveDate} >= ${date})`,
           sql`(${staffMembers.joinDate} IS NULL OR ${staffMembers.joinDate} <= ${date})`
         )
@@ -863,6 +1057,7 @@ export const StaffService = {
       .where(
         and(
           eq(staffMembers.tenantId, tenantId),
+          eq(staffMembers.approvalStatus, "APPROVED"),
           sql`(${staffMembers.status} = 'ACTIVE' OR ${staffMembers.leaveDate} >= ${from})`,
           sql`(${staffMembers.joinDate} IS NULL OR ${staffMembers.joinDate} <= ${to})`
         )
@@ -953,13 +1148,13 @@ export const StaffService = {
     actor: AuthenticatedTenantActor
   ) {
     const staff = await assertStaff(tx, tenantId, input.staffId);
-    if (staff.status !== "ACTIVE") {
-      throw new DomainError("STAFF_NOT_ACTIVE", 409, `${staff.fullName} has left, so an advance can't be issued.`);
+    if (staff.status !== "ACTIVE" || staff.approvalStatus !== "APPROVED") {
+      throw new DomainError("STAFF_NOT_ACTIVE", 409, `${staff.fullName} must be an active approved staff member to receive an advance.`);
     }
     if (input.monthlyInstallmentMinor > input.amountMinor) {
       throw new DomainError("INSTALLMENT_TOO_LARGE", 400, "The monthly instalment can't be more than the advance.");
     }
-    const acct = await getPayrollAccountIds(tx, tenantId);
+    const isOwnerApprover = hasTenantPermission(actor.role, "hr:approve");
     const [row] = await tx
       .insert(staffAdvances)
       .values({
@@ -970,9 +1165,21 @@ export const StaffService = {
         monthlyInstallmentMinor: input.monthlyInstallmentMinor,
         paymentMode: input.paymentMode,
         notes: input.notes?.trim() ?? "",
+        approvalStatus: isOwnerApprover ? "APPROVED" : "PENDING_APPROVAL",
+        approvedByUserId: isOwnerApprover ? actor.id : null,
+        approvedAt: isOwnerApprover ? new Date() : null,
         issuedByUserId: actor.id,
       })
       .returning();
+
+    if (!isOwnerApprover) {
+      await audit(tx, actor, "REQUEST_ADVANCE", "StaffAdvance", row.id, `Requested salary advance for ${staff.fullName} (awaiting Owner approval)`, {
+        amountMinor: input.amountMinor,
+      });
+      return { ...row, journalEntryId: null, voucherNo: null };
+    }
+
+    const acct = await getPayrollAccountIds(tx, tenantId);
     const entry = await AccountingService.postJournalEntry(
       tx,
       {
@@ -1001,6 +1208,77 @@ export const StaffService = {
       amountMinor: input.amountMinor,
     });
     return { ...row, journalEntryId: entry.id, voucherNo: entry.voucherNo };
+  },
+
+  async decideAdvance(
+    tx: DbTransaction,
+    tenantId: string,
+    advanceId: string,
+    input: { decision: "APPROVE" | "REJECT"; reason?: string },
+    actor: AuthenticatedTenantActor
+  ) {
+    const [adv] = await tx
+      .select()
+      .from(staffAdvances)
+      .where(and(eq(staffAdvances.tenantId, tenantId), eq(staffAdvances.id, advanceId)))
+      .for("update")
+      .limit(1);
+    if (!adv) throw new DomainError("ADVANCE_NOT_FOUND", 404, "Staff advance not found.");
+    if (adv.approvalStatus !== "PENDING_APPROVAL") {
+      throw new DomainError("ALREADY_DECIDED", 409, "This advance request has already been decided.");
+    }
+    const staff = await assertStaff(tx, tenantId, adv.staffId);
+
+    if (input.decision === "REJECT") {
+      const reason = input.reason?.trim() || "Rejected by School Owner";
+      const [row] = await tx
+        .update(staffAdvances)
+        .set({
+          approvalStatus: "REJECTED",
+          rejectionReason: reason,
+          approvedByUserId: actor.id,
+          approvedAt: new Date(),
+        })
+        .where(and(eq(staffAdvances.tenantId, tenantId), eq(staffAdvances.id, advanceId)))
+        .returning();
+      await audit(tx, actor, "REJECT_ADVANCE", "StaffAdvance", advanceId, `Owner rejected advance for ${staff.fullName}: ${reason}`);
+      return { advance: row, voucherNo: null };
+    }
+
+    const acct = await getPayrollAccountIds(tx, tenantId);
+    const entry = await AccountingService.postJournalEntry(
+      tx,
+      {
+        tenantId,
+        entryDate: adv.issuedOn,
+        description: `Salary advance to ${staff.fullName} (${staff.employeeCode})`,
+        sourceType: "STAFF_ADVANCE",
+        sourceId: adv.id,
+        lines: [
+          { accountId: acct.advances, debitMinor: adv.amountMinor, creditMinor: 0, memo: staff.fullName },
+          {
+            accountId: adv.paymentMode === "CASH" ? acct.cash : acct.bank,
+            debitMinor: 0,
+            creditMinor: adv.amountMinor,
+            memo: `Advance paid by ${adv.paymentMode === "CASH" ? "cash" : "bank"}`,
+          },
+        ],
+      },
+      actor
+    );
+    const [row] = await tx
+      .update(staffAdvances)
+      .set({
+        approvalStatus: "APPROVED",
+        approvedByUserId: actor.id,
+        approvedAt: new Date(),
+        rejectionReason: "",
+        journalEntryId: entry.id,
+      })
+      .where(and(eq(staffAdvances.tenantId, tenantId), eq(staffAdvances.id, advanceId)))
+      .returning();
+    await audit(tx, actor, "APPROVE_ADVANCE", "StaffAdvance", advanceId, `Owner approved advance for ${staff.fullName} · voucher ${entry.voucherNo}`);
+    return { advance: row, voucherNo: entry.voucherNo };
   },
 };
 

@@ -84,7 +84,32 @@ export const StaffBody = z.object({
   joinDate: isoDate.nullable().optional().or(z.literal("")),
   leaveDate: isoDate.nullable().optional().or(z.literal("")),
   status: z.enum(["ACTIVE", "LEFT"]).optional(),
+  requestedLoginRole: z.enum(["PRINCIPAL", "ACCOUNTANT", "TEACHER"]).nullable().optional(),
+  requestedUsername: z
+    .string()
+    .trim()
+    .max(40)
+    .refine((v) => v === "" || /^[a-zA-Z0-9._-]{3,40}$/.test(v), "Username must be 3-40 letters, digits, ., _ or -.")
+    .optional(),
   userId: z.string().uuid().nullable().optional(),
   notes: z.string().trim().max(1000).optional(),
   salaryPackage: SalaryPackageSchema.optional(),
+});
+
+export const ProvisionStaffLoginSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .min(3)
+    .max(40)
+    .regex(/^[a-zA-Z0-9._-]+$/, "Username may only contain letters, digits, ., _ or -."),
+  email: z.string().trim().email("Enter a valid email address.").max(120),
+  role: z.enum(["PRINCIPAL", "ACCOUNTANT", "TEACHER"]),
+  password: z.string().min(8, "Password must be at least 8 characters.").max(128),
+});
+
+export const StaffApprovalDecisionBody = z.object({
+  decision: z.enum(["APPROVE", "REJECT"]),
+  reason: z.string().trim().max(400).optional(),
+  createLogin: ProvisionStaffLoginSchema.optional(),
 });

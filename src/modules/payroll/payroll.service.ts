@@ -86,11 +86,18 @@ async function loadRun(tx: DbTransaction, tenantId: string, runId: string, lock 
 }
 
 function assertDraft(run: typeof payrollRuns.$inferSelect) {
-  if (run.status !== "DRAFT") {
+  if (run.status === "FINALIZED") {
     throw new DomainError(
       "PAYROLL_FINALIZED",
       409,
       `Payroll for ${periodLabel(run.periodKey)} is finalised. Reopen it to make changes.`
+    );
+  }
+  if (run.status === "PENDING_APPROVAL") {
+    throw new DomainError(
+      "PAYROLL_PENDING_APPROVAL",
+      409,
+      `Payroll for ${periodLabel(run.periodKey)} is awaiting School Owner approval and cannot be edited.`
     );
   }
 }
@@ -115,6 +122,7 @@ async function buildPayslips(
     .where(
       and(
         eq(staffMembers.tenantId, tenantId),
+        eq(staffMembers.approvalStatus, "APPROVED"),
         sql`(${staffMembers.joinDate} IS NULL OR ${staffMembers.joinDate} <= ${to})`,
         sql`(${staffMembers.status} = 'ACTIVE' OR ${staffMembers.leaveDate} >= ${from})`,
         onlyStaffIds ? inArray(staffMembers.id, onlyStaffIds) : undefined
@@ -152,6 +160,7 @@ async function buildPayslips(
       .where(
         and(
           eq(staffAdvances.tenantId, tenantId),
+          eq(staffAdvances.approvalStatus, "APPROVED"),
           inArray(staffAdvances.staffId, staffIds),
           lte(staffAdvances.issuedOn, to),
           sql`${staffAdvances.recoveredMinor} < ${staffAdvances.amountMinor}`
@@ -232,12 +241,15 @@ export const PayrollService = {
       status: string;
       posting_date: string;
       finalized_at: string | null;
+      submitted_at: string | null;
+      rejection_reason: string;
       staff_count: number;
       gross: number;
       net: number;
       paid: number;
     }>(sql`
       SELECT r.id, r.period_key, r.status, r.posting_date::text, r.finalized_at,
+             r.submitted_at, r.rejection_reason,
              COUNT(p.id)::int AS staff_count,
              COALESCE(SUM(p.gross_minor), 0)::bigint AS gross,
              COALESCE(SUM(p.net_minor), 0)::bigint AS net,
@@ -255,6 +267,8 @@ export const PayrollService = {
       status: r.status,
       postingDate: r.posting_date,
       finalizedAt: r.finalized_at,
+      submittedAt: r.submitted_at,
+      rejectionReason: r.rejection_reason ?? "",
       staffCount: Number(r.staff_count),
       grossMinor: Number(r.gross),
       netMinor: Number(r.net),
@@ -456,6 +470,7 @@ export const PayrollService = {
         .where(
           and(
             eq(staffAdvances.tenantId, tenantId),
+            eq(staffAdvances.approvalStatus, "APPROVED"),
             eq(staffAdvances.staffId, slip.staffId),
             lte(staffAdvances.issuedOn, periodEnd)
           )
@@ -529,10 +544,59 @@ export const PayrollService = {
     return { deleted: true };
   },
 
-  /** Posts the month's salary journal and applies advance recoveries. */
-  async finalizeRun(tx: DbTransaction, tenantId: string, runId: string, actor: AuthenticatedTenantActor) {
+  /** HR submits a Draft/Rejected payroll run for School Owner approval. */
+  async submitRun(tx: DbTransaction, tenantId: string, runId: string, actor: AuthenticatedTenantActor) {
     const run = await loadRun(tx, tenantId, runId, true);
     assertDraft(run);
+    const [slip] = await tx
+      .select({ id: payslips.id })
+      .from(payslips)
+      .where(and(eq(payslips.tenantId, tenantId), eq(payslips.runId, runId)))
+      .limit(1);
+    if (!slip) throw new DomainError("EMPTY_PAYROLL", 409, "This payroll run has no payslips.");
+    const [updated] = await tx
+      .update(payrollRuns)
+      .set({
+        status: "PENDING_APPROVAL",
+        submittedAt: new Date(),
+        submittedByUserId: actor.id,
+        rejectionReason: "",
+        updatedAt: new Date(),
+      })
+      .where(and(eq(payrollRuns.tenantId, tenantId), eq(payrollRuns.id, runId)))
+      .returning();
+    await audit(tx, actor, "SUBMIT_PAYROLL_RUN", "PayrollRun", runId, `Submitted payroll for ${periodLabel(run.periodKey)} for Owner approval`);
+    return { run: updated };
+  },
+
+  /** School Owner rejects a submitted payroll run back to HR with a reason. */
+  async rejectRun(tx: DbTransaction, tenantId: string, runId: string, reason: string, actor: AuthenticatedTenantActor) {
+    const run = await loadRun(tx, tenantId, runId, true);
+    if (run.status !== "PENDING_APPROVAL") {
+      throw new DomainError("NOT_PENDING_APPROVAL", 409, "Only payroll runs awaiting approval can be rejected.");
+    }
+    const cleanReason = reason.trim() || "Rejected by School Owner";
+    const [updated] = await tx
+      .update(payrollRuns)
+      .set({
+        status: "REJECTED",
+        rejectionReason: cleanReason,
+        approvedByUserId: actor.id,
+        approvedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(payrollRuns.tenantId, tenantId), eq(payrollRuns.id, runId)))
+      .returning();
+    await audit(tx, actor, "REJECT_PAYROLL_RUN", "PayrollRun", runId, `Owner rejected payroll for ${periodLabel(run.periodKey)}: ${cleanReason}`);
+    return { run: updated };
+  },
+
+  /** Posts the month's salary journal and applies advance recoveries (School Owner approval). */
+  async finalizeRun(tx: DbTransaction, tenantId: string, runId: string, actor: AuthenticatedTenantActor) {
+    const run = await loadRun(tx, tenantId, runId, true);
+    if (run.status === "FINALIZED") {
+      throw new DomainError("PAYROLL_FINALIZED", 409, `Payroll for ${periodLabel(run.periodKey)} is already finalised.`);
+    }
     const slips = await tx
       .select()
       .from(payslips)
@@ -551,6 +615,7 @@ export const PayrollService = {
           .where(
             and(
               eq(staffAdvances.tenantId, tenantId),
+              eq(staffAdvances.approvalStatus, "APPROVED"),
               inArray(staffAdvances.staffId, staffWithRecovery),
               lte(staffAdvances.issuedOn, periodEnd),
               sql`${staffAdvances.recoveredMinor} < ${staffAdvances.amountMinor}`
@@ -626,6 +691,9 @@ export const PayrollService = {
         journalEntryId,
         finalizedAt: new Date(),
         finalizedByUserId: actor.id,
+        approvedByUserId: actor.id,
+        approvedAt: new Date(),
+        rejectionReason: "",
         updatedAt: new Date(),
       })
       .where(and(eq(payrollRuns.tenantId, tenantId), eq(payrollRuns.id, runId)));

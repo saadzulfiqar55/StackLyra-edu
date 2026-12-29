@@ -4,6 +4,9 @@ export { examApi as staffApi, inputClass } from "@/components/exams/exam-api";
 
 export type PaymentMode = "CASH" | "BANK_TRANSFER";
 export type AttendanceStatus = "PRESENT" | "ABSENT" | "LATE" | "HALF_DAY" | "LEAVE";
+export type ApprovalStatus = "PENDING_APPROVAL" | "APPROVED" | "REJECTED";
+export type StaffLoginRole = "PRINCIPAL" | "ACCOUNTANT" | "TEACHER";
+export type OwnerDecision = "PENDING" | "APPROVED" | "REJECTED";
 export type StaffCategory = "TEACHING" | "ADMIN" | "SUPPORT";
 export type EmploymentType = "FULL_TIME" | "PART_TIME" | "CONTRACT" | "VISITING" | "PROBATION";
 export type StaffShift = "MORNING" | "EVENING" | "FLEXIBLE";
@@ -15,6 +18,7 @@ export type HiringStatus =
   | "INTERVIEW"
   | "DEMO_CLASS"
   | "OFFERED"
+  | "PENDING_APPROVAL"
   | "HIRED"
   | "REJECTED";
 
@@ -77,6 +81,11 @@ export interface StaffMember {
   joinDate: string | null;
   leaveDate: string | null;
   status: "ACTIVE" | "LEFT";
+  approvalStatus: ApprovalStatus;
+  approvedAt: string | null;
+  rejectionReason: string;
+  requestedLoginRole: StaffLoginRole | null;
+  requestedUsername: string;
   notes: string;
   userId: string | null;
   login: { username: string | null; role: string | null; isActive: boolean | null } | null;
@@ -94,6 +103,7 @@ export interface HrSummary {
   total: number;
   active: number;
   left: number;
+  pendingApproval: number;
   teaching: number;
   admin: number;
   support: number;
@@ -151,6 +161,11 @@ export interface StaffApplication {
   offeredBankAccount: string;
   source: HiringSource;
   status: HiringStatus;
+  ownerDecision: OwnerDecision;
+  ownerDecidedAt: string | null;
+  ownerDecisionNote: string;
+  requestedLoginRole: StaffLoginRole | null;
+  requestedUsername: string;
   interviewDate: string | null;
   interviewNotes: string;
   notes: string;
@@ -175,9 +190,11 @@ export interface PayrollRunSummary {
   id: string;
   periodKey: string;
   label: string;
-  status: "DRAFT" | "FINALIZED";
+  status: "DRAFT" | "PENDING_APPROVAL" | "FINALIZED" | "REJECTED";
   postingDate: string;
   finalizedAt: string | null;
+  submittedAt?: string | null;
+  rejectionReason?: string;
   staffCount: number;
   grossMinor: number;
   netMinor: number;
@@ -219,10 +236,11 @@ export interface PayrollRunDetail {
     id: string;
     periodKey: string;
     label: string;
-    status: "DRAFT" | "FINALIZED";
+    status: "DRAFT" | "PENDING_APPROVAL" | "FINALIZED" | "REJECTED";
     daysInPeriod: number;
     deductAbsences: boolean;
     postingDate: string;
+    rejectionReason?: string;
   };
   totals: { grossMinor: number; deductionsMinor: number; netMinor: number; paidMinor: number };
   payslips: Payslip[];
@@ -248,6 +266,8 @@ export interface StaffAdvance {
   recoveredMinor: number;
   outstandingMinor: number;
   paymentMode: PaymentMode;
+  approvalStatus: ApprovalStatus;
+  rejectionReason: string;
   notes: string;
 }
 
@@ -277,7 +297,14 @@ export const HIRING_STATUS_LABEL: Record<HiringStatus, string> = {
   INTERVIEW: "Interview",
   DEMO_CLASS: "Demo Class",
   OFFERED: "Offered",
+  PENDING_APPROVAL: "Awaiting Owner",
   HIRED: "Hired",
+  REJECTED: "Rejected",
+};
+
+export const APPROVAL_STATUS_LABEL: Record<ApprovalStatus, string> = {
+  PENDING_APPROVAL: "Pending Owner",
+  APPROVED: "Approved",
   REJECTED: "Rejected",
 };
 

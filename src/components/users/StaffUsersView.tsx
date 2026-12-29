@@ -3,8 +3,10 @@
 import React, { useMemo, useState } from "react";
 import {
   FileSpreadsheet,
+  Info,
   Pencil,
   Search,
+  ShieldCheck,
   Trash2,
   UserPlus,
   X,
@@ -22,16 +24,16 @@ import {
   Switch,
 } from "@/components/ui/m3";
 import { pickField } from "@/lib/csv-import";
-import { canManageRole } from "@/core/auth/permissions";
+import { ROLE_LABELS, canManageRole } from "@/core/auth/permissions";
 import type { TenantRole } from "@/db/schema/tenant";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 
-interface BulkFacultyRow {
+interface BulkHrRow {
   fullName: string;
   username: string;
   email: string;
   phone?: string;
-  role: "PRINCIPAL" | "ACCOUNTANT" | "TEACHER" | "PARENT";
+  role: "HR";
   password: string;
 }
 
@@ -60,7 +62,7 @@ export default function StaffUsersView({
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [role, setRole] = useState<TenantRole>("TEACHER");
+  const [role, setRole] = useState<TenantRole>("HR");
   const [isActive, setIsActive] = useState(true);
   const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
@@ -77,13 +79,13 @@ export default function StaffUsersView({
     });
   }, [data.users, roleFilter, search]);
 
-  function openAdd() {
+  function openAddHr() {
     setEditingUser(null);
     setFullName("");
     setUsername("");
     setEmail("");
     setPhone("");
-    setRole("TEACHER");
+    setRole("HR");
     setIsActive(true);
     setPassword("");
     setModalOpen(true);
@@ -120,7 +122,7 @@ export default function StaffUsersView({
         });
         const json = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) {
-          onNotify(json.error || `Failed to update faculty profile (HTTP ${res.status}).`);
+          onNotify(json.error || `Failed to update login account (HTTP ${res.status}).`);
           return;
         }
         setModalOpen(false);
@@ -135,21 +137,21 @@ export default function StaffUsersView({
             username,
             email,
             phone,
-            role: role === "TENANT_OWNER" ? "PRINCIPAL" : role,
+            role: "HR",
             password,
           }),
         });
         const json = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) {
-          onNotify(json.error || `Failed to create profile (HTTP ${res.status}).`);
+          onNotify(json.error || `Failed to create HR login (HTTP ${res.status}).`);
           return;
         }
         setModalOpen(false);
         await onReload();
-        onNotify("Teacher / faculty profile created.");
+        onNotify("HR Manager login created.");
       }
     } catch {
-      onNotify("Network error while saving faculty profile. Please try again.");
+      onNotify("Network error while saving login account. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -180,8 +182,8 @@ export default function StaffUsersView({
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Teachers, Faculty & Staff"
-        subtitle="Bulk import teachers & staff from Excel/CSV, edit roles, or deactivate accounts"
+        title="Logins & Access"
+        subtitle="Owner-only access control for provisioning HR Manager accounts and managing existing school logins"
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             <Button
@@ -190,19 +192,29 @@ export default function StaffUsersView({
               icon={<FileSpreadsheet className="w-4 h-4" />}
               onClick={() => setShowBulkModal(true)}
             >
-              Bulk Import Faculty
+              Bulk Import HR
             </Button>
             <Button
               variant="filled"
               size="sm"
               icon={<UserPlus className="w-4 h-4" />}
-              onClick={openAdd}
+              onClick={openAddHr}
             >
-              Add Teacher / Staff
+              Add HR Manager
             </Button>
           </div>
         }
       />
+
+      <Card className="bg-md-primary-container/20 border-md-primary/30 flex items-start gap-3">
+        <Info className="w-4 h-4 text-md-primary shrink-0 mt-0.5" />
+        <div className="text-xs text-md-on-surface space-y-0.5">
+          <div className="font-semibold">Owner &amp; HR Governance Structure</div>
+          <p className="text-md-on-surface-variant">
+            Use <strong>Logins &amp; Access</strong> to create <strong>HR Manager</strong> logins. HR Managers only see the <strong>Staff &amp; HR</strong> workspace (Hiring, Directory, Attendance, Payroll, Advances). Teachers, Principals, and Accountants are onboarded by HR under <strong>Staff &amp; HR</strong> and receive logins when approved by the School Owner.
+          </p>
+        </div>
+      </Card>
 
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -210,16 +222,17 @@ export default function StaffUsersView({
             {(
               [
                 "ALL",
+                "HR",
                 "TEACHER",
                 "PRINCIPAL",
                 "ACCOUNTANT",
-                "PARENT",
                 "TENANT_OWNER",
+                "PARENT",
               ] as const
             ).map((r) => (
               <FilterChip
                 key={r}
-                label={r === "TENANT_OWNER" ? "OWNER" : r}
+                label={r === "ALL" ? "All" : ROLE_LABELS[r]}
                 selected={roleFilter === r}
                 onClick={() => setRoleFilter(r)}
               />
@@ -240,8 +253,8 @@ export default function StaffUsersView({
 
         {filteredUsers.length === 0 ? (
           <EmptyState
-            title="No faculty or staff profiles match"
-            subtitle="Import your entire teaching roster from CSV / Excel in one click."
+            title="No login accounts match"
+            subtitle="Add an HR Manager account to delegate staff hiring, attendance, and payroll preparation."
           />
         ) : (
           <div className="overflow-x-auto">
@@ -270,7 +283,10 @@ export default function StaffUsersView({
                       )}
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
-                      <StatusChip label={u.role} variant="primary" />
+                      <StatusChip
+                        label={ROLE_LABELS[u.role] ?? u.role}
+                        variant={u.role === "HR" ? "warning" : u.role === "TENANT_OWNER" ? "success" : "primary"}
+                      />
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
                       <StatusChip
@@ -308,46 +324,27 @@ export default function StaffUsersView({
         )}
       </Card>
 
-      {/* Bulk Import Faculty Modal */}
-      <BulkImportModal<BulkFacultyRow>
+      {/* Bulk Import HR Managers Modal */}
+      <BulkImportModal<BulkHrRow>
         open={showBulkModal}
-        title="Bulk Import Teachers, Faculty & Staff"
-        subtitle="Upload CSV or paste from Excel/Google Sheets (include a unique password of at least 8 characters per staff member)"
-        templateFilename="stacklyra-faculty-template.csv"
-        templateHeaders={[
-          "full_name",
-          "username",
-          "email",
-          "phone",
-          "role",
-          "password",
-        ]}
+        title="Bulk Import HR Managers"
+        subtitle="Upload CSV or paste from Excel/Google Sheets. Every account created here is assigned the HR Manager role."
+        templateFilename="stacklyra-hr-template.csv"
+        templateHeaders={["full_name", "username", "email", "phone", "password"]}
         sampleRows={[
           [
-            "Sara Ahmed",
-            "sara.teacher",
-            "sara@school.edu.pk",
+            "Nadia HR",
+            "nadia.hr",
+            "hr@school.edu.pk",
             "0300-1112233",
-            "TEACHER",
             "ChangeMe!2026a",
-          ],
-          [
-            "Bilal Hassan",
-            "bilal.accounts",
-            "bilal@school.edu.pk",
-            "0321-4445566",
-            "ACCOUNTANT",
-            "ChangeMe!2026b",
           ],
         ]}
         mapRow={(raw) => {
-          const fName = pickField(raw, ["full_name", "name", "teacher_name"]);
+          const fName = pickField(raw, ["full_name", "name"]);
           const uName = pickField(raw, ["username", "user_name", "login"]);
           const mail = pickField(raw, ["email", "mail"]);
           const ph = pickField(raw, ["phone", "mobile", "contact"]);
-          const rawRole = (
-            pickField(raw, ["role", "designation"]) || "TEACHER"
-          ).toUpperCase();
           const pwd = pickField(raw, ["password", "temp_password"]);
 
           if (!fName || !uName || !mail) {
@@ -356,13 +353,6 @@ export default function StaffUsersView({
           if (!pwd || pwd.length < 8) {
             return { error: "Missing password (minimum 8 characters required)" };
           }
-          const validRole =
-            rawRole === "PRINCIPAL" ||
-            rawRole === "ACCOUNTANT" ||
-            rawRole === "TEACHER" ||
-            rawRole === "PARENT"
-              ? rawRole
-              : "TEACHER";
 
           return {
             value: {
@@ -370,7 +360,7 @@ export default function StaffUsersView({
               username: uName.replace(/\s+/g, ".").toLowerCase(),
               email: mail,
               phone: ph,
-              role: validRole,
+              role: "HR",
               password: pwd,
             },
           };
@@ -378,7 +368,7 @@ export default function StaffUsersView({
         previewColumns={[
           { label: "Full Name", render: (r) => r.fullName },
           { label: "Username", render: (r) => r.username },
-          { label: "Role", render: (r) => r.role },
+          { label: "Role", render: () => "HR Manager" },
           { label: "Email", render: (r) => r.email },
         ]}
         onSubmit={async (rows) => {
@@ -393,31 +383,41 @@ export default function StaffUsersView({
             skipped?: number;
             errors?: string[];
           };
-          if (!res.ok) throw new Error(json.error || `Faculty import failed (HTTP ${res.status}).`);
+          if (!res.ok) throw new Error(json.error || `HR import failed (HTTP ${res.status}).`);
           await onReload();
           return {
-            summaryText: `Imported ${json.imported} faculty/staff accounts (${json.skipped} skipped).`,
+            summaryText: `Imported ${json.imported} HR manager account(s) (${json.skipped} skipped).`,
             errors: json.errors,
           };
         }}
         onClose={() => setShowBulkModal(false)}
       />
 
-      {/* Add / Edit User Modal */}
+      {/* Add HR / Edit Existing User Modal */}
       {modalOpen && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade"
+        >
           <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">
-                {editingUser
-                  ? `Edit ${editingUser.username}`
-                  : "Add Teacher / Faculty Profile"}
+                {editingUser ? `Edit @${editingUser.username}` : "Add HR Manager Login"}
               </h3>
               <Button variant="icon" aria-label="Close" onClick={() => setModalOpen(false)}>
                 <X className="w-4 h-4" />
               </Button>
             </div>
             <form onSubmit={handleSaveUser} className="space-y-3">
+              {!editingUser && (
+                <div className="rounded-xl bg-md-surface-container-low p-3 text-xs flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-md-primary shrink-0" />
+                  <span>
+                    Role: <strong>HR Manager</strong> (scoped exclusively to Staff &amp; HR)
+                  </span>
+                </div>
+              )}
               <OutlinedTextField
                 label="Full Name"
                 required
@@ -445,31 +445,34 @@ export default function StaffUsersView({
                 value={phone}
                 onChange={setPhone}
               />
-              <OutlinedTextField
-                label="Role"
-                value={role}
-                onChange={(v) => setRole(v as TenantRole)}
-                options={(
-                  [
-                    { value: "TENANT_OWNER", label: "School Owner" },
-                    { value: "PRINCIPAL", label: "Principal" },
-                    { value: "ACCOUNTANT", label: "Accountant" },
-                    { value: "TEACHER", label: "Teacher" },
-                    { value: "PARENT", label: "Parent" },
-                  ] as Array<{ value: TenantRole; label: string }>
-                ).filter(
-                  (opt) =>
-                    opt.value === editingUser?.role ||
-                    (opt.value !== "TENANT_OWNER" && canManageRole(data.actor.role, opt.value))
-                )}
-              />
               {editingUser && (
-                <Switch
-                  checked={isActive}
-                  onChange={setIsActive}
-                  label="Account Active"
-                  helperText="Disable to revoke login access without deleting history"
-                />
+                <>
+                  <OutlinedTextField
+                    label="Role"
+                    value={role}
+                    onChange={(v) => setRole(v as TenantRole)}
+                    options={(
+                      [
+                        { value: "TENANT_OWNER", label: "School Owner" },
+                        { value: "HR", label: "HR Manager" },
+                        { value: "PRINCIPAL", label: "Principal" },
+                        { value: "ACCOUNTANT", label: "Accountant" },
+                        { value: "TEACHER", label: "Teacher" },
+                        { value: "PARENT", label: "Parent" },
+                      ] as Array<{ value: TenantRole; label: string }>
+                    ).filter(
+                      (opt) =>
+                        opt.value === editingUser.role ||
+                        (opt.value !== "TENANT_OWNER" && canManageRole(data.actor.role, opt.value))
+                    )}
+                  />
+                  <Switch
+                    checked={isActive}
+                    onChange={setIsActive}
+                    label="Account Active"
+                    helperText="Disable to revoke login access without deleting history"
+                  />
+                </>
               )}
               <OutlinedTextField
                 label={
@@ -491,7 +494,7 @@ export default function StaffUsersView({
                     ? "Saving…"
                     : editingUser
                     ? "Save Changes"
-                    : "Create Profile"}
+                    : "Create HR Login"}
                 </Button>
               </div>
             </form>

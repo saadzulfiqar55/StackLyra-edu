@@ -3,6 +3,7 @@ import { isValidIsoDate } from "@/core/time";
 import {
   EducationEntrySchema,
   ExperienceEntrySchema,
+  ProvisionStaffLoginSchema,
   SalaryPackageSchema,
   StaffPhotoSchema,
 } from "../schema";
@@ -62,7 +63,16 @@ export const HiringApplicationBody = z.object({
   offeredBankName: z.string().trim().max(80).optional(),
   offeredBankAccount: z.string().trim().max(40).optional(),
   source: z.enum(["WALK_IN", "ONLINE", "REFERRAL", "JOB_BOARD", "OTHER"]).optional(),
-  status: z.enum(["APPLIED", "SHORTLISTED", "INTERVIEW", "DEMO_CLASS", "OFFERED", "HIRED", "REJECTED"]).optional(),
+  status: z
+    .enum(["APPLIED", "SHORTLISTED", "INTERVIEW", "DEMO_CLASS", "OFFERED", "PENDING_APPROVAL", "HIRED", "REJECTED"])
+    .optional(),
+  requestedLoginRole: z.enum(["PRINCIPAL", "ACCOUNTANT", "TEACHER"]).nullable().optional(),
+  requestedUsername: z
+    .string()
+    .trim()
+    .max(40)
+    .refine((v) => v === "" || /^[a-zA-Z0-9._-]{3,40}$/.test(v), "Username must be 3-40 letters, digits, ., _ or -.")
+    .optional(),
   interviewDate: isoDate.nullable().optional().or(z.literal("")),
   interviewNotes: z.string().trim().max(1500).optional(),
   notes: z.string().trim().max(1500).optional(),
@@ -80,8 +90,23 @@ export const HireApplicationBody = z.object({
   joinDate: isoDate.nullable().optional().or(z.literal("")),
   probationEndDate: isoDate.nullable().optional().or(z.literal("")),
   contractEndDate: isoDate.nullable().optional().or(z.literal("")),
+  requestedLoginRole: z.enum(["PRINCIPAL", "ACCOUNTANT", "TEACHER"]).nullable().optional(),
+  requestedUsername: z
+    .string()
+    .trim()
+    .max(40)
+    .refine((v) => v === "" || /^[a-zA-Z0-9._-]{3,40}$/.test(v), "Username must be 3-40 letters, digits, ., _ or -.")
+    .optional(),
   notes: z.string().trim().max(1000).optional(),
   salaryPackage: SalaryPackageSchema.optional(),
+  createLogin: ProvisionStaffLoginSchema.optional(),
+});
+
+export const HiringOwnerDecisionBody = z.object({
+  decision: z.enum(["APPROVE", "REJECT"]),
+  reason: z.string().trim().max(400).optional(),
+  hireOverrides: HireApplicationBody.omit({ createLogin: true }).optional(),
+  createLogin: ProvisionStaffLoginSchema.optional(),
 });
 
 export const HiringSettingsBody = z.object({

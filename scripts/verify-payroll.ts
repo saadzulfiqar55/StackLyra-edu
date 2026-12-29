@@ -73,6 +73,18 @@ async function main() {
       !hasTenantPermission("TEACHER", "staff:view") &&
       !hasTenantPermission("TEACHER", "payroll:view")
   );
+  check(
+    "HR governance RBAC: only owner has users:manage & hr:approve; HR sees only HR/payroll",
+    hasTenantPermission("TENANT_OWNER", "users:manage") &&
+      hasTenantPermission("TENANT_OWNER", "hr:approve") &&
+      !hasTenantPermission("PRINCIPAL", "users:manage") &&
+      !hasTenantPermission("HR", "users:manage") &&
+      !hasTenantPermission("HR", "hr:approve") &&
+      !hasTenantPermission("HR", "sis:students:view") &&
+      !hasTenantPermission("HR", "fees:challan:view") &&
+      hasTenantPermission("HR", "staff:manage") &&
+      hasTenantPermission("HR", "payroll:manage")
+  );
 
   // ---------------------------------------------------------------- database
   const db = getDb();
@@ -273,12 +285,101 @@ async function main() {
       "hireApplication creates active staff with education, experience & salary package",
       hired.application.status === "HIRED" &&
         hired.salaryApplied &&
+        hired.staff !== null &&
         hired.staff.staffCategory === "TEACHING" &&
         hired.staff.highestQualification === "M.Phil Physics" &&
         Number(hired.staff.experienceYears) === 5.5
     );
     await expectError("applicant can't be hired twice", "ALREADY_HIRED", () =>
       withTenantDb(T, (tx) => HrHiringService.hireApplication(tx, T, app.id, {}, owner, { canSetSalary: true }), W)
+    );
+
+    // HR -> Owner approval workflow (staff onboarding, hiring, advance & payroll)
+    const hrUser = await withTenantDb(
+      T,
+      async (tx) => {
+        const [u] = await tx
+          .insert(users)
+          .values({
+            tenantId: T,
+            campusId: p.owner.campusId,
+            username: "hr.mgr",
+            email: `hr-${stamp}@example.com`,
+            fullName: "Nadia HR",
+            passwordHash: await hashPassword("HrPass!2026"),
+            role: "HR",
+          })
+          .returning();
+        return u;
+      },
+      W
+    );
+    const hrActor: AuthenticatedTenantActor = {
+      id: hrUser.id,
+      tenantId: T,
+      tenantSlug: p.tenant.slug,
+      campusId: hrUser.campusId,
+      username: hrUser.username,
+      fullName: hrUser.fullName,
+      email: hrUser.email,
+      role: "HR",
+    };
+
+    const pendingStaff = await withTenantDb(
+      T,
+      (tx) => StaffService.createStaff(tx, T, { fullName: "Pending Staff HR", designation: "Librarian", staffCategory: "SUPPORT" }, hrActor),
+      W
+    );
+    check("HR-submitted staff starts in PENDING_APPROVAL", pendingStaff!.approvalStatus === "PENDING_APPROVAL");
+    const approvedStaff = await withTenantDb(
+      T,
+      (tx) => StaffService.decideStaffApproval(tx, T, pendingStaff!.id, { decision: "APPROVE" }, owner),
+      W
+    );
+    check("Owner approval activates HR staff profile", approvedStaff.staff.approvalStatus === "APPROVED");
+
+    const hrApp = await withTenantDb(
+      T,
+      (tx) => HrHiringService.createApplication(tx, T, { fullName: "Tariq Math", phone: "0300-9991122", staffCategory: "TEACHING" }, hrActor),
+      W
+    );
+    const hrSub = await withTenantDb(
+      T,
+      (tx) => HrHiringService.hireApplication(tx, T, hrApp.id, { designation: "Math Teacher" }, hrActor, { canSetSalary: true }),
+      W
+    );
+    check("HR hiring submission waits for Owner approval", hrSub.submittedForApproval === true && hrSub.application.status === "PENDING_APPROVAL");
+    const ownerRej = await withTenantDb(
+      T,
+      (tx) => HrHiringService.rejectApplicationByOwner(tx, T, hrApp.id, "Budget freeze", owner),
+      W
+    );
+    check("Owner can reject HR hiring application with reason", ownerRej.application.status === "REJECTED" && ownerRej.application.ownerDecisionNote === "Budget freeze");
+
+    const hrAdv = await withTenantDb(
+      T,
+      (tx) => StaffService.issueAdvance(tx, T, { staffId: clerk!.id, amountMinor: 500_000, monthlyInstallmentMinor: 250_000, issuedOn: "2026-12-01", paymentMode: "CASH" }, hrActor),
+      W
+    );
+    check("HR advance request starts PENDING_APPROVAL without ledger entry", hrAdv.approvalStatus === "PENDING_APPROVAL" && hrAdv.journalEntryId === null);
+    const advApproved = await withTenantDb(
+      T,
+      (tx) => StaffService.decideAdvance(tx, T, hrAdv.id, { decision: "APPROVE" }, owner),
+      W
+    );
+    check("Owner approval posts advance to ledger", advApproved.advance.approvalStatus === "APPROVED" && Boolean(advApproved.voucherNo));
+
+    const decRun = await withTenantDb(T, (tx) => PayrollService.createRun(tx, T, { periodKey: "2026-12", deductAbsences: false }, hrActor), W);
+    const subRun = await withTenantDb(T, (tx) => PayrollService.submitRun(tx, T, decRun.run.id, hrActor), W);
+    const rejRun = await withTenantDb(T, (tx) => PayrollService.rejectRun(tx, T, decRun.run.id, "Check bonus", owner), W);
+    const resubRun = await withTenantDb(T, (tx) => PayrollService.submitRun(tx, T, decRun.run.id, hrActor), W);
+    const appFin = await withTenantDb(T, (tx) => PayrollService.finalizeRun(tx, T, decRun.run.id, owner), W);
+    check(
+      "HR payroll submit -> Owner reject -> HR resubmit -> Owner approve & finalise",
+      subRun.run.status === "PENDING_APPROVAL" &&
+        rejRun.run.status === "REJECTED" &&
+        resubRun.run.status === "PENDING_APPROVAL" &&
+        appFin.finalized === true
     );
     const attMonthSum = await withTenantDb(T, (tx) => StaffService.getAttendanceMonthSummary(tx, T, "2026-11"));
     check(

@@ -13,6 +13,7 @@ import { tenants } from "./platform";
 
 export type TenantRole =
   | "TENANT_OWNER"
+  | "HR"
   | "PRINCIPAL"
   | "ACCOUNTANT"
   | "TEACHER"

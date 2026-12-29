@@ -22,7 +22,9 @@ const CreateUserSchema = z.object({
   email: z.string().email().max(120),
   fullName: z.string().min(2).max(100),
   phone: z.string().max(30).optional(),
-  role: z.enum(["PRINCIPAL", "ACCOUNTANT", "TEACHER", "PARENT"]),
+  // Logins & Access is strictly scoped to School Owner provisioning HR Manager logins.
+  // Teachers, Principals, and Accountants are onboarded via Staff & HR and provisioned on Owner approval.
+  role: z.literal("HR").default("HR"),
   password: z.string().min(8).max(128),
 });
 
@@ -54,9 +56,7 @@ export async function POST(req: NextRequest) {
     const created = await withTenantDb(
       actor.tenantId,
       async (tx) => {
-        if (parsed.role !== "PARENT") {
-          await assertStaffLoginQuota(tx, actor.tenantId, 1);
-        }
+        await assertStaffLoginQuota(tx, actor.tenantId, 1);
         const normalizedUsername = parsed.username.trim().toLowerCase();
         const [dup] = await tx
           .select({ id: users.id })

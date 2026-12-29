@@ -16,7 +16,7 @@ const UpdateUserSchema = z.object({
   fullName: z.string().min(2).max(100).optional(),
   email: z.string().email().max(120).optional(),
   phone: z.string().max(30).optional(),
-  role: z.enum(["TENANT_OWNER", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "PARENT"]).optional(),
+  role: z.enum(["TENANT_OWNER", "HR", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "PARENT"]).optional(),
   isActive: z.boolean().optional(),
   password: z.string().min(8).max(128).optional(),
 });

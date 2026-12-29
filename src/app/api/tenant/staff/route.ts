@@ -12,7 +12,7 @@ export async function GET() {
     const ent = await resolveTenantEntitlements(tx, actor.tenantId);
     return StaffService.listStaff(tx, actor.tenantId, {
       includeSalary: hasTenantPermission(actor.role, "payroll:view") && ent.features.payroll,
-      includeLogins: hasTenantPermission(actor.role, "staff:manage"),
+      includeLogins: hasTenantPermission(actor.role, "users:manage"),
     });
   });
 }

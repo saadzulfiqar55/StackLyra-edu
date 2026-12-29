@@ -1,3 +1,4 @@
+import type { TenantRole } from "@/db/schema/tenant";
 import type { NavEntry } from "./workspace-types";
 
 export const EDU_BRAND_CONFIG = {
@@ -7,10 +8,11 @@ export const EDU_BRAND_CONFIG = {
 
 export interface EduNavItemConfig extends NavEntry {
   section: "PRIMARY" | "SYSTEM";
+  excludeRoles?: TenantRole[];
 }
 
 export const EDU_NAV_ITEMS: EduNavItemConfig[] = [
-  { key: "dashboard", label: "Dashboard", section: "PRIMARY" },
+  { key: "dashboard", label: "Dashboard", section: "PRIMARY", excludeRoles: ["HR"] },
   {
     key: "students",
     label: "Students & SIS",
@@ -55,7 +57,7 @@ export const EDU_NAV_ITEMS: EduNavItemConfig[] = [
   },
   {
     key: "staff",
-    label: "Staff & Payroll",
+    label: "Staff & HR",
     permission: "staff:view",
     section: "PRIMARY",
   },
