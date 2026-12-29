@@ -1,7 +1,6 @@
 export { Button, ExtendedFab, type M3ButtonProps } from "./Button";
 export {
   OutlinedTextField,
-  CompactField,
   type OutlinedTextFieldProps,
 } from "./OutlinedTextField";
 export {
@@ -25,7 +24,6 @@ export {
 } from "./Navigation";
 export {
   ThemeToggle,
-  ThemeSelector,
   useThemePreference,
   type ThemePreference,
   type ResolvedTheme,

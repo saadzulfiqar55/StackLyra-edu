@@ -1126,3 +1126,4 @@ stateDiagram-v2
 | Version | Date | Author / Scope | Summary of Changes |
 | :--- | :---: | :--- | :--- |
 | `1.0.0` (`App v0.9.7`) | `2026-12-30` | Initial Full IEEE 830/1016 Specification | Documented complete `v0.9.7` architecture: 68 PostgreSQL tables (`0000`–`0030`), 140 REST API endpoints, 11 domain modules, 32 RBAC permissions, consolidated `Staff & HR -> Logins & Access`, unified `Card`/`AlertBanner`/`FilterChip`/`Button` M3 Expressive + Graphite Dark design system, UML class/ERD/DFD/sequence/state diagrams, STRIDE threat model, and verification suite. |
+| `1.0.1` (`App v0.9.7`) | `2026-12-30` | Repository & UI Dead-Code Cleanup | Removed unused `.claude/launch.json`, unused barrel `src/components/ui/index.ts`, and dead UI exports (`CompactField`, `ThemeSelector`); verified zero unused npm dependencies and zero orphan public assets. |

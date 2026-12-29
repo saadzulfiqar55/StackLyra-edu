@@ -2,9 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { Button } from "./Button";
-import { SegmentedButton } from "./Chip";
 
 export type ThemePreference = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
@@ -177,34 +176,5 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
         <Moon className="w-5 h-5" strokeWidth={1.8} />
       )}
     </Button>
-  );
-}
-
-export function ThemeSelector() {
-  const { preference, mounted, setTheme } = useThemePreference();
-  const currentValue = mounted ? preference : "light";
-
-  return (
-    <SegmentedButton
-      value={currentValue}
-      onChange={(v) => setTheme(v as ThemePreference)}
-      options={[
-        {
-          value: "light",
-          label: "Light",
-          icon: <Sun className="w-3.5 h-3.5" strokeWidth={1.8} />,
-        },
-        {
-          value: "dark",
-          label: "Dark",
-          icon: <Moon className="w-3.5 h-3.5" strokeWidth={1.8} />,
-        },
-        {
-          value: "system",
-          label: "System",
-          icon: <Monitor className="w-3.5 h-3.5" strokeWidth={1.8} />,
-        },
-      ]}
-    />
   );
 }
