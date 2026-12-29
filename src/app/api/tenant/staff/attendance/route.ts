@@ -21,9 +21,13 @@ const Body = z.object({
 export async function GET(req: NextRequest) {
   const date = DateParam.safeParse(req.nextUrl.searchParams.get("date"));
   const month = req.nextUrl.searchParams.get("month");
+  const summary = req.nextUrl.searchParams.get("summary") === "1";
   return tenantRoute("staff:view", "read", async ({ tx, actor }) => {
     if (month) {
       const key = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use a valid month.").parse(month);
+      if (summary) {
+        return StaffService.getAttendanceMonthSummary(tx, actor.tenantId, key);
+      }
       return { month: key, records: await StaffService.getAttendanceMonth(tx, actor.tenantId, key) };
     }
     return StaffService.getAttendanceDay(tx, actor.tenantId, date.success ? date.data : schoolTodayIso());

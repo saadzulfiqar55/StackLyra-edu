@@ -5,6 +5,8 @@ import { resolveTenantEntitlements } from "@/core/saas/entitlements";
 import { StaffService } from "@/modules/payroll/staff.service";
 import { StaffBody } from "./schema";
 
+const MAX_STAFF_BODY_BYTES = 320 * 1024;
+
 export async function GET() {
   return tenantRoute("staff:view", "read", async ({ tx, actor }) => {
     const ent = await resolveTenantEntitlements(tx, actor.tenantId);
@@ -19,9 +21,13 @@ export async function POST(req: NextRequest) {
   return tenantRoute(
     "staff:manage",
     "write",
-    async ({ tx, actor }) => ({
-      staff: await StaffService.createStaff(tx, actor.tenantId, StaffBody.parse(await readJson(req)), actor),
-    }),
+    async ({ tx, actor }) => {
+      const ent = await resolveTenantEntitlements(tx, actor.tenantId);
+      const canSetSalary = hasTenantPermission(actor.role, "payroll:manage") && ent.features.payroll;
+      const body = StaffBody.parse(await readJson(req, MAX_STAFF_BODY_BYTES));
+      const staff = await StaffService.createStaff(tx, actor.tenantId, body, actor, { canSetSalary });
+      return { staff };
+    },
     201
   );
 }

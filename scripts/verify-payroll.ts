@@ -8,6 +8,7 @@ import { provisionSchoolTenant } from "../src/core/saas/provision.service";
 import { PlatformService } from "../src/modules/platform/platform.service";
 import { AccountingService } from "../src/modules/accounting/accounting.service";
 import { StaffService } from "../src/modules/payroll/staff.service";
+import { HrHiringService } from "../src/modules/payroll/hr-hiring.service";
 import { PayrollService } from "../src/modules/payroll/payroll.service";
 import { allocateRecovery, computePayslip, PayslipCalcError } from "../src/modules/payroll/payslip-calc";
 import { hasTenantPermission } from "../src/core/auth/permissions";
@@ -232,11 +233,66 @@ async function main() {
       withTenantDb(T, (tx) => StaffService.deleteStaff(tx, T, ayesha.id, owner), W)
     );
 
+    // HR Hiring Form -> Hire & Onboard with Education, Experience & Salary Package
+    const app = await withTenantDb(
+      T,
+      (tx) =>
+        HrHiringService.createApplication(
+          tx,
+          T,
+          {
+            fullName: "Sana Science Teacher",
+            phone: "0300-7778899",
+            staffCategory: "TEACHING",
+            appliedDesignation: "Senior Physics Teacher",
+            department: "Science",
+            employmentType: "FULL_TIME",
+            highestQualification: "M.Phil Physics",
+            experienceYears: 5.5,
+            educationHistory: [{ degree: "M.Phil", fieldOfStudy: "Physics", institution: "Punjab University", year: "2020", grade: "3.8 CGPA" }],
+            experienceHistory: [{ organization: "City Grammar", role: "Physics Teacher", fromYear: "2020", toYear: "2026", highlights: "Matric & FSc Physics" }],
+            expectedSalaryMinor: 6_500_000,
+            offeredBasicMinor: 5_500_000,
+            offeredAllowances: [{ componentId: hra.id, name: hra.name, kind: "EARNING", amountMinor: 1_000_000 }],
+            offeredPaymentMode: "BANK_TRANSFER",
+            offeredBankName: "Meezan",
+            offeredBankAccount: "PK00MEZN0001",
+          },
+          owner
+        ),
+      W
+    );
+    check("HR hiring application numbered HR-YYYY-0001", /^HR-\d{4}-0001$/.test(app.applicationNo), app.applicationNo);
+
+    const hired = await withTenantDb(
+      T,
+      (tx) => HrHiringService.hireApplication(tx, T, app.id, { joinDate: "2026-11-01" }, owner, { canSetSalary: true }),
+      W
+    );
+    check(
+      "hireApplication creates active staff with education, experience & salary package",
+      hired.application.status === "HIRED" &&
+        hired.salaryApplied &&
+        hired.staff.staffCategory === "TEACHING" &&
+        hired.staff.highestQualification === "M.Phil Physics" &&
+        Number(hired.staff.experienceYears) === 5.5
+    );
+    await expectError("applicant can't be hired twice", "ALREADY_HIRED", () =>
+      withTenantDb(T, (tx) => HrHiringService.hireApplication(tx, T, app.id, {}, owner, { canSetSalary: true }), W)
+    );
+    const attMonthSum = await withTenantDb(T, (tx) => StaffService.getAttendanceMonthSummary(tx, T, "2026-11"));
+    check(
+      "monthly staff attendance summary computes per-staff counts",
+      attMonthSum.rows.length >= 4 &&
+        attMonthSum.rows.find((r) => r.id === ayesha.id)?.unpaidDays === 2.5
+    );
+
     // Tenant isolation: another school's context sees none of these rows
     const leaked = await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT set_config('app.current_tenant', ${randomUUID()}, true), set_config('role', 'stacklyra_app', true)`);
       const r = await tx.execute<{ n: number }>(sql`
         SELECT (SELECT count(*) FROM staff_members WHERE tenant_id = ${T})
+             + (SELECT count(*) FROM staff_applications WHERE tenant_id = ${T})
              + (SELECT count(*) FROM payslips WHERE tenant_id = ${T})
              + (SELECT count(*) FROM staff_advances WHERE tenant_id = ${T})
              + (SELECT count(*) FROM salary_payments WHERE tenant_id = ${T}) AS n

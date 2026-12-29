@@ -29,6 +29,7 @@ const TENANT_PATHS = [
   "/api/auth/tenant/",
   "/api/saas/",
   "/apply",
+  "/hire",
   "/calendar",
   "/api/public/",
 ];
@@ -191,7 +192,7 @@ export function proxy(request: NextRequest) {
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   response.headers.set(
     "Permissions-Policy",
-    pathname.startsWith("/apply/")
+    pathname.startsWith("/apply/") || pathname.startsWith("/hire/")
       ? "camera=(self), microphone=(), geolocation=()"
       : "camera=(), microphone=(), geolocation=()"
   );

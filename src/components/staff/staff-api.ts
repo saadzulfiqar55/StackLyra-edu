@@ -4,6 +4,42 @@ export { examApi as staffApi, inputClass } from "@/components/exams/exam-api";
 
 export type PaymentMode = "CASH" | "BANK_TRANSFER";
 export type AttendanceStatus = "PRESENT" | "ABSENT" | "LATE" | "HALF_DAY" | "LEAVE";
+export type StaffCategory = "TEACHING" | "ADMIN" | "SUPPORT";
+export type EmploymentType = "FULL_TIME" | "PART_TIME" | "CONTRACT" | "VISITING" | "PROBATION";
+export type StaffShift = "MORNING" | "EVENING" | "FLEXIBLE";
+export type StaffGender = "MALE" | "FEMALE" | "OTHER";
+export type HiringSource = "WALK_IN" | "ONLINE" | "REFERRAL" | "JOB_BOARD" | "OTHER";
+export type HiringStatus =
+  | "APPLIED"
+  | "SHORTLISTED"
+  | "INTERVIEW"
+  | "DEMO_CLASS"
+  | "OFFERED"
+  | "HIRED"
+  | "REJECTED";
+
+export interface StaffEducationEntry {
+  degree: string;
+  institution: string;
+  fieldOfStudy: string;
+  year: string;
+  grade: string;
+}
+
+export interface StaffExperienceEntry {
+  organization: string;
+  role: string;
+  fromYear: string;
+  toYear: string;
+  highlights: string;
+}
+
+export interface OfferedAllowanceEntry {
+  componentId?: string;
+  name: string;
+  kind: "EARNING" | "DEDUCTION";
+  amountMinor: number;
+}
 
 export interface SalaryComponent {
   id: string;
@@ -17,12 +53,27 @@ export interface StaffMember {
   employeeCode: string;
   fullName: string;
   fatherName: string;
+  gender: StaffGender | null;
+  dateOfBirth: string | null;
   cnic: string;
   phone: string;
   email: string;
   address: string;
+  photoUrl: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  staffCategory: StaffCategory;
+  employmentType: EmploymentType;
+  shift: StaffShift;
   designation: string;
   department: string;
+  highestQualification: string;
+  subjectsSpecialty: string;
+  experienceYears: number;
+  educationHistory: StaffEducationEntry[];
+  experienceHistory: StaffExperienceEntry[];
+  probationEndDate: string | null;
+  contractEndDate: string | null;
   joinDate: string | null;
   leaveDate: string | null;
   status: "ACTIVE" | "LEFT";
@@ -39,11 +90,85 @@ export interface StaffMember {
   } | null;
 }
 
+export interface HrSummary {
+  total: number;
+  active: number;
+  left: number;
+  teaching: number;
+  admin: number;
+  support: number;
+  probation: number;
+  contract: number;
+  departments: Array<{
+    name: string;
+    count: number;
+    teaching: number;
+    admin: number;
+    support: number;
+  }>;
+  monthlyPayrollMinor: number | null;
+}
+
 export interface StaffDirectory {
   staff: StaffMember[];
+  hrSummary: HrSummary;
   loginUsers: Array<{ id: string; fullName: string; username: string; role: string }>;
   components: SalaryComponent[];
   commonComponents: Array<{ name: string; kind: "EARNING" | "DEDUCTION" }>;
+}
+
+export interface StaffApplication {
+  id: string;
+  applicationNo: string;
+  fullName: string;
+  fatherName: string;
+  gender: StaffGender | null;
+  dateOfBirth: string | null;
+  cnic: string;
+  phone: string;
+  alternatePhone: string;
+  email: string;
+  address: string;
+  photoUrl: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  staffCategory: StaffCategory;
+  appliedDesignation: string;
+  department: string;
+  employmentType: EmploymentType;
+  shift: StaffShift;
+  subjectsSpecialty: string;
+  availableFrom: string | null;
+  highestQualification: string;
+  educationHistory: StaffEducationEntry[];
+  experienceYears: number;
+  experienceHistory: StaffExperienceEntry[];
+  expectedSalaryMinor: number;
+  offeredBasicMinor: number;
+  offeredAllowances: OfferedAllowanceEntry[];
+  offeredPaymentMode: PaymentMode;
+  offeredBankName: string;
+  offeredBankAccount: string;
+  source: HiringSource;
+  status: HiringStatus;
+  interviewDate: string | null;
+  interviewNotes: string;
+  notes: string;
+  hiredStaffId: string | null;
+  hiredEmployeeCode: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HiringWorkspace {
+  applications: StaffApplication[];
+  pipelineCounts: Record<HiringStatus, number>;
+  components: SalaryComponent[];
+  settings: {
+    slug: string;
+    onlineHiringEnabled: boolean;
+    onlineHiringNote: string;
+  };
 }
 
 export interface PayrollRunSummary {
@@ -126,6 +251,56 @@ export interface StaffAdvance {
   notes: string;
 }
 
+export const CATEGORY_LABEL: Record<StaffCategory, string> = {
+  TEACHING: "Teaching Faculty",
+  ADMIN: "Administration",
+  SUPPORT: "Support Staff",
+};
+
+export const EMPLOYMENT_TYPE_LABEL: Record<EmploymentType, string> = {
+  FULL_TIME: "Full-time",
+  PART_TIME: "Part-time",
+  CONTRACT: "Contract",
+  VISITING: "Visiting",
+  PROBATION: "Probation",
+};
+
+export const SHIFT_LABEL: Record<StaffShift, string> = {
+  MORNING: "Morning",
+  EVENING: "Evening",
+  FLEXIBLE: "Flexible",
+};
+
+export const HIRING_STATUS_LABEL: Record<HiringStatus, string> = {
+  APPLIED: "Applied",
+  SHORTLISTED: "Shortlisted",
+  INTERVIEW: "Interview",
+  DEMO_CLASS: "Demo Class",
+  OFFERED: "Offered",
+  HIRED: "Hired",
+  REJECTED: "Rejected",
+};
+
+export const HIRING_SOURCE_LABEL: Record<HiringSource, string> = {
+  WALK_IN: "Walk-in / HR Form",
+  ONLINE: "Online Form",
+  REFERRAL: "Referral",
+  JOB_BOARD: "Job Board",
+  OTHER: "Other",
+};
+
+export const DEPARTMENT_PRESETS: Record<StaffCategory, string[]> = {
+  TEACHING: ["Academics", "Science", "Mathematics", "Computer Science", "Languages", "Islamic & Pak Studies", "Early Years / Montessori", "Sports & Physical Ed"],
+  ADMIN: ["Administration", "Accounts & Finance", "Admissions & Front Desk", "Examinations", "IT & Labs", "HR & Operations"],
+  SUPPORT: ["Security", "Housekeeping & Maintenance", "Transport", "Library", "Lab Assistant"],
+};
+
+export const DESIGNATION_PRESETS: Record<StaffCategory, string[]> = {
+  TEACHING: ["Senior Subject Teacher", "Subject Teacher", "Montessori / Primary Teacher", "Science Teacher", "Computer Science Teacher", "Head of Department", "Sports Coach", "Qari / Islamiat Teacher"],
+  ADMIN: ["Principal", "Vice Principal", "Academic Coordinator", "Accountant", "Admin Officer", "Receptionist / Front Desk", "Exam Controller", "IT Coordinator"],
+  SUPPORT: ["Lab Assistant", "Librarian", "Office Clerk", "Security Guard", "Office Boy / Peon", "Driver", "Janitor / Sweeper"],
+};
+
 /** "PKR 12,500" from paisa. */
 export const pkr = (minor: number) =>
   `PKR ${(Math.round(minor) / 100).toLocaleString("en-PK", { maximumFractionDigits: 2 })}`;
@@ -145,6 +320,8 @@ export const todayIso = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
+
+export const currentMonthIso = () => todayIso().slice(0, 7);
 
 export const newIdempotencyKey = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto

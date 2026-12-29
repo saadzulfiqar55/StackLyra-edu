@@ -21,6 +21,8 @@ export const schoolPreferences = pgTable("school_preferences", {
   lateFineMaxMinor: bigint("late_fine_max_minor", { mode: "number" }).notNull().default(0),
   onlineAdmissionEnabled: boolean("online_admission_enabled").notNull().default(false),
   onlineAdmissionNote: text("online_admission_note").notNull().default(""),
+  onlineHiringEnabled: boolean("online_hiring_enabled").notNull().default(false),
+  onlineHiringNote: text("online_hiring_note").notNull().default(""),
   publicCalendarEnabled: boolean("public_calendar_enabled").notNull().default(true),
   publicCalendarNote: text("public_calendar_note").notNull().default(""),
   useCustomBranding: boolean("use_custom_branding").notNull().default(false),

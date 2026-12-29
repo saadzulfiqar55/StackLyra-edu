@@ -642,8 +642,12 @@ export function downloadStaffDirectoryPdf(
   staff: Array<{
     employeeCode: string;
     fullName: string;
+    staffCategory?: string;
+    employmentType?: string;
     designation: string;
     department: string;
+    highestQualification?: string;
+    experienceYears?: number;
     phone: string;
     joiningDate: string | null;
     status: string;
@@ -652,31 +656,339 @@ export function downloadStaffDirectoryPdf(
   const { doc, cursorY, margin } = createBrandedPdf({
     orientation: "landscape",
     school,
-    title: "Staff & Faculty Directory",
+    title: "Staff & Faculty HR Directory",
     subtitle: `${staff.length} staff member(s)`,
   });
 
-  const y = addBrandedTable(doc, cursorY, margin, {
-    head: [["#", "Emp Code", "Full Name", "Designation", "Department", "Phone", "Joined", "Status"]],
+  const teaching = staff.filter((s) => s.staffCategory === "TEACHING").length;
+  const nonTeaching = staff.length - teaching;
+  const active = staff.filter((s) => s.status === "ACTIVE").length;
+
+  let y = drawKpiStrip(doc, cursorY, margin, [
+    { label: "Total Listed", value: String(staff.length), accent: "navy" },
+    { label: "Active", value: String(active), accent: "mint" },
+    { label: "Teaching Faculty", value: String(teaching), accent: "orange" },
+    { label: "Admin & Support", value: String(nonTeaching), accent: "amber" },
+  ]);
+
+  y = addBrandedTable(doc, y, margin, {
+    head: [
+      [
+        "#",
+        "Code",
+        "Full Name",
+        "Category",
+        "Designation",
+        "Department",
+        "Qualification",
+        "Exp (Yrs)",
+        "Phone",
+        "Joined",
+        "Status",
+      ],
+    ],
     body: staff.map((s, idx) => [
       String(idx + 1),
       s.employeeCode,
       s.fullName,
+      s.staffCategory || "TEACHING",
       s.designation || "—",
       s.department || "—",
+      s.highestQualification || "—",
+      s.experienceYears !== undefined ? `${s.experienceYears} yr` : "—",
       s.phone || "—",
       s.joiningDate || "—",
       s.status,
     ]),
-    styles: { fontSize: 8 },
-    columnStyles: { 0: { halign: "center", cellWidth: 9 } },
+    styles: { fontSize: 7.5 },
+    columnStyles: {
+      0: { halign: "center", cellWidth: 8 },
+      7: { halign: "right", cellWidth: 16 },
+    },
   });
 
   drawSignatureBlock(doc, y, margin, ["HR / Admin", "Principal"]);
   saveBrandedPdf(
     doc,
-    `Staff-Directory-${new Date().toISOString().slice(0, 10)}.pdf`,
+    `Staff-HR-Directory-${new Date().toISOString().slice(0, 10)}.pdf`,
     school.name,
-    "Staff Directory Record"
+    "Staff & Faculty HR Directory"
   );
+}
+
+/** Monthly Staff Attendance Summary PDF (A4 Landscape). */
+export function downloadStaffMonthlyAttendancePdf(
+  school: PdfSchoolInfo,
+  report: {
+    month: string;
+    fromDate: string;
+    toDate: string;
+    workingDaysMarked: number;
+    rows: Array<{
+      employeeCode: string;
+      fullName: string;
+      staffCategory: string;
+      designation: string;
+      department: string;
+      present: number;
+      late: number;
+      halfDay: number;
+      leave: number;
+      absent: number;
+      unpaidDays: number;
+      ratePercent: number | null;
+    }>;
+  }
+): void {
+  const { doc, cursorY, margin } = createBrandedPdf({
+    orientation: "landscape",
+    school,
+    title: `Monthly Staff Attendance Register · ${report.month}`,
+    subtitle: `Period: ${report.fromDate} to ${report.toDate}  |  Days Recorded: ${report.workingDaysMarked}  |  Staff: ${report.rows.length}`,
+  });
+
+  const totalPresent = report.rows.reduce((s, r) => s + r.present, 0);
+  const totalAbsent = report.rows.reduce((s, r) => s + r.absent, 0);
+  const totalLeave = report.rows.reduce((s, r) => s + r.leave, 0);
+  const totalHalf = report.rows.reduce((s, r) => s + r.halfDay, 0);
+
+  let y = drawKpiStrip(doc, cursorY, margin, [
+    { label: "Total Staff", value: String(report.rows.length), accent: "navy" },
+    { label: "Days Recorded", value: String(report.workingDaysMarked), accent: "orange" },
+    { label: "Total Present", value: String(totalPresent), accent: "mint" },
+    { label: "Leave / Half", value: `${totalLeave} / ${totalHalf}`, accent: "amber" },
+    { label: "Total Absent", value: String(totalAbsent), accent: totalAbsent > 0 ? "red" : "mint" },
+  ]);
+
+  y = addBrandedTable(doc, y, margin, {
+    head: [
+      [
+        "#",
+        "Code",
+        "Staff Name",
+        "Category",
+        "Designation",
+        "Present",
+        "Late",
+        "Half Day",
+        "Leave",
+        "Absent",
+        "Unpaid Days",
+        "Rate %",
+      ],
+    ],
+    body: report.rows.map((r, idx) => [
+      String(idx + 1),
+      r.employeeCode,
+      r.fullName,
+      r.staffCategory,
+      r.designation || "—",
+      String(r.present),
+      String(r.late),
+      String(r.halfDay),
+      String(r.leave),
+      String(r.absent),
+      String(r.unpaidDays),
+      r.ratePercent !== null ? `${r.ratePercent}%` : "—",
+    ]),
+    styles: { fontSize: 7.8 },
+    columnStyles: {
+      0: { halign: "center", cellWidth: 8 },
+      5: { halign: "right" },
+      6: { halign: "right" },
+      7: { halign: "right" },
+      8: { halign: "right" },
+      9: { halign: "right" },
+      10: { halign: "right", fontStyle: "bold" },
+      11: { halign: "right", fontStyle: "bold" },
+    },
+  });
+
+  drawSignatureBlock(doc, y, margin, ["HR / Admin", "Accountant", "Principal"]);
+  saveBrandedPdf(
+    doc,
+    `Staff-Attendance-${report.month}.pdf`,
+    school.name,
+    "Monthly Staff Attendance Register"
+  );
+}
+
+/** Official A4 Portrait Staff Hiring / Appointment & HR Profile Form PDF. */
+export function downloadStaffHrProfilePdf(
+  school: PdfSchoolInfo,
+  profile: {
+    documentTitle: string;
+    referenceNo: string;
+    fullName: string;
+    fatherName?: string;
+    gender?: string | null;
+    dateOfBirth?: string | null;
+    cnic?: string;
+    phone?: string;
+    email?: string;
+    address?: string;
+    emergencyContactName?: string;
+    emergencyContactPhone?: string;
+    staffCategory: string;
+    employmentType: string;
+    shift?: string;
+    designation?: string;
+    department?: string;
+    subjectsSpecialty?: string;
+    joinDate?: string | null;
+    probationEndDate?: string | null;
+    contractEndDate?: string | null;
+    highestQualification?: string;
+    experienceYears?: number;
+    educationHistory: Array<{
+      degree: string;
+      institution: string;
+      fieldOfStudy: string;
+      year: string;
+      grade: string;
+    }>;
+    experienceHistory: Array<{
+      organization: string;
+      role: string;
+      fromYear: string;
+      toYear: string;
+      highlights: string;
+    }>;
+    salaryPackage?: {
+      basicMinor: number;
+      paymentMode: string;
+      bankName?: string;
+      bankAccount?: string;
+      lines: Array<{ name: string; kind: "EARNING" | "DEDUCTION"; amountMinor: number }>;
+    } | null;
+    expectedSalaryMinor?: number;
+    notes?: string;
+  }
+): void {
+  const { doc, cursorY, margin } = createBrandedPdf({
+    orientation: "portrait",
+    school,
+    title: profile.documentTitle,
+    subtitle: `Ref: ${profile.referenceNo}  |  Category: ${profile.staffCategory}  |  Type: ${profile.employmentType.replace(/_/g, " ")}`,
+  });
+
+  let y = drawSectionHeading(doc, cursorY, margin, "1. Personal & Contact Information");
+  y = addBrandedTable(doc, y, margin, {
+    head: [["Field", "Details", "Field", "Details"]],
+    body: [
+      ["Full Name", profile.fullName, "Father / Husband", profile.fatherName || "—"],
+      ["CNIC / ID", profile.cnic || "—", "Gender / DOB", `${profile.gender || "—"} / ${profile.dateOfBirth || "—"}`],
+      ["Phone", profile.phone || "—", "Email", profile.email || "—"],
+      ["Address", profile.address || "—", "Emergency Contact", profile.emergencyContactName ? `${profile.emergencyContactName} (${profile.emergencyContactPhone || "—"})` : "—"],
+    ],
+    styles: { fontSize: 8 },
+    columnStyles: {
+      0: { fontStyle: "bold", cellWidth: 32 },
+      2: { fontStyle: "bold", cellWidth: 34 },
+    },
+  });
+
+  y = drawSectionHeading(doc, y, margin, "2. HR Placement & Role Structure");
+  y = addBrandedTable(doc, y, margin, {
+    head: [["Field", "Details", "Field", "Details"]],
+    body: [
+      ["Category", profile.staffCategory, "Employment Type", profile.employmentType.replace(/_/g, " ")],
+      ["Designation", profile.designation || "—", "Department", profile.department || "—"],
+      ["Shift", profile.shift || "MORNING", "Joining / Available", profile.joinDate || "—"],
+      ["Subjects / Specialty", profile.subjectsSpecialty || "—", "Total Experience", `${profile.experienceYears ?? 0} year(s)`],
+      ...(profile.probationEndDate || profile.contractEndDate
+        ? [["Probation End", profile.probationEndDate || "—", "Contract End", profile.contractEndDate || "—"]]
+        : []),
+    ],
+    styles: { fontSize: 8 },
+    columnStyles: {
+      0: { fontStyle: "bold", cellWidth: 34 },
+      2: { fontStyle: "bold", cellWidth: 34 },
+    },
+  });
+
+  y = drawSectionHeading(
+    doc,
+    y,
+    margin,
+    `3. Education & Qualifications${profile.highestQualification ? ` (Highest: ${profile.highestQualification})` : ""}`
+  );
+  y = addBrandedTable(doc, y, margin, {
+    head: [["Degree / Certification", "Institution / University", "Major / Field", "Year", "Grade / CGPA"]],
+    body:
+      profile.educationHistory.length > 0
+        ? profile.educationHistory.map((e) => [
+            e.degree || "—",
+            e.institution || "—",
+            e.fieldOfStudy || "—",
+            e.year || "—",
+            e.grade || "—",
+          ])
+        : [[profile.highestQualification || "Not specified", "—", "—", "—", "—"]],
+    styles: { fontSize: 8 },
+  });
+
+  y = drawSectionHeading(doc, y, margin, "4. Work & Teaching Experience");
+  y = addBrandedTable(doc, y, margin, {
+    head: [["Institution / Organization", "Role / Designation", "Duration", "Key Responsibilities / Subjects"]],
+    body:
+      profile.experienceHistory.length > 0
+        ? profile.experienceHistory.map((x) => [
+            x.organization || "—",
+            x.role || "—",
+            [x.fromYear, x.toYear].filter(Boolean).join(" – ") || "—",
+            x.highlights || "—",
+          ])
+        : [["Fresh / No prior employment history recorded", "—", "—", "—"]],
+    styles: { fontSize: 8 },
+  });
+
+  if (profile.salaryPackage || (profile.expectedSalaryMinor && profile.expectedSalaryMinor > 0)) {
+    y = drawSectionHeading(doc, y, margin, "5. Compensation & Salary Package");
+    if (profile.salaryPackage) {
+      const earnings = profile.salaryPackage.lines
+        .filter((l) => l.kind === "EARNING")
+        .reduce((s, l) => s + l.amountMinor, 0);
+      const deductions = profile.salaryPackage.lines
+        .filter((l) => l.kind === "DEDUCTION")
+        .reduce((s, l) => s + l.amountMinor, 0);
+      const gross = profile.salaryPackage.basicMinor + earnings;
+      const net = Math.max(0, gross - deductions);
+
+      const rows: string[][] = [
+        ["Basic Monthly Salary", "EARNING", formatPkrPlain(profile.salaryPackage.basicMinor)],
+        ...profile.salaryPackage.lines.map((l) => [
+          l.name,
+          l.kind === "EARNING" ? "ALLOWANCE" : "DEDUCTION",
+          `${l.kind === "DEDUCTION" ? "- " : ""}${formatPkrPlain(l.amountMinor)}`,
+        ]),
+        ["Gross Monthly Package", "TOTAL", formatPkrPlain(gross)],
+        ["Estimated Net Monthly Pay", "NET", formatPkrPlain(net)],
+        [
+          "Payment Mode",
+          profile.salaryPackage.paymentMode === "BANK_TRANSFER" ? "Bank Transfer" : "Cash",
+          profile.salaryPackage.bankName
+            ? `${profile.salaryPackage.bankName} ${profile.salaryPackage.bankAccount || ""}`.trim()
+            : "—",
+        ],
+      ];
+
+      y = addBrandedTable(doc, y, margin, {
+        head: [["Component", "Type", "Monthly Amount"]],
+        body: rows,
+        styles: { fontSize: 8 },
+        columnStyles: { 2: { halign: "right", fontStyle: "bold" } },
+      });
+    } else if (profile.expectedSalaryMinor) {
+      y = addBrandedTable(doc, y, margin, {
+        head: [["Field", "Details"]],
+        body: [["Expected Monthly Salary", formatPkrPlain(profile.expectedSalaryMinor)]],
+        styles: { fontSize: 8 },
+      });
+    }
+  }
+
+  drawSignatureBlock(doc, y, margin, ["Employee / Applicant", "HR Manager", "Principal / Director"]);
+  const safeRef = profile.referenceNo.replace(/[^A-Za-z0-9_-]/g, "-");
+  saveBrandedPdf(doc, `HR-Profile-${safeRef}.pdf`, school.name, profile.documentTitle);
 }

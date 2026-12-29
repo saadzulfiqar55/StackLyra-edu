@@ -7,12 +7,13 @@ import { schoolInfoFromBootstrap } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import { staffApi, type StaffDirectory } from "./staff-api";
 import StaffDirectoryPanel from "./StaffDirectoryPanel";
+import StaffHiringPanel from "./StaffHiringPanel";
 import StaffAttendancePanel from "./StaffAttendancePanel";
 import PayrollPanel from "./PayrollPanel";
 import AdvancesPanel from "./AdvancesPanel";
 import SalaryHeadsPanel from "./SalaryHeadsPanel";
 
-type SubTab = "STAFF" | "ATTENDANCE" | "PAYROLL" | "ADVANCES" | "HEADS";
+type SubTab = "STAFF" | "HIRING" | "ATTENDANCE" | "PAYROLL" | "ADVANCES" | "HEADS";
 
 export default function StaffView({
   data,
@@ -53,7 +54,8 @@ export default function StaffView({
   }, [loadDirectory]);
 
   const tabs: Array<{ value: SubTab; label: string }> = [
-    { value: "STAFF", label: "Staff" },
+    { value: "STAFF", label: "HR Directory" },
+    { value: "HIRING", label: "Hiring" },
     { value: "ATTENDANCE", label: "Attendance" },
     ...(canViewPayroll
       ? [
@@ -67,11 +69,11 @@ export default function StaffView({
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Staff & Payroll"
+        title="Staff & HR"
         subtitle={
           canViewPayroll
-            ? "Staff profiles, daily attendance, salaries, advances and monthly payroll posted to the ledger"
-            : "Staff profiles and daily staff attendance"
+            ? "HR structure for teaching & non-teaching staff, hiring forms, attendance, salary packages & ledger-backed payroll"
+            : "HR structure for teaching & non-teaching staff, hiring pipeline, and daily/monthly attendance"
         }
         actions={<SegmentedButton value={tab} onChange={setTab} options={tabs} />}
       />
@@ -96,13 +98,36 @@ export default function StaffView({
               onNotify={onNotify}
             />
           )}
-          {tab === "ATTENDANCE" && <StaffAttendancePanel school={school} canMark={canMarkAttendance} onNotify={onNotify} />}
-          {tab === "PAYROLL" && canViewPayroll && <PayrollPanel school={school} canManage={canManagePayroll} onNotify={onNotify} />}
+          {tab === "HIRING" && (
+            <StaffHiringPanel
+              school={school}
+              canManageStaff={canManageStaff}
+              canManagePayroll={canManagePayroll}
+              onHired={loadDirectory}
+              onNotify={onNotify}
+            />
+          )}
+          {tab === "ATTENDANCE" && (
+            <StaffAttendancePanel school={school} canMark={canMarkAttendance} onNotify={onNotify} />
+          )}
+          {tab === "PAYROLL" && canViewPayroll && (
+            <PayrollPanel school={school} canManage={canManagePayroll} onNotify={onNotify} />
+          )}
           {tab === "ADVANCES" && canViewPayroll && (
-            <AdvancesPanel directory={directory} canManage={canManagePayroll} onReload={loadDirectory} onNotify={onNotify} />
+            <AdvancesPanel
+              directory={directory}
+              canManage={canManagePayroll}
+              onReload={loadDirectory}
+              onNotify={onNotify}
+            />
           )}
           {tab === "HEADS" && canViewPayroll && (
-            <SalaryHeadsPanel directory={directory} canManage={canManagePayroll} onReload={loadDirectory} onNotify={onNotify} />
+            <SalaryHeadsPanel
+              directory={directory}
+              canManage={canManagePayroll}
+              onReload={loadDirectory}
+              onNotify={onNotify}
+            />
           )}
         </>
       )}

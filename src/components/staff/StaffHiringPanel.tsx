@@ -1,0 +1,1380 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  CheckCircle2,
+  ClipboardCopy,
+  ExternalLink,
+  FileDown,
+  Link2,
+  Pencil,
+  Plus,
+  Save,
+  Search,
+  Trash2,
+  User,
+  UserCheck,
+} from "lucide-react";
+import { Button, Card, EmptyState, StatusChip, Switch } from "@/components/ui/m3";
+import { withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
+import {
+  CATEGORY_LABEL,
+  DEPARTMENT_PRESETS,
+  DESIGNATION_PRESETS,
+  EMPLOYMENT_TYPE_LABEL,
+  HIRING_SOURCE_LABEL,
+  HIRING_STATUS_LABEL,
+  SHIFT_LABEL,
+  fromRupeeInput,
+  inputClass,
+  pkr,
+  staffApi,
+  toRupeeInput,
+  todayIso,
+  type EmploymentType,
+  type HiringSource,
+  type HiringStatus,
+  type HiringWorkspace,
+  type PaymentMode,
+  type StaffApplication,
+  type StaffCategory,
+  type StaffEducationEntry,
+  type StaffExperienceEntry,
+  type StaffGender,
+  type StaffShift,
+} from "./staff-api";
+import {
+  EducationHistoryEditor,
+  ExperienceHistoryEditor,
+  HrModal,
+  SalaryPackageEditor,
+  StaffPhotoPicker,
+  type SalaryPackageDraft,
+} from "./HrFormFields";
+
+interface ApplicationDraft {
+  fullName: string;
+  fatherName: string;
+  gender: StaffGender | "";
+  dateOfBirth: string;
+  cnic: string;
+  phone: string;
+  alternatePhone: string;
+  email: string;
+  address: string;
+  photoUrl: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  staffCategory: StaffCategory;
+  appliedDesignation: string;
+  department: string;
+  employmentType: EmploymentType;
+  shift: StaffShift;
+  subjectsSpecialty: string;
+  availableFrom: string;
+  highestQualification: string;
+  educationHistory: StaffEducationEntry[];
+  experienceYears: string;
+  experienceHistory: StaffExperienceEntry[];
+  expectedSalary: string;
+  source: HiringSource;
+  status: HiringStatus;
+  interviewDate: string;
+  interviewNotes: string;
+  notes: string;
+  offeredSalary: SalaryPackageDraft;
+}
+
+const emptyApplication = (): ApplicationDraft => ({
+  fullName: "",
+  fatherName: "",
+  gender: "",
+  dateOfBirth: "",
+  cnic: "",
+  phone: "",
+  alternatePhone: "",
+  email: "",
+  address: "",
+  photoUrl: "",
+  emergencyContactName: "",
+  emergencyContactPhone: "",
+  staffCategory: "TEACHING",
+  appliedDesignation: "",
+  department: "Academics",
+  employmentType: "FULL_TIME",
+  shift: "MORNING",
+  subjectsSpecialty: "",
+  availableFrom: todayIso(),
+  highestQualification: "",
+  educationHistory: [],
+  experienceYears: "0",
+  experienceHistory: [],
+  expectedSalary: "",
+  source: "WALK_IN",
+  status: "APPLIED",
+  interviewDate: "",
+  interviewNotes: "",
+  notes: "",
+  offeredSalary: { basic: "", paymentMode: "CASH", bankName: "", bankAccount: "", amounts: {} },
+});
+
+const STATUS_BADGE: Record<HiringStatus, "neutral" | "primary" | "warning" | "success" | "error"> = {
+  APPLIED: "neutral",
+  SHORTLISTED: "primary",
+  INTERVIEW: "warning",
+  DEMO_CLASS: "warning",
+  OFFERED: "primary",
+  HIRED: "success",
+  REJECTED: "error",
+};
+
+const PIPELINE_STAGES: HiringStatus[] = [
+  "APPLIED",
+  "SHORTLISTED",
+  "INTERVIEW",
+  "DEMO_CLASS",
+  "OFFERED",
+  "HIRED",
+  "REJECTED",
+];
+
+export default function StaffHiringPanel({
+  school,
+  canManageStaff,
+  canManagePayroll,
+  onHired,
+  onNotify,
+}: {
+  school: PdfSchoolInfo;
+  canManageStaff: boolean;
+  canManagePayroll: boolean;
+  onHired: () => Promise<void>;
+  onNotify: (msg: string) => void;
+}) {
+  const [data, setData] = useState<HiringWorkspace | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const [stageFilter, setStageFilter] = useState<"ALL" | HiringStatus>("ALL");
+  const [catFilter, setCatFilter] = useState<"ALL" | StaffCategory>("ALL");
+  const [search, setSearch] = useState("");
+
+  const [showLinkPanel, setShowLinkPanel] = useState(false);
+  const [linkDraft, setLinkDraft] = useState({ enabled: false, note: "" });
+
+  const [editing, setEditing] = useState<StaffApplication | "NEW" | null>(null);
+  const [draft, setDraft] = useState<ApplicationDraft>(emptyApplication);
+
+  const [hiringTarget, setHiringTarget] = useState<StaffApplication | null>(null);
+  const [hireDraft, setHireDraft] = useState({
+    employeeCode: "",
+    staffCategory: "TEACHING" as StaffCategory,
+    designation: "",
+    department: "",
+    employmentType: "FULL_TIME" as EmploymentType,
+    shift: "MORNING" as StaffShift,
+    joinDate: todayIso(),
+    probationEndDate: "",
+    contractEndDate: "",
+    notes: "",
+    salary: { basic: "", paymentMode: "CASH" as PaymentMode, bankName: "", bankAccount: "", amounts: {} as Record<string, string> },
+  });
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const res = await staffApi<HiringWorkspace>("/api/tenant/staff/hiring");
+      setData(res);
+      setLinkDraft({
+        enabled: res.settings.onlineHiringEnabled,
+        note: res.settings.onlineHiringNote,
+      });
+    } catch (e) {
+      const msg = (e as Error).message || "Could not load hiring applications.";
+      setLoadError(msg);
+      onNotify(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, [onNotify]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const components = data?.components ?? [];
+  const publicLink =
+    data?.settings.slug && typeof window !== "undefined"
+      ? `${window.location.origin}/hire/${data.settings.slug}`
+      : "";
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (data?.applications ?? []).filter((a) => {
+      if (stageFilter !== "ALL" && a.status !== stageFilter) return false;
+      if (catFilter !== "ALL" && a.staffCategory !== catFilter) return false;
+      if (!q) return true;
+      return [
+        a.fullName,
+        a.applicationNo,
+        a.appliedDesignation,
+        a.department,
+        a.phone,
+        a.highestQualification,
+        a.subjectsSpecialty,
+      ].some((v) => v.toLowerCase().includes(q));
+    });
+  }, [data, stageFilter, catFilter, search]);
+
+  function openNew() {
+    setDraft(emptyApplication());
+    setEditing("NEW");
+  }
+
+  function openEdit(a: StaffApplication) {
+    const amounts: Record<string, string> = {};
+    for (const item of a.offeredAllowances) {
+      if (item.componentId) amounts[item.componentId] = toRupeeInput(item.amountMinor);
+    }
+    setDraft({
+      fullName: a.fullName,
+      fatherName: a.fatherName,
+      gender: a.gender ?? "",
+      dateOfBirth: a.dateOfBirth ?? "",
+      cnic: a.cnic,
+      phone: a.phone,
+      alternatePhone: a.alternatePhone,
+      email: a.email,
+      address: a.address,
+      photoUrl: a.photoUrl,
+      emergencyContactName: a.emergencyContactName,
+      emergencyContactPhone: a.emergencyContactPhone,
+      staffCategory: a.staffCategory,
+      appliedDesignation: a.appliedDesignation,
+      department: a.department,
+      employmentType: a.employmentType,
+      shift: a.shift,
+      subjectsSpecialty: a.subjectsSpecialty,
+      availableFrom: a.availableFrom ?? "",
+      highestQualification: a.highestQualification,
+      educationHistory: a.educationHistory ?? [],
+      experienceYears: String(a.experienceYears ?? 0),
+      experienceHistory: a.experienceHistory ?? [],
+      expectedSalary: toRupeeInput(a.expectedSalaryMinor),
+      source: a.source,
+      status: a.status,
+      interviewDate: a.interviewDate ?? "",
+      interviewNotes: a.interviewNotes,
+      notes: a.notes,
+      offeredSalary: {
+        basic: toRupeeInput(a.offeredBasicMinor),
+        paymentMode: a.offeredPaymentMode,
+        bankName: a.offeredBankName,
+        bankAccount: a.offeredBankAccount,
+        amounts,
+      },
+    });
+    setEditing(a);
+  }
+
+  function openHireModal(a: StaffApplication) {
+    const amounts: Record<string, string> = {};
+    for (const item of a.offeredAllowances) {
+      if (item.componentId) amounts[item.componentId] = toRupeeInput(item.amountMinor);
+    }
+    const defaultBasic = a.offeredBasicMinor > 0 ? a.offeredBasicMinor : a.expectedSalaryMinor;
+    setHireDraft({
+      employeeCode: "",
+      staffCategory: a.staffCategory,
+      designation: a.appliedDesignation,
+      department: a.department,
+      employmentType: a.employmentType,
+      shift: a.shift,
+      joinDate: a.availableFrom || todayIso(),
+      probationEndDate: "",
+      contractEndDate: "",
+      notes: a.notes,
+      salary: {
+        basic: toRupeeInput(defaultBasic),
+        paymentMode: a.offeredPaymentMode,
+        bankName: a.offeredBankName,
+        bankAccount: a.offeredBankAccount,
+        amounts,
+      },
+    });
+    setHiringTarget(a);
+  }
+
+  async function saveApplication(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const expectedMinor = fromRupeeInput(draft.expectedSalary);
+      const offeredBasicMinor = fromRupeeInput(draft.offeredSalary.basic);
+      if (Number.isNaN(expectedMinor) || Number.isNaN(offeredBasicMinor)) {
+        throw new Error("Enter valid PKR amounts for expected and offered salary.");
+      }
+      const offeredAllowances = components
+        .map((c) => {
+          const amountMinor = fromRupeeInput(draft.offeredSalary.amounts[c.id] ?? "");
+          if (Number.isNaN(amountMinor)) throw new Error(`Invalid amount for ${c.name}.`);
+          return amountMinor > 0
+            ? { componentId: c.id, name: c.name, kind: c.kind, amountMinor }
+            : null;
+        })
+        .filter((x): x is { componentId: string; name: string; kind: "EARNING" | "DEDUCTION"; amountMinor: number } => Boolean(x));
+
+      const expNum = Number(draft.experienceYears);
+      const payload = {
+        fullName: draft.fullName.trim(),
+        fatherName: draft.fatherName.trim(),
+        gender: draft.gender || null,
+        dateOfBirth: draft.dateOfBirth || null,
+        cnic: draft.cnic.trim(),
+        phone: draft.phone.trim(),
+        alternatePhone: draft.alternatePhone.trim(),
+        email: draft.email.trim(),
+        address: draft.address.trim(),
+        photoUrl: draft.photoUrl,
+        emergencyContactName: draft.emergencyContactName.trim(),
+        emergencyContactPhone: draft.emergencyContactPhone.trim(),
+        staffCategory: draft.staffCategory,
+        appliedDesignation: draft.appliedDesignation.trim(),
+        department: draft.department.trim(),
+        employmentType: draft.employmentType,
+        shift: draft.shift,
+        subjectsSpecialty: draft.subjectsSpecialty.trim(),
+        availableFrom: draft.availableFrom || null,
+        highestQualification: draft.highestQualification.trim(),
+        educationHistory: draft.educationHistory,
+        experienceYears: Number.isFinite(expNum) && expNum >= 0 ? expNum : 0,
+        experienceHistory: draft.experienceHistory,
+        expectedSalaryMinor: expectedMinor,
+        offeredBasicMinor,
+        offeredAllowances,
+        offeredPaymentMode: draft.offeredSalary.paymentMode,
+        offeredBankName: draft.offeredSalary.bankName.trim(),
+        offeredBankAccount: draft.offeredSalary.bankAccount.trim(),
+        source: draft.source,
+        status: draft.status,
+        interviewDate: draft.interviewDate || null,
+        interviewNotes: draft.interviewNotes.trim(),
+        notes: draft.notes.trim(),
+      };
+
+      if (editing === "NEW") {
+        await staffApi("/api/tenant/staff/hiring", { method: "POST", json: payload });
+        onNotify(`Created hiring application for ${draft.fullName.trim()}.`);
+      } else if (editing) {
+        await staffApi(`/api/tenant/staff/hiring/${editing.id}`, { method: "PATCH", json: payload });
+        onNotify(`Updated application ${editing.applicationNo}.`);
+      }
+      setEditing(null);
+      await load();
+    } catch (err) {
+      onNotify((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function quickStatus(a: StaffApplication, status: HiringStatus) {
+    setBusy(true);
+    try {
+      await staffApi(`/api/tenant/staff/hiring/${a.id}`, { method: "PATCH", json: { status } });
+      onNotify(`Moved ${a.fullName} to ${HIRING_STATUS_LABEL[status]}.`);
+      await load();
+    } catch (err) {
+      onNotify((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmHire(e: React.FormEvent) {
+    e.preventDefault();
+    if (!hiringTarget) return;
+    setBusy(true);
+    try {
+      let salaryPackage:
+        | {
+            basicMinor: number;
+            paymentMode: PaymentMode;
+            bankName: string;
+            bankAccount: string;
+            items: Array<{ componentId: string; amountMinor: number }>;
+          }
+        | undefined;
+
+      if (canManagePayroll) {
+        const basicMinor = fromRupeeInput(hireDraft.salary.basic);
+        if (Number.isNaN(basicMinor)) throw new Error("Enter a valid basic salary.");
+        const items: Array<{ componentId: string; amountMinor: number }> = [];
+        for (const c of components) {
+          const m = fromRupeeInput(hireDraft.salary.amounts[c.id] ?? "");
+          if (Number.isNaN(m)) throw new Error(`Invalid amount for ${c.name}.`);
+          if (m > 0) items.push({ componentId: c.id, amountMinor: m });
+        }
+        if (basicMinor > 0 || items.length > 0) {
+          salaryPackage = {
+            basicMinor,
+            paymentMode: hireDraft.salary.paymentMode,
+            bankName: hireDraft.salary.bankName.trim(),
+            bankAccount: hireDraft.salary.bankAccount.trim(),
+            items,
+          };
+        }
+      }
+
+      const res = await staffApi<{ staff: { employeeCode: string; fullName: string }; salaryApplied: boolean }>(
+        `/api/tenant/staff/hiring/${hiringTarget.id}/hire`,
+        {
+          method: "POST",
+          json: {
+            employeeCode: hireDraft.employeeCode.trim() || undefined,
+            staffCategory: hireDraft.staffCategory,
+            designation: hireDraft.designation.trim(),
+            department: hireDraft.department.trim(),
+            employmentType: hireDraft.employmentType,
+            shift: hireDraft.shift,
+            joinDate: hireDraft.joinDate || null,
+            probationEndDate: hireDraft.probationEndDate || null,
+            contractEndDate: hireDraft.contractEndDate || null,
+            notes: hireDraft.notes.trim(),
+            salaryPackage,
+          },
+        }
+      );
+      onNotify(
+        `Hired ${res.staff.fullName} as ${res.staff.employeeCode}${
+          res.salaryApplied ? " with salary package configured." : "."
+        }`
+      );
+      setHiringTarget(null);
+      await Promise.all([load(), onHired()]);
+    } catch (err) {
+      onNotify((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeApplication(a: StaffApplication) {
+    if (!confirm(`Delete application ${a.applicationNo} for ${a.fullName}?`)) return;
+    setBusy(true);
+    try {
+      await staffApi(`/api/tenant/staff/hiring/${a.id}`, { method: "DELETE" });
+      onNotify(`Deleted application ${a.applicationNo}.`);
+      await load();
+    } catch (err) {
+      onNotify((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveLinkSettings() {
+    setBusy(true);
+    try {
+      await staffApi("/api/tenant/staff/hiring/settings", {
+        method: "PUT",
+        json: { onlineHiringEnabled: linkDraft.enabled, onlineHiringNote: linkDraft.note },
+      });
+      onNotify(linkDraft.enabled ? "Public hiring form is now open." : "Public hiring form is closed.");
+      await load();
+    } catch (err) {
+      onNotify((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyText(text: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      onNotify(`${label} copied.`);
+    } catch {
+      onNotify("Could not copy in this browser.");
+    }
+  }
+
+  async function downloadApplicationPdf(a: StaffApplication) {
+    const ok = await withPdfModule(
+      (pdf) =>
+        pdf.downloadStaffHrProfilePdf(school, {
+          documentTitle: "Staff & Teacher Hiring Application Form",
+          referenceNo: a.applicationNo,
+          fullName: a.fullName,
+          fatherName: a.fatherName,
+          gender: a.gender,
+          dateOfBirth: a.dateOfBirth,
+          cnic: a.cnic,
+          phone: a.phone,
+          email: a.email,
+          address: a.address,
+          emergencyContactName: a.emergencyContactName,
+          emergencyContactPhone: a.emergencyContactPhone,
+          staffCategory: CATEGORY_LABEL[a.staffCategory],
+          employmentType: EMPLOYMENT_TYPE_LABEL[a.employmentType],
+          shift: SHIFT_LABEL[a.shift],
+          designation: a.appliedDesignation,
+          department: a.department,
+          subjectsSpecialty: a.subjectsSpecialty,
+          joinDate: a.availableFrom,
+          highestQualification: a.highestQualification,
+          experienceYears: a.experienceYears,
+          educationHistory: a.educationHistory,
+          experienceHistory: a.experienceHistory,
+          expectedSalaryMinor: a.expectedSalaryMinor,
+          salaryPackage:
+            a.offeredBasicMinor > 0 || a.offeredAllowances.length > 0
+              ? {
+                  basicMinor: a.offeredBasicMinor,
+                  paymentMode: a.offeredPaymentMode,
+                  bankName: a.offeredBankName,
+                  bankAccount: a.offeredBankAccount,
+                  lines: a.offeredAllowances.map((o) => ({
+                    name: o.name,
+                    kind: o.kind,
+                    amountMinor: o.amountMinor,
+                  })),
+                }
+              : null,
+          notes: a.notes,
+        }),
+      onNotify
+    );
+    if (ok) onNotify(`Downloaded hiring form PDF (${a.applicationNo}).`);
+  }
+
+  if (loading && !data) {
+    return (
+      <Card>
+        <p className="text-sm text-md-on-surface-variant">Loading hiring pipeline…</p>
+      </Card>
+    );
+  }
+  if (!data) {
+    return (
+      <Card className="space-y-2.5">
+        <p className="text-sm font-medium text-md-error" role="alert">
+          {loadError || "Could not load hiring applications."}
+        </p>
+        <Button variant="tonal" size="sm" onClick={() => void load()}>
+          Retry
+        </Button>
+      </Card>
+    );
+  }
+
+  const linkDirty =
+    linkDraft.enabled !== data.settings.onlineHiringEnabled ||
+    linkDraft.note !== data.settings.onlineHiringNote;
+
+  return (
+    <div className="space-y-4">
+      {/* Pipeline Stage Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+        <button
+          type="button"
+          onClick={() => setStageFilter("ALL")}
+          className={`rounded-2xl border p-3 text-left transition-colors cursor-pointer ${
+            stageFilter === "ALL"
+              ? "bg-md-primary-container/30 border-md-primary"
+              : "bg-md-surface-container-low border-md-outline-variant/50 hover:border-md-primary/60"
+          }`}
+        >
+          <div className="text-[11px] text-md-on-surface-variant">All Applicants</div>
+          <div className="text-xl font-bold tabular-nums mt-0.5">{data.applications.length}</div>
+        </button>
+        {PIPELINE_STAGES.map((st) => (
+          <button
+            key={st}
+            type="button"
+            onClick={() => setStageFilter(stageFilter === st ? "ALL" : st)}
+            className={`rounded-2xl border p-3 text-left transition-colors cursor-pointer ${
+              stageFilter === st
+                ? "bg-md-primary-container/30 border-md-primary"
+                : "bg-md-surface-container-low border-md-outline-variant/50 hover:border-md-primary/60"
+            }`}
+          >
+            <div className="text-[11px] text-md-on-surface-variant truncate">{HIRING_STATUS_LABEL[st]}</div>
+            <div className="text-xl font-bold tabular-nums mt-0.5">{data.pipelineCounts[st] ?? 0}</div>
+          </button>
+        ))}
+      </div>
+
+      {/* Shareable Online Hiring Form Panel */}
+      {showLinkPanel && (
+        <Card className="space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-base font-semibold">Online Teacher & Staff Hiring Form</h3>
+              <p className="text-xs text-md-on-surface-variant">
+                Share this public job application link so teachers and staff can apply online with their education, experience, and expected salary package.
+              </p>
+            </div>
+            <StatusChip
+              label={data.settings.onlineHiringEnabled ? "Open" : "Closed"}
+              variant={data.settings.onlineHiringEnabled ? "success" : "neutral"}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="space-y-3">
+              {canManageStaff && (
+                <>
+                  <Switch
+                    label="Accept online job applications"
+                    checked={linkDraft.enabled}
+                    onChange={(v) => setLinkDraft({ ...linkDraft, enabled: v })}
+                  />
+                  <label className="block text-xs space-y-1">
+                    <span className="text-md-on-surface-variant">Open vacancies / instructions shown on form</span>
+                    <textarea
+                      rows={3}
+                      maxLength={1000}
+                      value={linkDraft.note}
+                      placeholder="e.g. Hiring Physics, Mathematics & Montessori teachers plus Front Desk Officer. Demo classes on Saturdays."
+                      onChange={(e) => setLinkDraft({ ...linkDraft, note: e.target.value })}
+                      className={`${inputClass} w-full`}
+                    />
+                  </label>
+                  <Button
+                    variant="filled"
+                    size="sm"
+                    disabled={busy || !linkDirty}
+                    icon={<Save className="w-4 h-4" />}
+                    onClick={saveLinkSettings}
+                  >
+                    Save form settings
+                  </Button>
+                </>
+              )}
+            </div>
+            <div className="space-y-3">
+              <div className="rounded-xl bg-md-surface-container-low p-3 font-mono text-xs break-all">
+                {publicLink}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="tonal"
+                  size="sm"
+                  icon={<ClipboardCopy className="w-4 h-4" />}
+                  onClick={() => void copyText(publicLink, "Hiring form link")}
+                >
+                  Copy link
+                </Button>
+                <Button
+                  variant="outlined"
+                  size="sm"
+                  icon={<ClipboardCopy className="w-4 h-4" />}
+                  onClick={() =>
+                    void copyText(
+                      `We are hiring teachers & staff at ${school.name}! Apply online here: ${publicLink}`,
+                      "WhatsApp job post"
+                    )
+                  }
+                >
+                  Copy WhatsApp post
+                </Button>
+                <Button
+                  variant="text"
+                  size="sm"
+                  disabled={!data.settings.onlineHiringEnabled}
+                  icon={<ExternalLink className="w-4 h-4" />}
+                  onClick={() => window.open(publicLink, "_blank", "noopener,noreferrer")}
+                >
+                  Open form
+                </Button>
+              </div>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* Main Applicants Table */}
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+            <div className="relative flex-1 max-w-xs">
+              <Search className="w-4 h-4 text-md-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search applicant, ref #, role, qualification…"
+                className={`${inputClass} pl-9 w-full`}
+              />
+            </div>
+            <select
+              value={catFilter}
+              onChange={(e) => setCatFilter(e.target.value as "ALL" | StaffCategory)}
+              aria-label="Filter applicants by category"
+              className={inputClass}
+            >
+              <option value="ALL">All categories</option>
+              <option value="TEACHING">Teaching Faculty</option>
+              <option value="ADMIN">Administration</option>
+              <option value="SUPPORT">Support Staff</option>
+            </select>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outlined"
+              size="sm"
+              icon={<Link2 className="w-4 h-4" />}
+              onClick={() => setShowLinkPanel((v) => !v)}
+            >
+              Public Hiring Link {data.settings.onlineHiringEnabled ? "(Open)" : "(Closed)"}
+            </Button>
+            {canManageStaff && (
+              <Button variant="filled" size="sm" icon={<Plus className="w-4 h-4" />} onClick={openNew}>
+                New Hiring Form
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {filtered.length === 0 ? (
+          <EmptyState
+            title="No hiring applications yet"
+            subtitle="Record walk-in teacher/staff applications with Education, Experience, and Salary Package — or enable the shareable public hiring form."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm md-table">
+              <thead>
+                <tr className="text-xs text-md-on-surface-variant border-b border-md-divider">
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Applicant</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Applied Role</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Education & Exp</th>
+                  <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Salary Pkg</th>
+                  <th className="py-2.5 px-3 text-left font-medium whitespace-nowrap">Stage</th>
+                  <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-md-divider/60">
+                {filtered.map((a) => {
+                  const offeredTotal =
+                    a.offeredBasicMinor +
+                    a.offeredAllowances
+                      .filter((o) => o.kind === "EARNING")
+                      .reduce((s, o) => s + o.amountMinor, 0);
+                  return (
+                    <tr key={a.id} className="hover:bg-md-surface-container-low/50">
+                      <td className="py-2.5 px-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-9 h-9 rounded-xl bg-md-surface-container overflow-hidden flex items-center justify-center shrink-0">
+                            {a.photoUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={a.photoUrl} alt={a.fullName} className="w-full h-full object-cover" />
+                            ) : (
+                              <User className="w-4 h-4 text-md-on-surface-variant" />
+                            )}
+                          </div>
+                          <div>
+                            <div className="font-semibold">{a.fullName}</div>
+                            <div className="text-xs text-md-on-surface-variant">
+                              <span className="font-mono">{a.applicationNo}</span> · {a.phone} ·{" "}
+                              {HIRING_SOURCE_LABEL[a.source]}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="font-medium">{a.appliedDesignation || CATEGORY_LABEL[a.staffCategory]}</div>
+                        <div className="text-xs text-md-on-surface-variant">
+                          {CATEGORY_LABEL[a.staffCategory]} · {a.department || "Unassigned"} ·{" "}
+                          {EMPLOYMENT_TYPE_LABEL[a.employmentType]}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="text-xs font-medium">{a.highestQualification || "—"}</div>
+                        <div className="text-xs text-md-on-surface-variant">
+                          {a.experienceYears > 0 ? `${a.experienceYears} yr exp` : "Fresh"}
+                          {a.subjectsSpecialty ? ` · ${a.subjectsSpecialty}` : ""}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-xs">
+                        {offeredTotal > 0 ? (
+                          <>
+                            <div className="font-semibold text-md-primary">Offered {pkr(offeredTotal)}</div>
+                            {a.expectedSalaryMinor > 0 && (
+                              <div className="text-md-on-surface-variant">Exp. {pkr(a.expectedSalaryMinor)}</div>
+                            )}
+                          </>
+                        ) : a.expectedSalaryMinor > 0 ? (
+                          <div className="font-medium">Exp. {pkr(a.expectedSalaryMinor)}</div>
+                        ) : (
+                          <span className="text-md-on-surface-variant">—</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        {a.status === "HIRED" ? (
+                          <div className="space-y-0.5">
+                            <StatusChip label="Hired" variant="success" />
+                            {a.hiredEmployeeCode && (
+                              <div className="text-[11px] font-mono text-md-on-surface-variant">
+                                {a.hiredEmployeeCode}
+                              </div>
+                            )}
+                          </div>
+                        ) : canManageStaff ? (
+                          <select
+                            value={a.status}
+                            disabled={busy}
+                            aria-label={`Hiring stage for ${a.fullName}`}
+                            onChange={(e) => void quickStatus(a, e.target.value as HiringStatus)}
+                            className={`${inputClass} text-xs py-1`}
+                          >
+                            {PIPELINE_STAGES.filter((s) => s !== "HIRED").map((st) => (
+                              <option key={st} value={st}>
+                                {HIRING_STATUS_LABEL[st]}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <StatusChip label={HIRING_STATUS_LABEL[a.status]} variant={STATUS_BADGE[a.status]} />
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <Button
+                            variant="text"
+                            size="sm"
+                            icon={<FileDown className="w-3.5 h-3.5" />}
+                            onClick={() => void downloadApplicationPdf(a)}
+                          >
+                            PDF
+                          </Button>
+                          {canManageStaff && a.status !== "HIRED" && a.status !== "REJECTED" && (
+                            <Button
+                              variant="filled"
+                              size="sm"
+                              icon={<UserCheck className="w-3.5 h-3.5" />}
+                              onClick={() => openHireModal(a)}
+                            >
+                              Hire
+                            </Button>
+                          )}
+                          {canManageStaff && (
+                            <Button variant="tonal" size="sm" icon={<Pencil className="w-3.5 h-3.5" />} onClick={() => openEdit(a)}>
+                              Edit
+                            </Button>
+                          )}
+                          {canManageStaff && a.status !== "HIRED" && (
+                            <button
+                              type="button"
+                              onClick={() => void removeApplication(a)}
+                              title="Delete application"
+                              aria-label={`Delete ${a.fullName}`}
+                              className="p-1.5 rounded-lg text-md-on-surface-variant hover:text-md-error hover:bg-md-error-container/30 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {/* Dedicated Staff & Teacher Hiring Form Modal */}
+      <HrModal
+        open={editing !== null}
+        onClose={() => !busy && setEditing(null)}
+        title={
+          editing === "NEW"
+            ? "Staff & Teacher Hiring Form"
+            : `Hiring Application · ${editing?.applicationNo ?? ""}`
+        }
+        maxWidth="max-w-4xl"
+      >
+        <form onSubmit={saveApplication} className="space-y-4">
+          <StaffPhotoPicker
+            photoUrl={draft.photoUrl}
+            onChange={(photoUrl) => setDraft({ ...draft, photoUrl })}
+            onError={onNotify}
+            label="Applicant Photo (optional)"
+          />
+
+          {/* 1. Position & Category */}
+          <div className="space-y-2.5">
+            <div className="text-xs font-semibold text-md-primary uppercase tracking-wide">
+              1. Position & HR Classification
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Category *</span>
+                <select
+                  value={draft.staffCategory}
+                  onChange={(e) => {
+                    const cat = e.target.value as StaffCategory;
+                    setDraft({ ...draft, staffCategory: cat, department: DEPARTMENT_PRESETS[cat][0] ?? "" });
+                  }}
+                  className={`${inputClass} w-full`}
+                >
+                  <option value="TEACHING">Teaching Faculty</option>
+                  <option value="ADMIN">Administration</option>
+                  <option value="SUPPORT">Support Staff</option>
+                </select>
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Applied designation</span>
+                <input
+                  list="hire-designation-presets"
+                  value={draft.appliedDesignation}
+                  maxLength={80}
+                  placeholder="e.g. Mathematics Teacher"
+                  onChange={(e) => setDraft({ ...draft, appliedDesignation: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+                <datalist id="hire-designation-presets">
+                  {DESIGNATION_PRESETS[draft.staffCategory].map((d) => (
+                    <option key={d} value={d} />
+                  ))}
+                </datalist>
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Department</span>
+                <input
+                  list="hire-department-presets"
+                  value={draft.department}
+                  maxLength={80}
+                  onChange={(e) => setDraft({ ...draft, department: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+                <datalist id="hire-department-presets">
+                  {DEPARTMENT_PRESETS[draft.staffCategory].map((d) => (
+                    <option key={d} value={d} />
+                  ))}
+                </datalist>
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Employment type</span>
+                <select
+                  value={draft.employmentType}
+                  onChange={(e) => setDraft({ ...draft, employmentType: e.target.value as EmploymentType })}
+                  className={`${inputClass} w-full`}
+                >
+                  <option value="FULL_TIME">Full-time</option>
+                  <option value="PART_TIME">Part-time</option>
+                  <option value="CONTRACT">Contract</option>
+                  <option value="VISITING">Visiting</option>
+                  <option value="PROBATION">Probation</option>
+                </select>
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Shift</span>
+                <select
+                  value={draft.shift}
+                  onChange={(e) => setDraft({ ...draft, shift: e.target.value as StaffShift })}
+                  className={`${inputClass} w-full`}
+                >
+                  <option value="MORNING">Morning</option>
+                  <option value="EVENING">Evening</option>
+                  <option value="FLEXIBLE">Flexible</option>
+                </select>
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Available to join</span>
+                <input
+                  type="date"
+                  value={draft.availableFrom}
+                  onChange={(e) => setDraft({ ...draft, availableFrom: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1 sm:col-span-2">
+                <span className="text-md-on-surface-variant">
+                  {draft.staffCategory === "TEACHING" ? "Subjects / Grades specialty" : "Skills / Operational specialty"}
+                </span>
+                <input
+                  value={draft.subjectsSpecialty}
+                  maxLength={200}
+                  placeholder={draft.staffCategory === "TEACHING" ? "e.g. Biology, Chemistry (Matric)" : "e.g. Tally, Excel, Front Desk"}
+                  onChange={(e) => setDraft({ ...draft, subjectsSpecialty: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Source</span>
+                <select
+                  value={draft.source}
+                  onChange={(e) => setDraft({ ...draft, source: e.target.value as HiringSource })}
+                  className={`${inputClass} w-full`}
+                >
+                  <option value="WALK_IN">Walk-in / HR Form</option>
+                  <option value="ONLINE">Online Form</option>
+                  <option value="REFERRAL">Referral</option>
+                  <option value="JOB_BOARD">Job Board</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          {/* 2. Personal Information */}
+          <div className="space-y-2.5 pt-2 border-t border-md-divider/60">
+            <div className="text-xs font-semibold text-md-primary uppercase tracking-wide">
+              2. Personal & Contact Details
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Full name *</span>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  value={draft.fullName}
+                  onChange={(e) => setDraft({ ...draft, fullName: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Father / Husband name</span>
+                <input
+                  value={draft.fatherName}
+                  maxLength={120}
+                  onChange={(e) => setDraft({ ...draft, fatherName: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Phone *</span>
+                <input
+                  required
+                  value={draft.phone}
+                  maxLength={30}
+                  placeholder="0300-1234567"
+                  onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">CNIC</span>
+                <input
+                  value={draft.cnic}
+                  maxLength={20}
+                  placeholder="12345-1234567-1"
+                  onChange={(e) => setDraft({ ...draft, cnic: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Email</span>
+                <input
+                  type="email"
+                  value={draft.email}
+                  maxLength={120}
+                  onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Gender</span>
+                <select
+                  value={draft.gender}
+                  onChange={(e) => setDraft({ ...draft, gender: e.target.value as StaffGender | "" })}
+                  className={`${inputClass} w-full`}
+                >
+                  <option value="">Not specified</option>
+                  <option value="MALE">Male</option>
+                  <option value="FEMALE">Female</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Date of birth</span>
+                <input
+                  type="date"
+                  value={draft.dateOfBirth}
+                  onChange={(e) => setDraft({ ...draft, dateOfBirth: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1 sm:col-span-2">
+                <span className="text-md-on-surface-variant">Address</span>
+                <input
+                  value={draft.address}
+                  maxLength={300}
+                  onChange={(e) => setDraft({ ...draft, address: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* 3. Education & Experience */}
+          <div className="space-y-3 pt-2 border-t border-md-divider/60">
+            <div className="text-xs font-semibold text-md-primary uppercase tracking-wide">
+              3. Education & Work Experience
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Highest qualification</span>
+                <input
+                  value={draft.highestQualification}
+                  maxLength={120}
+                  placeholder="e.g. M.Sc Mathematics / B.Ed"
+                  onChange={(e) => setDraft({ ...draft, highestQualification: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Total experience (years)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="70"
+                  step="0.5"
+                  value={draft.experienceYears}
+                  onChange={(e) => setDraft({ ...draft, experienceYears: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+            </div>
+            <EducationHistoryEditor
+              entries={draft.educationHistory}
+              onChange={(educationHistory) => setDraft({ ...draft, educationHistory })}
+            />
+            <ExperienceHistoryEditor
+              entries={draft.experienceHistory}
+              onChange={(experienceHistory) => setDraft({ ...draft, experienceHistory })}
+            />
+          </div>
+
+          {/* 4. Salary Package & Evaluation */}
+          <div className="space-y-3 pt-2 border-t border-md-divider/60">
+            <div className="text-xs font-semibold text-md-primary uppercase tracking-wide">
+              4. Salary Package & Interview Notes
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Applicant expected salary (PKR)</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  value={draft.expectedSalary}
+                  placeholder="e.g. 50000"
+                  onChange={(e) => setDraft({ ...draft, expectedSalary: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Interview / Demo date</span>
+                <input
+                  type="date"
+                  value={draft.interviewDate}
+                  onChange={(e) => setDraft({ ...draft, interviewDate: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Pipeline stage</span>
+                <select
+                  value={draft.status}
+                  disabled={draft.status === "HIRED"}
+                  onChange={(e) => setDraft({ ...draft, status: e.target.value as HiringStatus })}
+                  className={`${inputClass} w-full`}
+                >
+                  {PIPELINE_STAGES.filter((s) => s !== "HIRED" || draft.status === "HIRED").map((st) => (
+                    <option key={st} value={st}>
+                      {HIRING_STATUS_LABEL[st]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <SalaryPackageEditor
+              value={draft.offeredSalary}
+              components={components}
+              onChange={(offeredSalary) => setDraft({ ...draft, offeredSalary })}
+              title="Proposed / Offered Salary Package"
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Interview / Demo class remarks</span>
+                <textarea
+                  rows={2}
+                  maxLength={1500}
+                  value={draft.interviewNotes}
+                  onChange={(e) => setDraft({ ...draft, interviewNotes: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">General HR notes</span>
+                <textarea
+                  rows={2}
+                  maxLength={1500}
+                  value={draft.notes}
+                  onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="text" onClick={() => setEditing(null)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="filled" disabled={busy}>
+              {busy ? "Saving…" : editing === "NEW" ? "Save Hiring Application" : "Update Application"}
+            </Button>
+          </div>
+        </form>
+      </HrModal>
+
+      {/* 1-Click Hire & Onboard Modal */}
+      <HrModal
+        open={Boolean(hiringTarget)}
+        onClose={() => !busy && setHiringTarget(null)}
+        title={hiringTarget ? `Hire & Onboard · ${hiringTarget.fullName}` : ""}
+        maxWidth="max-w-3xl"
+      >
+        {hiringTarget && (
+          <form onSubmit={confirmHire} className="space-y-4">
+            <div className="rounded-xl bg-md-success-container/30 border border-md-success/30 p-3 text-xs flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-md-success shrink-0 mt-0.5" />
+              <div>
+                Converting <strong>{hiringTarget.fullName}</strong> ({hiringTarget.applicationNo}) into an active staff profile will carry over their photo, personal details,{" "}
+                <strong>{hiringTarget.educationHistory.length} education record(s)</strong>, and{" "}
+                <strong>{hiringTarget.experienceHistory.length} experience record(s)</strong>.
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Employee code (blank = auto)</span>
+                <input
+                  value={hireDraft.employeeCode}
+                  maxLength={30}
+                  placeholder="Auto (EMP-xxx)"
+                  onChange={(e) => setHireDraft({ ...hireDraft, employeeCode: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Category</span>
+                <select
+                  value={hireDraft.staffCategory}
+                  onChange={(e) => setHireDraft({ ...hireDraft, staffCategory: e.target.value as StaffCategory })}
+                  className={`${inputClass} w-full`}
+                >
+                  <option value="TEACHING">Teaching Faculty</option>
+                  <option value="ADMIN">Administration</option>
+                  <option value="SUPPORT">Support Staff</option>
+                </select>
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Employment type</span>
+                <select
+                  value={hireDraft.employmentType}
+                  onChange={(e) => setHireDraft({ ...hireDraft, employmentType: e.target.value as EmploymentType })}
+                  className={`${inputClass} w-full`}
+                >
+                  <option value="FULL_TIME">Full-time</option>
+                  <option value="PART_TIME">Part-time</option>
+                  <option value="CONTRACT">Contract</option>
+                  <option value="VISITING">Visiting</option>
+                  <option value="PROBATION">Probation</option>
+                </select>
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Final designation</span>
+                <input
+                  value={hireDraft.designation}
+                  maxLength={80}
+                  onChange={(e) => setHireDraft({ ...hireDraft, designation: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Department</span>
+                <input
+                  value={hireDraft.department}
+                  maxLength={80}
+                  onChange={(e) => setHireDraft({ ...hireDraft, department: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Shift</span>
+                <select
+                  value={hireDraft.shift}
+                  onChange={(e) => setHireDraft({ ...hireDraft, shift: e.target.value as StaffShift })}
+                  className={`${inputClass} w-full`}
+                >
+                  <option value="MORNING">Morning</option>
+                  <option value="EVENING">Evening</option>
+                  <option value="FLEXIBLE">Flexible</option>
+                </select>
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Joining date</span>
+                <input
+                  type="date"
+                  value={hireDraft.joinDate}
+                  onChange={(e) => setHireDraft({ ...hireDraft, joinDate: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Probation end (optional)</span>
+                <input
+                  type="date"
+                  value={hireDraft.probationEndDate}
+                  onChange={(e) => setHireDraft({ ...hireDraft, probationEndDate: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-md-on-surface-variant">Contract end (optional)</span>
+                <input
+                  type="date"
+                  value={hireDraft.contractEndDate}
+                  onChange={(e) => setHireDraft({ ...hireDraft, contractEndDate: e.target.value })}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+            </div>
+
+            {canManagePayroll ? (
+              <SalaryPackageEditor
+                value={hireDraft.salary}
+                components={components}
+                onChange={(salary) => setHireDraft({ ...hireDraft, salary })}
+                title="Final Appointment Salary Package"
+              />
+            ) : (
+              <p className="text-xs text-md-on-surface-variant rounded-xl bg-md-surface-container-low p-3">
+                The staff profile will be created immediately. An Owner or Accountant with payroll access can finalize the live salary package under the Staff tab.
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="text" onClick={() => setHiringTarget(null)} disabled={busy}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="filled" disabled={busy} icon={<UserCheck className="w-4 h-4" />}>
+                {busy ? "Onboarding…" : "Confirm Hire & Onboard"}
+              </Button>
+            </div>
+          </form>
+        )}
+      </HrModal>
+    </div>
+  );
+}

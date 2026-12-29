@@ -5,6 +5,7 @@ import { StaffService } from "@/modules/payroll/staff.service";
 import { StaffBody } from "../schema";
 
 type Ctx = { params: Promise<{ staffId: string }> };
+const MAX_STAFF_BODY_BYTES = 320 * 1024;
 
 export async function PATCH(req: NextRequest, ctx: Ctx) {
   const { staffId } = await ctx.params;
@@ -13,7 +14,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
       tx,
       actor.tenantId,
       z.string().uuid().parse(staffId),
-      StaffBody.partial().parse(await readJson(req)),
+      StaffBody.omit({ salaryPackage: true }).partial().parse(await readJson(req, MAX_STAFF_BODY_BYTES)),
       actor
     ),
   }));

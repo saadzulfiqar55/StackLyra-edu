@@ -6,6 +6,7 @@ import { plans, tenants } from "../src/db/schema/platform";
 import { campuses, users } from "../src/db/schema/tenant";
 import { academicYears, classes, students } from "../src/db/schema/sis";
 import { academicCalendarEvents } from "../src/db/schema/calendar";
+import { staffApplications } from "../src/db/schema/payroll";
 import { accounts, journalEntries, journalLines } from "../src/db/schema/finance";
 import { PlanLimitError, TenantBoundaryError, withTenantDb } from "../src/core/db/tenant-db";
 import { resolveTenantEntitlements } from "../src/core/saas/entitlements";
@@ -271,7 +272,51 @@ async function main() {
       true,
       "DB CHECK constraint failed to reject TEACHER_MEETING with is_public=true!"
     );
-    console.log("PASS [9/9] academic_calendar_events enforces RLS isolation and private-category DB CHECK.");
+    console.log("PASS [9/10] academic_calendar_events enforces RLS isolation and private-category DB CHECK.");
+
+    // 10. Verify staff_applications RLS isolation & photo CHECK constraint under stacklyra_app
+    await withTenantDb(
+      schoolB.tenant.id,
+      async (tx, tenant) => {
+        await tx.insert(staffApplications).values({
+          tenantId: tenant.id,
+          applicationNo: `HR-2026-0001`,
+          fullName: "Beta Teacher Applicant",
+          phone: "0300-1112233",
+          staffCategory: "TEACHING",
+          appliedDesignation: "Physics Teacher",
+        });
+      },
+      { mode: "write" }
+    );
+    const alphaApplications = await withTenantDb(schoolA.tenant.id, async (tx) =>
+      tx.select({ id: staffApplications.id }).from(staffApplications)
+    );
+    assert.equal(
+      alphaApplications.length,
+      0,
+      `RLS Leak: School A saw ${alphaApplications.length} staff_applications belonging to School B!`
+    );
+    let badPhotoRejected = false;
+    try {
+      await withTenantDb(
+        schoolB.tenant.id,
+        async (tx, tenant) => {
+          await tx.insert(staffApplications).values({
+            tenantId: tenant.id,
+            applicationNo: `HR-2026-0002`,
+            fullName: "Bad Photo Applicant",
+            phone: "0300-1112244",
+            photoUrl: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+          });
+        },
+        { mode: "write" }
+      );
+    } catch {
+      badPhotoRejected = true;
+    }
+    assert.equal(badPhotoRejected, true, "DB CHECK failed to reject SVG data URL on staff_applications.photo_url!");
+    console.log("PASS [10/10] staff_applications enforces RLS isolation and photo MIME DB CHECK.");
   } finally {
     // Cleanup temporary test tenants using migration pool
     const cleanupPool = createPgPool(migrationUrl);

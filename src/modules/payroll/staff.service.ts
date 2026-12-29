@@ -8,9 +8,15 @@ import {
   staffMembers,
   staffSalaryItems,
   payslips,
+  type EmploymentType,
   type SalaryComponentKind,
   type SalaryPaymentMode,
   type StaffAttendanceStatus,
+  type StaffCategory,
+  type StaffEducationEntry,
+  type StaffExperienceEntry,
+  type StaffGender,
+  type StaffShift,
   type StaffStatus,
 } from "@/db/schema/payroll";
 import { users } from "@/db/schema/tenant";
@@ -43,16 +49,39 @@ export const COMMON_SALARY_COMPONENTS: Array<{ name: string; kind: SalaryCompone
   { name: "Provident Fund", kind: "DEDUCTION" },
 ];
 
+export interface StaffSalaryPackageInput {
+  basicMinor: number;
+  paymentMode: SalaryPaymentMode;
+  bankName?: string;
+  bankAccount?: string;
+  items?: Array<{ componentId: string; amountMinor: number }>;
+}
+
 export interface StaffInput {
   employeeCode?: string;
   fullName: string;
   fatherName?: string;
+  gender?: StaffGender | null;
+  dateOfBirth?: string | null;
   cnic?: string;
   phone?: string;
   email?: string;
   address?: string;
+  photoUrl?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  staffCategory?: StaffCategory;
+  employmentType?: EmploymentType;
+  shift?: StaffShift;
   designation?: string;
   department?: string;
+  highestQualification?: string;
+  subjectsSpecialty?: string;
+  experienceYears?: number;
+  educationHistory?: StaffEducationEntry[];
+  experienceHistory?: StaffExperienceEntry[];
+  probationEndDate?: string | null;
+  contractEndDate?: string | null;
   joinDate?: string | null;
   leaveDate?: string | null;
   status?: StaffStatus;
@@ -61,6 +90,41 @@ export interface StaffInput {
   bankName?: string;
   bankAccount?: string;
   notes?: string;
+  salaryPackage?: StaffSalaryPackageInput;
+}
+
+export function sanitizeEducationHistory(entries?: StaffEducationEntry[]): StaffEducationEntry[] {
+  if (!entries?.length) return [];
+  return entries
+    .map((e) => ({
+      degree: (e.degree ?? "").trim().slice(0, 100),
+      institution: (e.institution ?? "").trim().slice(0, 140),
+      fieldOfStudy: (e.fieldOfStudy ?? "").trim().slice(0, 100),
+      year: (e.year ?? "").trim().slice(0, 20),
+      grade: (e.grade ?? "").trim().slice(0, 40),
+    }))
+    .filter((e) => e.degree || e.institution)
+    .slice(0, 12);
+}
+
+export function sanitizeExperienceHistory(entries?: StaffExperienceEntry[]): StaffExperienceEntry[] {
+  if (!entries?.length) return [];
+  return entries
+    .map((e) => ({
+      organization: (e.organization ?? "").trim().slice(0, 140),
+      role: (e.role ?? "").trim().slice(0, 100),
+      fromYear: (e.fromYear ?? "").trim().slice(0, 20),
+      toYear: (e.toYear ?? "").trim().slice(0, 20),
+      highlights: (e.highlights ?? "").trim().slice(0, 240),
+    }))
+    .filter((e) => e.organization || e.role)
+    .slice(0, 12);
+}
+
+function normalizeExpYears(val?: number): string {
+  if (val === undefined || val === null || !Number.isFinite(val)) return "0";
+  const clamped = Math.max(0, Math.min(70, Math.round(val * 10) / 10));
+  return clamped.toFixed(1);
 }
 
 function audit(
@@ -226,46 +290,119 @@ export const StaffService = {
         .orderBy(desc(salaryComponents.kind), asc(salaryComponents.name)); // allowances first
     }
 
+    const compKindMap = new Map(components.map((c) => [c.id, c.kind]));
+    const staffList = rows.map(({ staff, loginUsername, loginRole, loginActive }) => {
+      const base = {
+        id: staff.id,
+        employeeCode: staff.employeeCode,
+        fullName: staff.fullName,
+        fatherName: staff.fatherName,
+        gender: staff.gender,
+        dateOfBirth: staff.dateOfBirth,
+        cnic: staff.cnic,
+        phone: staff.phone,
+        email: staff.email,
+        address: staff.address,
+        photoUrl: staff.photoUrl,
+        emergencyContactName: staff.emergencyContactName,
+        emergencyContactPhone: staff.emergencyContactPhone,
+        staffCategory: staff.staffCategory,
+        employmentType: staff.employmentType,
+        shift: staff.shift,
+        designation: staff.designation,
+        department: staff.department,
+        highestQualification: staff.highestQualification,
+        subjectsSpecialty: staff.subjectsSpecialty,
+        experienceYears: Number(staff.experienceYears ?? 0),
+        educationHistory: Array.isArray(staff.educationHistory) ? staff.educationHistory : [],
+        experienceHistory: Array.isArray(staff.experienceHistory) ? staff.experienceHistory : [],
+        probationEndDate: staff.probationEndDate,
+        contractEndDate: staff.contractEndDate,
+        joinDate: staff.joinDate,
+        leaveDate: staff.leaveDate,
+        status: staff.status,
+        notes: staff.notes,
+        userId: staff.userId,
+        login: staff.userId ? { username: loginUsername, role: loginRole, isActive: loginActive } : null,
+      };
+      if (!opts.includeSalary) return { ...base, salary: null };
+      return {
+        ...base,
+        salary: {
+          basicMinor: staff.basicSalaryMinor,
+          paymentMode: staff.salaryPaymentMode,
+          bankName: staff.bankName,
+          bankAccount: staff.bankAccount,
+          items: itemsByStaff.get(staff.id) ?? [],
+          advanceOutstandingMinor: outstandingByStaff.get(staff.id) ?? 0,
+        },
+      };
+    });
+
+    const deptMap = new Map<string, { name: string; count: number; teaching: number; admin: number; support: number }>();
+    let activeCount = 0;
+    let leftCount = 0;
+    let teachingCount = 0;
+    let adminCount = 0;
+    let supportCount = 0;
+    let probationCount = 0;
+    let contractCount = 0;
+    let monthlyPayrollMinor = 0;
+
+    for (const s of staffList) {
+      if (s.status === "ACTIVE") {
+        activeCount++;
+        if (s.staffCategory === "TEACHING") teachingCount++;
+        else if (s.staffCategory === "ADMIN") adminCount++;
+        else supportCount++;
+        if (s.employmentType === "PROBATION") probationCount++;
+        if (s.employmentType === "CONTRACT") contractCount++;
+        const deptName = s.department.trim() || "Unassigned";
+        const cur = deptMap.get(deptName) ?? { name: deptName, count: 0, teaching: 0, admin: 0, support: 0 };
+        cur.count++;
+        if (s.staffCategory === "TEACHING") cur.teaching++;
+        else if (s.staffCategory === "ADMIN") cur.admin++;
+        else cur.support++;
+        deptMap.set(deptName, cur);
+
+        if (opts.includeSalary && s.salary) {
+          const earnings = s.salary.items
+            .filter((i) => compKindMap.get(i.componentId) === "EARNING")
+            .reduce((sum, i) => sum + i.amountMinor, 0);
+          monthlyPayrollMinor += s.salary.basicMinor + earnings;
+        }
+      } else {
+        leftCount++;
+      }
+    }
+
     return {
-      staff: rows.map(({ staff, loginUsername, loginRole, loginActive }) => {
-        const base = {
-          id: staff.id,
-          employeeCode: staff.employeeCode,
-          fullName: staff.fullName,
-          fatherName: staff.fatherName,
-          cnic: staff.cnic,
-          phone: staff.phone,
-          email: staff.email,
-          address: staff.address,
-          designation: staff.designation,
-          department: staff.department,
-          joinDate: staff.joinDate,
-          leaveDate: staff.leaveDate,
-          status: staff.status,
-          notes: staff.notes,
-          userId: staff.userId,
-          login: staff.userId ? { username: loginUsername, role: loginRole, isActive: loginActive } : null,
-        };
-        if (!opts.includeSalary) return { ...base, salary: null };
-        return {
-          ...base,
-          salary: {
-            basicMinor: staff.basicSalaryMinor,
-            paymentMode: staff.salaryPaymentMode,
-            bankName: staff.bankName,
-            bankAccount: staff.bankAccount,
-            items: itemsByStaff.get(staff.id) ?? [],
-            advanceOutstandingMinor: outstandingByStaff.get(staff.id) ?? 0,
-          },
-        };
-      }),
+      staff: staffList,
+      hrSummary: {
+        total: staffList.length,
+        active: activeCount,
+        left: leftCount,
+        teaching: teachingCount,
+        admin: adminCount,
+        support: supportCount,
+        probation: probationCount,
+        contract: contractCount,
+        departments: [...deptMap.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+        monthlyPayrollMinor: opts.includeSalary ? monthlyPayrollMinor : null,
+      },
       loginUsers,
       components,
       commonComponents: COMMON_SALARY_COMPONENTS,
     };
   },
 
-  async createStaff(tx: DbTransaction, tenantId: string, input: StaffInput, actor: AuthenticatedTenantActor) {
+  async createStaff(
+    tx: DbTransaction,
+    tenantId: string,
+    input: StaffInput,
+    actor: AuthenticatedTenantActor,
+    opts?: { canSetSalary?: boolean }
+  ) {
     if ((input.status ?? "ACTIVE") === "ACTIVE") {
       await assertStaffQuota(tx, tenantId, 1);
     }
@@ -280,12 +417,27 @@ export const StaffService = {
           employeeCode,
           fullName: input.fullName.trim(),
           fatherName: input.fatherName?.trim() ?? "",
+          gender: input.gender ?? null,
+          dateOfBirth: input.dateOfBirth || null,
           cnic: input.cnic?.trim() ?? "",
           phone: input.phone?.trim() ?? "",
           email: input.email?.trim() ?? "",
           address: input.address?.trim() ?? "",
+          photoUrl: input.photoUrl?.trim() ?? "",
+          emergencyContactName: input.emergencyContactName?.trim() ?? "",
+          emergencyContactPhone: input.emergencyContactPhone?.trim() ?? "",
+          staffCategory: input.staffCategory ?? "TEACHING",
+          employmentType: input.employmentType ?? "FULL_TIME",
+          shift: input.shift ?? "MORNING",
           designation: input.designation?.trim() ?? "",
           department: input.department?.trim() ?? "",
+          highestQualification: input.highestQualification?.trim() ?? "",
+          subjectsSpecialty: input.subjectsSpecialty?.trim() ?? "",
+          experienceYears: normalizeExpYears(input.experienceYears),
+          educationHistory: sanitizeEducationHistory(input.educationHistory),
+          experienceHistory: sanitizeExperienceHistory(input.experienceHistory),
+          probationEndDate: input.probationEndDate || null,
+          contractEndDate: input.contractEndDate || null,
           joinDate: input.joinDate || null,
           leaveDate: input.leaveDate || null,
           status: input.status ?? "ACTIVE",
@@ -293,6 +445,30 @@ export const StaffService = {
           notes: input.notes?.trim() ?? "",
         })
         .returning();
+
+      if (input.salaryPackage) {
+        if (!opts?.canSetSalary) {
+          throw new DomainError(
+            "PAYROLL_PERMISSION_REQUIRED",
+            403,
+            "You need payroll management permission to configure a salary package."
+          );
+        }
+        await StaffService.setSalary(
+          tx,
+          tenantId,
+          row.id,
+          {
+            basicMinor: input.salaryPackage.basicMinor,
+            paymentMode: input.salaryPackage.paymentMode,
+            bankName: input.salaryPackage.bankName ?? "",
+            bankAccount: input.salaryPackage.bankAccount ?? "",
+            items: input.salaryPackage.items ?? [],
+          },
+          actor
+        );
+      }
+
       await audit(tx, actor, "CREATE_STAFF", "StaffMember", row.id, `Added staff member ${row.fullName} (${row.employeeCode})`);
       return row;
     } catch (err) {
@@ -314,13 +490,36 @@ export const StaffService = {
     if (input.userId) await assertUserLinkable(tx, tenantId, input.userId, staffId);
     const patch: Partial<typeof staffMembers.$inferInsert> = { updatedAt: new Date() };
     const textFields = [
-      "employeeCode", "fullName", "fatherName", "cnic", "phone", "email",
-      "address", "designation", "department", "notes",
+      "employeeCode",
+      "fullName",
+      "fatherName",
+      "cnic",
+      "phone",
+      "email",
+      "address",
+      "photoUrl",
+      "emergencyContactName",
+      "emergencyContactPhone",
+      "designation",
+      "department",
+      "highestQualification",
+      "subjectsSpecialty",
+      "notes",
     ] as const;
     for (const f of textFields) {
       if (input[f] !== undefined) (patch as Record<string, unknown>)[f] = (input[f] ?? "").trim();
     }
     if (patch.employeeCode === "") delete patch.employeeCode;
+    if (input.gender !== undefined) patch.gender = input.gender || null;
+    if (input.dateOfBirth !== undefined) patch.dateOfBirth = input.dateOfBirth || null;
+    if (input.staffCategory !== undefined) patch.staffCategory = input.staffCategory;
+    if (input.employmentType !== undefined) patch.employmentType = input.employmentType;
+    if (input.shift !== undefined) patch.shift = input.shift;
+    if (input.experienceYears !== undefined) patch.experienceYears = normalizeExpYears(input.experienceYears);
+    if (input.educationHistory !== undefined) patch.educationHistory = sanitizeEducationHistory(input.educationHistory);
+    if (input.experienceHistory !== undefined) patch.experienceHistory = sanitizeExperienceHistory(input.experienceHistory);
+    if (input.probationEndDate !== undefined) patch.probationEndDate = input.probationEndDate || null;
+    if (input.contractEndDate !== undefined) patch.contractEndDate = input.contractEndDate || null;
     if (input.joinDate !== undefined) patch.joinDate = input.joinDate || null;
     if (input.leaveDate !== undefined) patch.leaveDate = input.leaveDate || null;
     if (input.status !== undefined) patch.status = input.status;
@@ -394,6 +593,7 @@ export const StaffService = {
         fullName: u.fullName,
         email: u.email,
         phone: u.phone,
+        staffCategory: u.role === "TEACHER" ? "TEACHING" : "ADMIN",
         designation: designationFor[u.role] ?? "",
         department: u.role === "TEACHER" ? "Academics" : u.role === "ACCOUNTANT" ? "Accounts" : "Administration",
         userId: u.id,
@@ -519,6 +719,10 @@ export const StaffService = {
         fullName: staffMembers.fullName,
         designation: staffMembers.designation,
         department: staffMembers.department,
+        staffCategory: staffMembers.staffCategory,
+        employmentType: staffMembers.employmentType,
+        shift: staffMembers.shift,
+        phone: staffMembers.phone,
       })
       .from(staffMembers)
       .where(
@@ -528,7 +732,7 @@ export const StaffService = {
           sql`(${staffMembers.joinDate} IS NULL OR ${staffMembers.joinDate} <= ${date})`
         )
       )
-      .orderBy(asc(staffMembers.fullName));
+      .orderBy(asc(staffMembers.staffCategory), asc(staffMembers.fullName));
     const marks = await tx
       .select()
       .from(staffAttendance)
@@ -634,6 +838,89 @@ export const StaffService = {
         )
       );
     return rows;
+  },
+
+  async getAttendanceMonthSummary(tx: DbTransaction, tenantId: string, periodKey: string) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodKey)) {
+      throw new DomainError("INVALID_PERIOD", 400, "Choose a valid month (YYYY-MM).");
+    }
+    const totalDays = daysInMonth(periodKey);
+    const from = `${periodKey}-01`;
+    const to = `${periodKey}-${String(totalDays).padStart(2, "0")}`;
+
+    const staff = await tx
+      .select({
+        id: staffMembers.id,
+        employeeCode: staffMembers.employeeCode,
+        fullName: staffMembers.fullName,
+        designation: staffMembers.designation,
+        department: staffMembers.department,
+        staffCategory: staffMembers.staffCategory,
+        employmentType: staffMembers.employmentType,
+        phone: staffMembers.phone,
+      })
+      .from(staffMembers)
+      .where(
+        and(
+          eq(staffMembers.tenantId, tenantId),
+          sql`(${staffMembers.status} = 'ACTIVE' OR ${staffMembers.leaveDate} >= ${from})`,
+          sql`(${staffMembers.joinDate} IS NULL OR ${staffMembers.joinDate} <= ${to})`
+        )
+      )
+      .orderBy(asc(staffMembers.staffCategory), asc(staffMembers.fullName));
+
+    const marks = await tx
+      .select({
+        staffId: staffAttendance.staffId,
+        date: staffAttendance.attendanceDate,
+        status: staffAttendance.status,
+      })
+      .from(staffAttendance)
+      .where(
+        and(
+          eq(staffAttendance.tenantId, tenantId),
+          gte(staffAttendance.attendanceDate, from),
+          lte(staffAttendance.attendanceDate, to)
+        )
+      );
+
+    const distinctDays = new Set(marks.map((m) => m.date));
+    const countsByStaff = new Map<
+      string,
+      { present: number; late: number; halfDay: number; leave: number; absent: number }
+    >();
+    for (const m of marks) {
+      const c = countsByStaff.get(m.staffId) ?? { present: 0, late: 0, halfDay: 0, leave: 0, absent: 0 };
+      if (m.status === "PRESENT") c.present++;
+      else if (m.status === "LATE") c.late++;
+      else if (m.status === "HALF_DAY") c.halfDay++;
+      else if (m.status === "LEAVE") c.leave++;
+      else if (m.status === "ABSENT") c.absent++;
+      countsByStaff.set(m.staffId, c);
+    }
+
+    const rows = staff.map((s) => {
+      const c = countsByStaff.get(s.id) ?? { present: 0, late: 0, halfDay: 0, leave: 0, absent: 0 };
+      const marked = c.present + c.late + c.halfDay + c.leave + c.absent;
+      const effectivePresent = c.present + c.late + c.halfDay * 0.5;
+      const ratePercent = marked > 0 ? Math.round((effectivePresent / marked) * 100) : null;
+      return {
+        ...s,
+        ...c,
+        markedDays: marked,
+        unpaidDays: Number((c.absent + c.halfDay * 0.5).toFixed(1)),
+        ratePercent,
+      };
+    });
+
+    return {
+      month: periodKey,
+      fromDate: from,
+      toDate: to,
+      daysInMonth: totalDays,
+      workingDaysMarked: distinctDays.size,
+      rows,
+    };
   },
 
   // ------------------------------------------------------------------ advances

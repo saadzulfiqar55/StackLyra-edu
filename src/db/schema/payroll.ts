@@ -18,11 +18,47 @@ import { journalEntries } from "./finance";
 // CHECK constraints and RLS policies live in that SQL file.
 
 export type StaffStatus = "ACTIVE" | "LEFT";
+export type StaffCategory = "TEACHING" | "ADMIN" | "SUPPORT";
+export type EmploymentType = "FULL_TIME" | "PART_TIME" | "CONTRACT" | "VISITING" | "PROBATION";
+export type StaffShift = "MORNING" | "EVENING" | "FLEXIBLE";
+export type StaffGender = "MALE" | "FEMALE" | "OTHER";
+export type HiringSource = "WALK_IN" | "ONLINE" | "REFERRAL" | "JOB_BOARD" | "OTHER";
+export type HiringStatus =
+  | "APPLIED"
+  | "SHORTLISTED"
+  | "INTERVIEW"
+  | "DEMO_CLASS"
+  | "OFFERED"
+  | "HIRED"
+  | "REJECTED";
 export type SalaryPaymentMode = "CASH" | "BANK_TRANSFER";
 export type SalaryComponentKind = "EARNING" | "DEDUCTION";
 export type StaffAttendanceStatus = "PRESENT" | "ABSENT" | "LATE" | "HALF_DAY" | "LEAVE";
 export type PayrollRunStatus = "DRAFT" | "FINALIZED";
 export type PayslipStatus = "UNPAID" | "PARTIAL" | "PAID";
+
+export interface StaffEducationEntry {
+  degree: string;
+  institution: string;
+  fieldOfStudy: string;
+  year: string;
+  grade: string;
+}
+
+export interface StaffExperienceEntry {
+  organization: string;
+  role: string;
+  fromYear: string;
+  toYear: string;
+  highlights: string;
+}
+
+export interface OfferedAllowanceEntry {
+  componentId?: string;
+  name: string;
+  kind: SalaryComponentKind;
+  amountMinor: number;
+}
 
 export interface PayslipLine {
   name: string;
@@ -60,6 +96,21 @@ export const staffMembers = pgTable("staff_members", {
   address: text("address").notNull().default(""),
   designation: text("designation").notNull().default(""),
   department: text("department").notNull().default(""),
+  staffCategory: text("staff_category").$type<StaffCategory>().notNull().default("TEACHING"),
+  employmentType: text("employment_type").$type<EmploymentType>().notNull().default("FULL_TIME"),
+  shift: text("shift").$type<StaffShift>().notNull().default("MORNING"),
+  gender: text("gender").$type<StaffGender>(),
+  dateOfBirth: date("date_of_birth"),
+  photoUrl: text("photo_url").notNull().default(""),
+  emergencyContactName: text("emergency_contact_name").notNull().default(""),
+  emergencyContactPhone: text("emergency_contact_phone").notNull().default(""),
+  highestQualification: text("highest_qualification").notNull().default(""),
+  subjectsSpecialty: text("subjects_specialty").notNull().default(""),
+  experienceYears: numeric("experience_years", { precision: 4, scale: 1 }).notNull().default("0"),
+  educationHistory: jsonb("education_history").$type<StaffEducationEntry[]>().notNull().default([]),
+  experienceHistory: jsonb("experience_history").$type<StaffExperienceEntry[]>().notNull().default([]),
+  probationEndDate: date("probation_end_date"),
+  contractEndDate: date("contract_end_date"),
   joinDate: date("join_date"),
   leaveDate: date("leave_date"),
   status: text("status").$type<StaffStatus>().notNull().default("ACTIVE"),
@@ -68,6 +119,50 @@ export const staffMembers = pgTable("staff_members", {
   bankName: text("bank_name").notNull().default(""),
   bankAccount: text("bank_account").notNull().default(""),
   notes: text("notes").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const staffApplications = pgTable("staff_applications", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  applicationNo: text("application_no").notNull(),
+  fullName: text("full_name").notNull(),
+  fatherName: text("father_name").notNull().default(""),
+  gender: text("gender").$type<StaffGender>(),
+  dateOfBirth: date("date_of_birth"),
+  cnic: text("cnic").notNull().default(""),
+  phone: text("phone").notNull(),
+  alternatePhone: text("alternate_phone").notNull().default(""),
+  email: text("email").notNull().default(""),
+  address: text("address").notNull().default(""),
+  photoUrl: text("photo_url").notNull().default(""),
+  emergencyContactName: text("emergency_contact_name").notNull().default(""),
+  emergencyContactPhone: text("emergency_contact_phone").notNull().default(""),
+  staffCategory: text("staff_category").$type<StaffCategory>().notNull().default("TEACHING"),
+  appliedDesignation: text("applied_designation").notNull().default(""),
+  department: text("department").notNull().default(""),
+  employmentType: text("employment_type").$type<EmploymentType>().notNull().default("FULL_TIME"),
+  shift: text("shift").$type<StaffShift>().notNull().default("MORNING"),
+  subjectsSpecialty: text("subjects_specialty").notNull().default(""),
+  availableFrom: date("available_from"),
+  highestQualification: text("highest_qualification").notNull().default(""),
+  educationHistory: jsonb("education_history").$type<StaffEducationEntry[]>().notNull().default([]),
+  experienceYears: numeric("experience_years", { precision: 4, scale: 1 }).notNull().default("0"),
+  experienceHistory: jsonb("experience_history").$type<StaffExperienceEntry[]>().notNull().default([]),
+  expectedSalaryMinor: money("expected_salary_minor").notNull().default(0),
+  offeredBasicMinor: money("offered_basic_minor").notNull().default(0),
+  offeredAllowances: jsonb("offered_allowances").$type<OfferedAllowanceEntry[]>().notNull().default([]),
+  offeredPaymentMode: text("offered_payment_mode").$type<SalaryPaymentMode>().notNull().default("CASH"),
+  offeredBankName: text("offered_bank_name").notNull().default(""),
+  offeredBankAccount: text("offered_bank_account").notNull().default(""),
+  source: text("source").$type<HiringSource>().notNull().default("WALK_IN"),
+  status: text("status").$type<HiringStatus>().notNull().default("APPLIED"),
+  interviewDate: date("interview_date"),
+  interviewNotes: text("interview_notes").notNull().default(""),
+  notes: text("notes").notNull().default(""),
+  hiredStaffId: uuid("hired_staff_id").references(() => staffMembers.id, { onDelete: "set null" }),
+  createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
