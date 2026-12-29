@@ -4,6 +4,8 @@ Multi-tenant SaaS School Operating System built with **Next.js 16 (App Router)**
 
 Designed for K-12 schools with strict tenant isolation, integer-paisa double-entry accounting, Pakistani IBFT / Stripe / Paddle SaaS billing, and printable A4 academic & financial documents.
 
+> **Full Software Engineering Documentation (SRS & SDD):** See [docs/SOFTWARE_ENGINEERING_SPEC.md](./docs/SOFTWARE_ENGINEERING_SPEC.md) for functional & non-functional requirements, architecture/UML/ERD/DFD/sequence/state diagrams, the 68-table data dictionary, RBAC matrix, 140-route API inventory, and STRIDE threat model.
+
 ---
 
 ## Modules
@@ -58,7 +60,7 @@ Designed for K-12 schools with strict tenant isolation, integer-paisa double-ent
    ```bash
    npm run db:migrate
    ```
-   Migrations (`drizzle/0000_*.sql` through `0017_*.sql`) run under a PostgreSQL advisory lock with SHA-256 checksum tracking.
+   Migrations (`drizzle/0000_*.sql` through `0030_*.sql`) run under a PostgreSQL advisory lock with SHA-256 checksum tracking.
 
 4. **Start the development server:**
    ```bash
