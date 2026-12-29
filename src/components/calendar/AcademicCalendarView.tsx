@@ -243,13 +243,18 @@ export default function AcademicCalendarView({
   // Studio Batch Builder modal
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioRows, setStudioRows] = useState<StudioDraftRow[]>([]);
+  const loadedYearIdRef = React.useRef<string>("");
+  const abortRef = React.useRef<AbortController | null>(null);
 
   const loadCalendar = useCallback(async (yearId?: string) => {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     setLoading(true);
     setLoadError("");
     try {
       const qs = yearId ? `?academicYearId=${encodeURIComponent(yearId)}` : "";
-      const res = await fetch(`/api/tenant/calendar${qs}`, { cache: "no-store" });
+      const res = await fetch(`/api/tenant/calendar${qs}`, { cache: "no-store", signal: ctrl.signal });
       const json = (await res.json().catch(() => null)) as
         | (AcademicCalendarPayload & { error?: string })
         | null;
@@ -259,20 +264,26 @@ export default function AcademicCalendarView({
         return;
       }
       setCalendar(json);
-      if (json.activeYear && !yearId) {
-        setSelectedYearId(json.activeYear.id);
+      if (json.activeYear) {
+        loadedYearIdRef.current = json.activeYear.id;
+        if (!yearId) {
+          setSelectedYearId(json.activeYear.id);
+        }
       }
       setPublicEnabled(json.settings.publicCalendarEnabled);
       setPublicNote(json.settings.publicCalendarNote);
-    } catch {
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
       setLoadError("Network error while loading academic calendar.");
     } finally {
-      setLoading(false);
+      if (!ctrl.signal.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    if (selectedYearId && selectedYearId === loadedYearIdRef.current) return;
     void loadCalendar(selectedYearId || undefined);
+    return () => abortRef.current?.abort();
   }, [loadCalendar, selectedYearId]);
 
   const publicUrl = useMemo(() => {

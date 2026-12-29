@@ -5,7 +5,7 @@ import { Award, Eye, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, M3Select, Switch } from "@/components/ui/m3";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import StudentPicker from "@/components/fees/StudentPicker";
-import { admApi, inputClass } from "./admissions-api";
+import { admApi, inputClass, textareaClass } from "./admissions-api";
 
 interface Template {
   id: string;
@@ -157,7 +157,7 @@ export default function CertificatesPanel({ data, onNotify }: { data: WorkspaceB
                 </label>
                 <label className="block text-xs space-y-1">
                   <span className="text-md-on-surface-variant">Text</span>
-                  <textarea rows={8} maxLength={6000} value={preview.body} onChange={(e) => setPreview({ ...preview, body: e.target.value })} className={`${inputClass} w-full leading-relaxed`} />
+                  <textarea rows={8} maxLength={6000} value={preview.body} onChange={(e) => setPreview({ ...preview, body: e.target.value })} className={`${textareaClass} w-full`} />
                 </label>
                 {/\{\{/.test(preview.body) && <p className="text-xs text-md-error">Some placeholders weren&apos;t recognised (shown in {"{{ }}"}). Fix the template or edit the text.</p>}
                 <div className="flex justify-end gap-2">
@@ -356,7 +356,7 @@ function TemplateEditor({
         </div>
         <label className="block text-xs space-y-1">
           <span className="text-md-on-surface-variant">Text</span>
-          <textarea ref={bodyRef} rows={9} maxLength={5000} value={t.body} onChange={(e) => setT({ ...t, body: e.target.value })} className={`${inputClass} w-full leading-relaxed`} />
+          <textarea ref={bodyRef} rows={9} maxLength={5000} value={t.body} onChange={(e) => setT({ ...t, body: e.target.value })} className={`${textareaClass} w-full`} />
         </label>
         <div className="text-xs space-y-1.5">
           <span className="text-md-on-surface-variant">Insert from the student&apos;s record</span>

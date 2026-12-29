@@ -5,7 +5,9 @@ import { StatusChip, StatusChipVariant } from "./Chip";
 
 /**
  * Material 3 Expressive Card
- * Uniform responsive padding (`p-4 sm:p-5`), `min-w-0` to prevent grid blowout, and subtle unclipped hover lift.
+ * Uniform responsive padding (`px-4 sm:px-5 py-4 sm:py-5`) with axis-aware overrides
+ * so passing `py-3` keeps horizontal padding intact, and custom `bg-*` never collides
+ * with the default surface token.
  */
 export function Card({
   children,
@@ -18,23 +20,28 @@ export function Card({
   variant?: "outlined" | "tonal";
   interactive?: boolean;
 }) {
-  const hasCustomPadding = /(?:^|\s)(?:[a-z0-9-]+:)?p(?:[xytrbl])?-/.test(className);
-  const hasCustomRadius = /(?:^|\s)(?:[a-z0-9-]+:)?rounded(?:-|\s|$)/.test(className);
-  const hasCustomBorder = /(?:^|\s)(?:[a-z0-9-]+:)?border(?:-[0248])?(?:\s|$)/.test(className);
+  const hasAllPadding = /(?:^|\s)p-/.test(className);
+  const hasPx = hasAllPadding || /(?:^|\s)(?:px|pl|pr)-/.test(className);
+  const hasPy = hasAllPadding || /(?:^|\s)(?:py|pt|pb)-/.test(className);
+  const hasCustomRadius = /(?:^|\s)rounded(?:-|\s|$)/.test(className);
+  const hasCustomBorder = /(?:^|\s)(?:[a-z0-9-]+:)?border(?:-[0248trblxy])?(?:\s|$)/.test(className);
+  const hasCustomBg = /(?:^|\s)(?:[a-z0-9-]+:)?bg-/.test(className);
   const hasCustomShadow = /(?:^|\s)(?:[a-z0-9-]+:)?shadow(?:-|\s|$)/.test(className);
 
-  const bgClass =
-    variant === "tonal"
-      ? "bg-md-surface-container-low"
-      : "bg-md-surface-container-lowest";
-  const borderClass = hasCustomBorder ? "" : "border-0";
-  const shadowClass = hasCustomShadow
+  const bgClass = hasCustomBg
     ? ""
     : variant === "tonal"
-    ? "shadow-(--md-tonal-shadow)"
-    : "shadow-(--md-card-shadow)";
+    ? "bg-md-surface-container-low"
+    : "bg-md-surface-container-lowest";
+  const borderClass = hasCustomBorder ? "" : "border-0";
+  const shadowClass =
+    hasCustomShadow || (hasCustomBorder && hasCustomBg)
+      ? ""
+      : variant === "tonal"
+      ? "shadow-(--md-tonal-shadow)"
+      : "shadow-(--md-card-shadow)";
   const radiusClass = hasCustomRadius ? "" : "rounded-[22px] sm:rounded-[26px]";
-  const paddingClass = hasCustomPadding ? "" : "p-4 sm:p-5";
+  const paddingClass = `${hasPx ? "" : "px-4 sm:px-5"} ${hasPy ? "" : "py-4 sm:py-5"}`.trim();
 
   const interactiveClass = interactive
     ? "hover:-translate-y-0.5 hover:shadow-(--md-card-shadow-hover) active:scale-[0.99]"

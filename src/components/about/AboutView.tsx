@@ -8,14 +8,11 @@ import {
   ChevronDown,
   Copy,
   Globe,
-  HelpCircle,
-  LifeBuoy,
   Mail,
   MessageCircle,
   Sparkles,
-  Wrench,
 } from "lucide-react";
-import { Button, Card, PageHeader, StatusChip } from "@/components/ui/m3";
+import { Button, Card, PageHeader, SegmentedButton, StatusChip } from "@/components/ui/m3";
 import { StackLyraLogo } from "@/components/ui/StackLyraLogo";
 import {
   EDU_AUTHOR,
@@ -34,51 +31,45 @@ interface FaqItem {
 const FAQS: FaqItem[] = [
   {
     id: "matric-groups",
-    question: "How do Pakistan Matric study groups (Biology Science, Computer Science, Arts) work?",
+    question: "How do Pakistan Matric study groups (Biology, Computer Science, Arts) work?",
     answer:
-      "Any 9th or 10th class automatically gets Biology Science, Computer Science, and Arts study groups. Applicants select their group on the online admission form, and when your office clicks Admit, the chosen group carries directly onto the student's enrollment. You can also customize or add groups anytime under Exams → Setup.",
+      "Classes 9th and 10th automatically include Biology Science, Computer Science, and Arts groups. Applicants pick their group on the online admission form, and clicking Admit carries it onto their enrollment. You can also customize groups under Exams → Setup.",
   },
   {
     id: "fee-structure",
-    question: "How do I configure Monthly Tuition, Security Fee, AC Charges, and Admission Fees?",
+    question: "How do I configure Tuition, Security Fee, AC Charges, and Annual Dues?",
     answer:
-      "Open Fees → Structures to set charges for a single class or choose 'All Classes' to apply school-wide defaults (such as Security Fee, AC Charges, Admission Fee, Registration Fee, or Annual Dues) in one click. Those defaults appear automatically on your online admission form.",
+      "Open Fee Counter → Structures to configure one class or choose 'All Classes' to apply school-wide defaults. Those defaults show automatically on your online admission form, and remain editable during in-office admission (with 1–3 monthly installments for Annual Dues).",
   },
   {
-    id: "editable-admission-fees",
-    question: "Can our office adjust fees or allow 2–3 installments when admitting a student?",
+    id: "hr-governance",
+    question: "How do Logins & Access, HR Manager, and Owner approvals work?",
     answer:
-      "Yes. While the online form displays your standard default values, admitting a student from Students or Admissions Inquiries pre-fills all charges (Monthly Tuition, Admission, Registration, Annual Dues, AC Charges, and Refundable Security Fee) as editable fields. You can adjust any amount for scholarships or discounts, split Annual Dues into 1–3 monthly installments (with other charges billed in full on Voucher #1), and choose a custom voucher due date.",
+      "Only the School Owner sees Logins & Access to create HR Manager accounts. HR Managers see only the Staff & HR workspace (Directory, Hiring, Attendance, Payroll, Advances). New staff, hires, advances, and monthly payroll runs are submitted by HR and approved or rejected by the School Owner.",
   },
   {
     id: "a4-hardcopy",
-    question: "How can applicants get a printable A4 hardcopy of their online admission form?",
+    question: "How can applicants print an A4 hardcopy of their online application?",
     answer:
-      "Right after submitting the online admission link (/apply/your-school), the confirmation page displays the full application summary, reference number, passport photo box, subjects, default fee schedule, and signature lines formatted for A4 portrait printing. Clicking 'Print A4 Hardcopy' prints cleanly or saves as a PDF.",
+      "Right after submitting the public Admission (/apply/slug) or Hiring (/hire/slug) form, the confirmation screen renders a full A4-ready summary with reference number, photo, details, and signature lines. Click 'Print A4 Copy' to print or save as PDF.",
   },
   {
     id: "offline-sync",
     question: "What happens if school internet disconnects during attendance or fee collection?",
     answer:
-      "Attendance roll calls and fee collections made while offline are stored safely in your browser's local queue and automatically sync once connectivity returns. Check the top bar's Online / Syncing indicator before signing out on a shared office computer.",
-  },
-  {
-    id: "roles-access",
-    question: "How do I limit what Teachers, Accountants, and Principals can see or edit?",
-    answer:
-      "Manage staff accounts under Settings & Team. Teachers automatically see only the sections and exam papers assigned to them on the timetable/setup, Accountants handle fees and admissions without altering school-wide settings, and Owners/Principals retain administrative approvals.",
+      "Attendance roll calls and fee collections saved offline queue safely in your browser and auto-sync when connectivity returns. Check the top bar's Sync indicator before signing out on shared computers.",
   },
   {
     id: "custom-branding",
-    question: "Can we display our own school name and logo instead of StackLyra?",
+    question: "Can we show our own school name and logo across the workspace and PDFs?",
     answer:
-      "Yes. School Owners can open Settings & Team → School Branding to upload the school logo and enter the school display name. Your branding appears on the workspace sidebar, sign-in portal, online admission form, PDF fee challans, reports, and certificates.",
+      "Yes. School Owners can open School Branding to upload the school logo and display name. It applies to the sidebar, sign-in page, public admission/hiring/calendar links, fee challans, reports, and certificates.",
   },
   {
     id: "pdf-printing",
-    question: "Where do I download hardcopy PDFs for challans, attendance, and student reports?",
+    question: "Where do I download hardcopy PDFs for challans, attendance, and reports?",
     answer:
-      "Every operational module has direct PDF export: download 3-copy fee challans and registers under Fees, daily/weekly/monthly attendance registers under Attendance, date sheets and result cards under Exams, payslips under Payroll, and complete Student 360° Dossiers by clicking any student's name.",
+      "Every module includes direct PDF exports: 3-copy fee challans and defaulter reports under Fees, daily/weekly/monthly registers under Attendance, date sheets and result cards under Exams, payslips and HR appointment records under Staff & HR, and Student 360° Dossiers from any student's name.",
   },
 ];
 
@@ -86,27 +77,27 @@ const TROUBLESHOOTING_ITEMS = [
   {
     title: "Can't sign in or forgot password",
     detail:
-      "Double-check your School Workspace Slug (lowercase, no spaces) and username. Staff passwords can be reset by your School Owner under Settings & Team.",
+      "Confirm your lowercase workspace slug and username. The School Owner can reset passwords under Logins & Access.",
   },
   {
     title: "Payroll or Double-Entry Ledger tab is locked",
     detail:
-      "Payroll and Double-Entry Ledger are included on the Growth and Enterprise plans. School Owners can review or upgrade the active plan under Subscription & Billing.",
+      "Payroll and Ledger require the Growth or Enterprise plan. Owners can upgrade under Plan & Billing.",
   },
   {
     title: "Study group or fee missing on the online admission form",
     detail:
-      "Confirm the class has study groups under Exams → Setup (use 'Add Matric Groups' for 9th/10th) and verify amounts under Fees → Structures. Reload the public form afterward.",
+      "Verify study groups under Exams → Setup and amounts under Fee Counter → Structures, then refresh the public form.",
   },
   {
-    title: "Browser print preview cuts off or looks dark on A4",
+    title: "Print preview looks clipped on A4",
     detail:
-      "In the browser print dialog, set Paper Size to A4, Orientation to Portrait, Scale to Default (100%), and enable 'Background graphics' for crisp headers and tables.",
+      "Use Paper Size A4, Scale 100%, and enable 'Background graphics' in the browser print dialog.",
   },
   {
-    title: "Changes didn't appear or sync indicator shows pending",
+    title: "Pending sync indicator won't clear",
     detail:
-      "Check your internet connection and refresh once the top bar returns to Online. If an error banner persists, copy your support diagnostics below and share it with us.",
+      "Confirm internet connectivity and click Sync in the top bar. If an error persists, copy diagnostics below and share with support.",
   },
 ];
 
@@ -119,7 +110,9 @@ function GithubGlyph() {
 }
 
 export default function AboutView() {
-  const [openFaqId, setOpenFaqId] = useState<string>(FAQS[0].id);
+  const [helpTab, setHelpTab] = useState<"FAQS" | "TROUBLESHOOTING">("FAQS");
+  const [openFaqId, setOpenFaqId] = useState<string>("");
+  const [openRelease, setOpenRelease] = useState<string>(EDU_RELEASES[0]?.version ?? "");
   const [copiedDiag, setCopiedDiag] = useState(false);
 
   const recentReleases = EDU_RELEASES.slice(0, 3);
@@ -144,313 +137,255 @@ export default function AboutView() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="About & Help Center"
-        subtitle="FAQs, troubleshooting, developer support contact, and recent updates"
-        actions={
-          <div className="flex items-center gap-2">
-            <StatusChip label={EDU_VERSION_TAG} variant="primary" />
-            <StatusChip label={EDU_RELEASE_STAGE} variant="neutral" />
-          </div>
-        }
+        title="About & Help"
+        subtitle="Answers, troubleshooting, developer support, and recent updates"
+        actions={<StatusChip label={`${EDU_VERSION_TAG} · ${EDU_RELEASE_STAGE}`} variant="primary" />}
       />
 
-      {/* Product Summary Banner (no technical stack jargon) */}
-      <Card>
-        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-          <StackLyraLogo size={56} className="shrink-0 drop-shadow-xs" />
-          <div className="space-y-1.5 min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-display text-lg sm:text-xl font-bold text-md-on-surface tracking-tight">
-                StackLyra Edu — School Management Workspace
-              </h2>
-              <span className="px-2.5 py-0.5 rounded-full bg-md-primary-container text-md-on-primary-container text-xs font-mono font-semibold">
-                {EDU_VERSION_TAG}
-              </span>
+      {/* Slim Product Identity Ribbon */}
+      <div className="rounded-2xl bg-md-surface-container-low px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <StackLyraLogo size={34} className="shrink-0" />
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-md-on-surface truncate">
+              StackLyra Edu — School Management Workspace
             </div>
-            <p className="text-sm text-md-on-surface-variant leading-relaxed">
-              Built for Pakistani schools to manage admissions, classes &amp; Matric study groups,
-              daily and subject attendance, exams &amp; date sheets, fee challans, staff payroll,
-              and printable hardcopy records in one dedicated workspace.
-            </p>
-            <div className="text-xs text-md-on-surface-variant pt-0.5">
+            <div className="text-xs text-md-on-surface-variant">
               {EDU_AUTHOR.tagline} · Press{" "}
               <kbd className="px-1.5 py-0.5 rounded bg-md-surface-container-high font-mono text-[11px] text-md-on-surface">
                 Ctrl+K
               </kbd>{" "}
-              /{" "}
-              <kbd className="px-1.5 py-0.5 rounded bg-md-surface-container-high font-mono text-[11px] text-md-on-surface">
-                Cmd+K
-              </kbd>{" "}
-              anytime to jump between modules.
+              to jump between modules
             </div>
           </div>
         </div>
-      </Card>
+        <Button
+          variant="outlined"
+          size="sm"
+          icon={copiedDiag ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+          onClick={() => void copyDiagnostics()}
+        >
+          {copiedDiag ? "Diagnostics Copied" : "Copy Support Info"}
+        </Button>
+      </div>
 
-      {/* Main Help Grid: FAQs + Contact & Troubleshooting */}
+      {/* Main 2-Column Help Area: 8 cols Tabbed FAQs/Troubleshooting + 4 cols Clean Contact List */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left 7 Cols: Interactive FAQs */}
-        <Card className="lg:col-span-7 space-y-4">
-          <div className="flex items-start justify-between gap-3">
+        <Card className="lg:col-span-8 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-semibold text-md-on-surface">
-                Frequently Asked Questions
+                {helpTab === "FAQS" ? "Frequently Asked Questions" : "Quick Troubleshooting"}
               </h3>
               <p className="text-xs text-md-on-surface-variant mt-0.5">
-                Quick answers for day-to-day admissions, fees, exams, and office workflows
+                {helpTab === "FAQS"
+                  ? "Click any topic for a concise walkthrough"
+                  : "Quick checks before contacting support"}
               </p>
             </div>
-            <span className="w-10 h-10 rounded-xl bg-md-primary-container text-md-on-primary-container flex items-center justify-center shrink-0">
-              <HelpCircle className="w-5 h-5" />
-            </span>
+            <SegmentedButton
+              value={helpTab}
+              onChange={setHelpTab}
+              options={[
+                { value: "FAQS", label: `FAQs (${FAQS.length})` },
+                { value: "TROUBLESHOOTING", label: `Troubleshooting (${TROUBLESHOOTING_ITEMS.length})` },
+              ]}
+            />
           </div>
 
-          <div className="divide-y divide-md-divider border-t border-md-divider">
-            {FAQS.map((item) => {
-              const isOpen = openFaqId === item.id;
-              return (
-                <div key={item.id} className="py-2.5">
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => setOpenFaqId(isOpen ? "" : item.id)}
-                    className="w-full flex items-center justify-between gap-3 text-left py-1 cursor-pointer group"
-                  >
-                    <span className="text-sm font-semibold text-md-on-surface group-hover:text-md-primary transition-colors">
-                      {item.question}
-                    </span>
-                    <ChevronDown
-                      className={`w-4 h-4 text-md-on-surface-variant shrink-0 transition-transform duration-200 ${
-                        isOpen ? "rotate-180 text-md-primary" : ""
-                      }`}
-                    />
-                  </button>
-                  {isOpen && (
-                    <p className="text-xs sm:text-sm text-md-on-surface-variant leading-relaxed pt-2 pr-6">
-                      {item.answer}
+          {helpTab === "FAQS" ? (
+            <div className="divide-y divide-md-divider border-t border-md-divider">
+              {FAQS.map((item) => {
+                const isOpen = openFaqId === item.id;
+                return (
+                  <div key={item.id} className="py-3">
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenFaqId(isOpen ? "" : item.id)}
+                      className="w-full flex items-center justify-between gap-3 text-left cursor-pointer group"
+                    >
+                      <span className="text-sm font-medium text-md-on-surface group-hover:text-md-primary transition-colors">
+                        {item.question}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-md-on-surface-variant shrink-0 transition-transform duration-200 ${
+                          isOpen ? "rotate-180 text-md-primary" : ""
+                        }`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <p className="text-xs sm:text-sm text-md-on-surface-variant leading-relaxed pt-2 pr-6 max-w-[68ch]">
+                        {item.answer}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="divide-y divide-md-divider border-t border-md-divider">
+              {TROUBLESHOOTING_ITEMS.map((item, idx) => (
+                <div key={item.title} className="py-3 flex items-start gap-3">
+                  <span className="w-6 h-6 rounded-full bg-md-surface-container text-md-on-surface-variant text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                    {idx + 1}
+                  </span>
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-sm font-medium text-md-on-surface">{item.title}</div>
+                    <p className="text-xs sm:text-sm text-md-on-surface-variant leading-relaxed max-w-[65ch]">
+                      {item.detail}
                     </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-
-        {/* Right 5 Cols: Developer Contact + Troubleshooting */}
-        <div className="lg:col-span-5 space-y-5 min-w-0">
-          <Card className="space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-semibold text-md-on-surface">
-                  Developer &amp; Support Contact
-                </h3>
-                <p className="text-xs text-md-on-surface-variant mt-0.5">
-                  {EDU_AUTHOR.name} · {EDU_AUTHOR.role} · {EDU_SUPPORT_CONTACT.hours}
-                </p>
-              </div>
-              <span className="w-10 h-10 rounded-xl bg-md-secondary-container text-md-on-secondary-container flex items-center justify-center shrink-0">
-                <LifeBuoy className="w-5 h-5" />
-              </span>
-            </div>
-
-            <div className="space-y-2.5">
-              <a
-                href={`mailto:${EDU_SUPPORT_CONTACT.supportEmail}?subject=${encodeURIComponent(
-                  `StackLyra Edu Support (${EDU_VERSION_TAG})`
-                )}`}
-                className="group flex items-center justify-between gap-3 p-3 rounded-xl border border-md-outline-variant bg-md-surface-container-low/60 hover:bg-md-primary-container/35 hover:border-md-primary transition"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-9 h-9 rounded-xl bg-md-primary text-md-on-primary flex items-center justify-center shrink-0">
-                    <Mail className="w-4 h-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-md-on-surface">
-                      Troubleshooting &amp; Help Desk
-                    </div>
-                    <div className="text-xs font-mono text-md-on-surface-variant truncate">
-                      {EDU_SUPPORT_CONTACT.supportEmail}
-                    </div>
                   </div>
-                </div>
-                <ArrowUpRight className="w-4 h-4 text-md-on-surface-variant group-hover:text-md-primary shrink-0" />
-              </a>
-
-              <a
-                href={`mailto:${EDU_SUPPORT_CONTACT.developerEmail}?subject=${encodeURIComponent(
-                  `StackLyra Edu Feedback / Feature Request (${EDU_VERSION_TAG})`
-                )}`}
-                className="group flex items-center justify-between gap-3 p-3 rounded-xl border border-md-outline-variant bg-md-surface-container-low/60 hover:bg-md-primary-container/35 hover:border-md-primary transition"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-9 h-9 rounded-xl bg-md-secondary-container text-md-on-secondary-container flex items-center justify-center shrink-0">
-                    <Mail className="w-4 h-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-md-on-surface">
-                      Direct Developer Contact ({EDU_AUTHOR.name})
-                    </div>
-                    <div className="text-xs font-mono text-md-on-surface-variant truncate">
-                      {EDU_SUPPORT_CONTACT.developerEmail}
-                    </div>
-                  </div>
-                </div>
-                <ArrowUpRight className="w-4 h-4 text-md-on-surface-variant group-hover:text-md-primary shrink-0" />
-              </a>
-
-              {whatsappDigits && (
-                <a
-                  href={`https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
-                    `Assalam-o-Alaikum, I need help with StackLyra Edu (${EDU_VERSION_TAG}).`
-                  )}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group flex items-center justify-between gap-3 p-3 rounded-xl border border-md-outline-variant bg-md-surface-container-low/60 hover:bg-md-success-container/45 hover:border-md-success transition"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-md-success-container text-md-on-success-container flex items-center justify-center shrink-0">
-                      <MessageCircle className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-md-on-surface">
-                        WhatsApp Support
-                      </div>
-                      <div className="text-xs font-mono text-md-on-surface-variant truncate">
-                        {EDU_SUPPORT_CONTACT.whatsapp}
-                      </div>
-                    </div>
-                  </div>
-                  <ArrowUpRight className="w-4 h-4 text-md-on-surface-variant group-hover:text-md-success shrink-0" />
-                </a>
-              )}
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <a
-                  href={EDU_SUPPORT_CONTACT.websiteUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group flex items-center justify-between gap-2 p-2.5 rounded-xl border border-md-outline-variant bg-md-surface-container-low/60 hover:border-md-primary transition min-w-0"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Globe className="w-4 h-4 text-md-primary shrink-0" />
-                    <span className="text-xs font-semibold truncate">
-                      {EDU_SUPPORT_CONTACT.websiteLabel}
-                    </span>
-                  </div>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-md-on-surface-variant shrink-0" />
-                </a>
-                <a
-                  href={EDU_SUPPORT_CONTACT.githubUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group flex items-center justify-between gap-2 p-2.5 rounded-xl border border-md-outline-variant bg-md-surface-container-low/60 hover:border-md-primary transition min-w-0"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-md-on-surface shrink-0">
-                      <GithubGlyph />
-                    </span>
-                    <span className="text-xs font-mono font-semibold truncate">
-                      {EDU_SUPPORT_CONTACT.githubHandle}
-                    </span>
-                  </div>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-md-on-surface-variant shrink-0" />
-                </a>
-              </div>
-            </div>
-          </Card>
-
-          <Card variant="tonal" className="space-y-3.5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-semibold text-md-on-surface">
-                  Quick Troubleshooting
-                </h3>
-                <p className="text-xs text-md-on-surface-variant mt-0.5">
-                  Common fixes before reaching out to support
-                </p>
-              </div>
-              <span className="w-10 h-10 rounded-xl bg-md-surface-container-lowest text-md-primary flex items-center justify-center shrink-0">
-                <Wrench className="w-5 h-5" />
-              </span>
-            </div>
-
-            <div className="space-y-2">
-              {TROUBLESHOOTING_ITEMS.map((item) => (
-                <div
-                  key={item.title}
-                  className="p-3 rounded-xl bg-md-surface-container-lowest border border-md-outline-variant/60 space-y-1"
-                >
-                  <div className="text-xs font-semibold text-md-on-surface">{item.title}</div>
-                  <p className="text-xs text-md-on-surface-variant leading-relaxed">
-                    {item.detail}
-                  </p>
                 </div>
               ))}
             </div>
+          )}
+        </Card>
 
-            <div className="pt-1 flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[11px] text-md-on-surface-variant">
-                Need to report an issue? Include version info:
-              </span>
-              <Button
-                variant="outlined"
-                size="sm"
-                icon={copiedDiag ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                onClick={() => void copyDiagnostics()}
+        {/* Right 4 Cols: Minimal Support & Developer Contact */}
+        <Card className="lg:col-span-4 space-y-4">
+          <div>
+            <h3 className="text-base font-semibold text-md-on-surface">Support &amp; Developer</h3>
+            <p className="text-xs text-md-on-surface-variant mt-0.5">
+              {EDU_AUTHOR.name} · {EDU_SUPPORT_CONTACT.hours}
+            </p>
+          </div>
+
+          <div className="divide-y divide-md-divider border-t border-md-divider">
+            <a
+              href={`mailto:${EDU_SUPPORT_CONTACT.supportEmail}?subject=${encodeURIComponent(
+                `StackLyra Edu Support (${EDU_VERSION_TAG})`
+              )}`}
+              className="group flex items-center justify-between gap-3 py-3 hover:text-md-primary transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Mail className="w-4 h-4 text-md-primary shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-md-on-surface">Help Desk</div>
+                  <div className="text-xs font-mono text-md-on-surface-variant truncate">
+                    {EDU_SUPPORT_CONTACT.supportEmail}
+                  </div>
+                </div>
+              </div>
+              <ArrowUpRight className="w-4 h-4 text-md-on-surface-variant group-hover:text-md-primary shrink-0" />
+            </a>
+
+            <a
+              href={`mailto:${EDU_SUPPORT_CONTACT.developerEmail}?subject=${encodeURIComponent(
+                `StackLyra Edu Feedback (${EDU_VERSION_TAG})`
+              )}`}
+              className="group flex items-center justify-between gap-3 py-3 hover:text-md-primary transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Mail className="w-4 h-4 text-md-on-surface-variant shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-md-on-surface">Developer ({EDU_AUTHOR.name})</div>
+                  <div className="text-xs font-mono text-md-on-surface-variant truncate">
+                    {EDU_SUPPORT_CONTACT.developerEmail}
+                  </div>
+                </div>
+              </div>
+              <ArrowUpRight className="w-4 h-4 text-md-on-surface-variant group-hover:text-md-primary shrink-0" />
+            </a>
+
+            {whatsappDigits && (
+              <a
+                href={`https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
+                  `Assalam-o-Alaikum, I need help with StackLyra Edu (${EDU_VERSION_TAG}).`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group flex items-center justify-between gap-3 py-3 hover:text-md-success transition-colors"
               >
-                {copiedDiag ? "Copied!" : "Copy Support Info"}
-              </Button>
-            </div>
-          </Card>
-        </div>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <MessageCircle className="w-4 h-4 text-md-success shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-md-on-surface">WhatsApp</div>
+                    <div className="text-xs font-mono text-md-on-surface-variant truncate">
+                      {EDU_SUPPORT_CONTACT.whatsapp}
+                    </div>
+                  </div>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-md-on-surface-variant group-hover:text-md-success shrink-0" />
+              </a>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            <a
+              href={EDU_SUPPORT_CONTACT.websiteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-md-surface-container-low hover:bg-md-secondary-container text-xs font-medium text-md-on-surface transition-colors"
+            >
+              <Globe className="w-3.5 h-3.5 text-md-primary" />
+              <span>{EDU_SUPPORT_CONTACT.websiteLabel}</span>
+              <ArrowUpRight className="w-3 h-3 opacity-70" />
+            </a>
+            <a
+              href={EDU_SUPPORT_CONTACT.githubUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-md-surface-container-low hover:bg-md-secondary-container text-xs font-mono font-medium text-md-on-surface transition-colors"
+            >
+              <GithubGlyph />
+              <span>{EDU_SUPPORT_CONTACT.githubHandle}</span>
+              <ArrowUpRight className="w-3 h-3 opacity-70" />
+            </a>
+          </div>
+        </Card>
       </div>
 
-      {/* Last 3 Version Updates Only */}
-      <Card className="space-y-4">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <div className="flex items-center gap-2.5">
-            <Sparkles className="w-5 h-5 text-md-primary shrink-0" />
-            <div>
-              <h3 className="text-base font-semibold text-md-on-surface">
-                Recent Updates
-              </h3>
-              <p className="text-xs text-md-on-surface-variant">
-                Latest {recentReleases.length} version releases
-              </p>
-            </div>
+      {/* Last 3 Version Updates — Clean Collapsible List */}
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-md-primary shrink-0" />
+            <h3 className="text-base font-semibold text-md-on-surface">Recent Updates</h3>
           </div>
-          <StatusChip label={`Current: ${EDU_VERSION_TAG}`} variant="primary" />
+          <span className="text-xs text-md-on-surface-variant">Last {recentReleases.length} releases</span>
         </div>
 
-        <div className="space-y-3">
-          {recentReleases.map((rel, idx) => (
-            <div
-              key={rel.version}
-              className="p-4 rounded-xl bg-md-surface-container-low border border-md-outline-variant/60 space-y-2.5"
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusChip
-                  label={rel.version}
-                  variant={idx === 0 ? "primary" : "neutral"}
-                />
-                {idx === 0 && <StatusChip label="Latest" variant="success" />}
-                <span className="text-sm font-semibold text-md-on-surface">
-                  {rel.summary}
-                </span>
+        <div className="divide-y divide-md-divider border-t border-md-divider">
+          {recentReleases.map((rel, idx) => {
+            const expanded = openRelease === rel.version;
+            return (
+              <div key={rel.version} className="py-3">
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={() => setOpenRelease(expanded ? "" : rel.version)}
+                  className="w-full flex items-center justify-between gap-3 text-left cursor-pointer group"
+                >
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <StatusChip label={rel.version} variant={idx === 0 ? "primary" : "neutral"} />
+                    {idx === 0 && <StatusChip label="Latest" variant="success" />}
+                    <span className="text-sm font-medium text-md-on-surface group-hover:text-md-primary transition-colors">
+                      {rel.summary}
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`w-4 h-4 text-md-on-surface-variant shrink-0 transition-transform duration-200 ${
+                      expanded ? "rotate-180 text-md-primary" : ""
+                    }`}
+                  />
+                </button>
+                {expanded && (
+                  <ul className="space-y-1.5 pt-2.5 pl-1">
+                    {rel.highlights.map((item) => (
+                      <li
+                        key={item}
+                        className="flex items-start gap-2 text-xs sm:text-sm text-md-on-surface-variant"
+                      >
+                        <CheckCircle2 className="w-4 h-4 text-md-primary shrink-0 mt-0.5" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
-              <ul className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
-                {rel.highlights.map((item) => (
-                  <li
-                    key={item}
-                    className="flex items-start gap-2 text-xs text-md-on-surface-variant"
-                  >
-                    <CheckCircle2 className="w-4 h-4 text-md-primary shrink-0 mt-0.5" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </Card>
     </div>

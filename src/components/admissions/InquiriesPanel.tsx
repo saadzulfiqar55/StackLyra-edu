@@ -15,6 +15,7 @@ import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import {
   admApi,
   inputClass,
+  textareaClass,
   SOURCE_LABEL,
   STATUS_LABEL,
   STATUS_VARIANT,
@@ -400,7 +401,7 @@ function InquiryForm({
           <input value={f.address} maxLength={300} onChange={set("address")} className={`${inputClass} w-full`} />
         </Field>
         <Field label="Notes">
-          <textarea value={f.notes} maxLength={2000} rows={3} onChange={set("notes")} className={`${inputClass} w-full`} />
+          <textarea value={f.notes} maxLength={2000} rows={3} onChange={set("notes")} className={`${textareaClass} w-full`} />
         </Field>
         {errors.form && <p className="text-sm text-md-error font-medium" role="alert">{errors.form}</p>}
         <div className="flex justify-end gap-2">
@@ -646,7 +647,7 @@ function InquiryDetail({
             {!closed && (
               <div className="space-y-2 border-t border-md-divider pt-3">
                 <h4 className="text-sm font-semibold">Add a follow-up</h4>
-                <textarea value={note} rows={2} maxLength={1000} placeholder="e.g. Called, will visit on Saturday with documents" onChange={(e) => setNote(e.target.value)} className={`${inputClass} w-full`} />
+                <textarea value={note} rows={2} maxLength={1000} placeholder="e.g. Called, will visit on Saturday with documents" onChange={(e) => setNote(e.target.value)} className={`${textareaClass} w-full`} />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Field label="Next follow-up">
                     <input type="date" value={next} onChange={(e) => setNext(e.target.value)} className={`${inputClass} w-full`} />

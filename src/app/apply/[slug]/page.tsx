@@ -878,7 +878,7 @@ export default function ApplyPage({ params }: { params: Promise<{ slug: string }
                   <div className="text-[11px] font-bold uppercase tracking-wider text-md-primary">
                     {applicableSubjects.length > 0 ? "4" : "3"}. Standard Fee Structure (Default Values)
                   </div>
-                  <div className="a4-border rounded-xl border border-md-outline-variant/70 overflow-hidden">
+                  <div className="a4-border rounded-xl border border-md-outline-variant/70 overflow-x-auto print:overflow-visible">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead>
                         <tr className="a4-surface bg-md-surface-container-low a4-border border-b border-md-divider">

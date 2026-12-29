@@ -590,7 +590,7 @@ export default function DefaultersPanel({
 
   if (loading && !report) {
     return (
-      <Card className="p-8 text-center text-sm text-md-on-surface-variant">
+      <Card className="py-8 text-center text-sm text-md-on-surface-variant">
         Loading categorized fee defaulter reports…
       </Card>
     );
@@ -598,7 +598,7 @@ export default function DefaultersPanel({
 
   if (error && !report) {
     return (
-      <Card className="p-6 space-y-3">
+      <Card className="space-y-3">
         <p className="text-sm text-md-error font-medium" role="alert">
           {error}
         </p>
@@ -850,7 +850,7 @@ export default function DefaultersPanel({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search student, admission #, guardian, phone, challan #…"
-              className="w-full h-10 pl-9 pr-3 rounded-xl border border-md-outline-variant bg-md-surface-container-lowest text-sm text-md-on-surface placeholder:text-md-on-surface-variant focus:outline-none focus:border-md-primary"
+              className="w-full h-9 pl-9 pr-3 rounded-xl border border-md-outline-variant bg-md-surface-container-lowest text-sm text-md-on-surface placeholder:text-md-on-surface-variant focus:outline-none focus:border-md-primary"
             />
           </div>
           <div className="w-44 shrink-0">

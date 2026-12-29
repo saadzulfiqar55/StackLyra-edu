@@ -363,6 +363,9 @@ async function main() {
     await expectError("HR cannot edit PENDING_APPROVAL application", "OWNER_REVIEW_LOCKED", () =>
       withTenantDb(T, (tx) => HrHiringService.updateApplication(tx, T, hrApp.id, { notes: "tamper" }, hrActor), W)
     );
+    await expectError("HR cannot re-hire PENDING_APPROVAL application to tamper with salary", "OWNER_REVIEW_LOCKED", () =>
+      withTenantDb(T, (tx) => HrHiringService.hireApplication(tx, T, hrApp.id, { salaryPackage: { basicMinor: 99_000_000, paymentMode: "CASH" } }, hrActor, { canSetSalary: true }), W)
+    );
     await expectError("HR cannot delete PENDING_APPROVAL application", "OWNER_REVIEW_LOCKED", () =>
       withTenantDb(T, (tx) => HrHiringService.deleteApplication(tx, T, hrApp.id, hrActor), W)
     );
@@ -385,6 +388,9 @@ async function main() {
       W
     );
     check("Owner can reject HR hiring application with reason", ownerRej.application.status === "REJECTED" && ownerRej.application.ownerDecisionNote === "Budget freeze");
+    await expectError("HR cannot re-submit Owner-rejected application via hire endpoint", "APPLICATION_REJECTED", () =>
+      withTenantDb(T, (tx) => HrHiringService.hireApplication(tx, T, hrApp.id, { designation: "Math Teacher" }, hrActor, { canSetSalary: true }), W)
+    );
 
     const hrAdv = await withTenantDb(
       T,

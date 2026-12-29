@@ -12,14 +12,13 @@ import {
   Pencil,
   Plus,
   Search,
-  ShieldAlert,
   Trash2,
   User,
   Users,
   Wallet,
   XCircle,
 } from "lucide-react";
-import { Button, Card, ConfirmDialog, EmptyState, StatusChip } from "@/components/ui/m3";
+import { AlertBanner, Button, Card, ConfirmDialog, EmptyState, StatusChip } from "@/components/ui/m3";
 import { withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
 import {
   APPROVAL_STATUS_LABEL,
@@ -33,6 +32,7 @@ import {
   inputClass,
   pkr,
   staffApi,
+  textareaClass,
   toRupeeInput,
   todayIso,
   type ApprovalStatus,
@@ -650,22 +650,17 @@ export default function StaffDirectoryPanel({
 
       {/* Pending Owner Approval Alert Banner */}
       {hrSummary && hrSummary.pendingApproval > 0 && (canApproveHr || canManageStaff) && (
-        <Card className="bg-md-warning-container/30 border border-md-warning/40 flex flex-wrap items-center justify-between gap-3 py-3">
-          <div className="flex items-center gap-2.5 text-xs">
-            <ShieldAlert className="w-4 h-4 text-md-warning shrink-0" />
-            <span>
-              <strong>{hrSummary.pendingApproval}</strong> staff profile(s) submitted by HR are awaiting{" "}
-              <strong>School Owner approval</strong> before entering attendance or payroll.
-            </span>
-          </div>
-          <Button
-            variant="tonal"
-            size="sm"
-            onClick={() => setStatusFilter("PENDING")}
-          >
-            Review pending ({hrSummary.pendingApproval})
-          </Button>
-        </Card>
+        <AlertBanner
+          tone="warning"
+          actions={
+            <Button variant="tonal" size="sm" onClick={() => setStatusFilter("PENDING")}>
+              Review pending ({hrSummary.pendingApproval})
+            </Button>
+          }
+        >
+          <strong>{hrSummary.pendingApproval}</strong> staff profile(s) submitted by HR are awaiting{" "}
+          <strong>School Owner approval</strong> before entering attendance or payroll.
+        </AlertBanner>
       )}
 
       {/* Department Org Structure Chips */}
@@ -1673,7 +1668,7 @@ export default function StaffDirectoryPanel({
               maxLength={1000}
               value={draft.notes}
               onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-              className={`${inputClass} w-full`}
+              className={`${textareaClass} w-full`}
             />
           </label>
 
@@ -1823,7 +1818,7 @@ export default function StaffDirectoryPanel({
                   value={approvalReason}
                   placeholder="Explain why HR's request is rejected…"
                   onChange={(e) => setApprovalReason(e.target.value)}
-                  className={`${inputClass} w-full`}
+                  className={`${textareaClass} w-full`}
                 />
               </label>
             )}

@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  CheckCircle2,
   ClipboardCopy,
   ExternalLink,
   FileDown,
@@ -12,13 +11,12 @@ import {
   Save,
   Search,
   Send,
-  ShieldAlert,
   Trash2,
   User,
   UserCheck,
   XCircle,
 } from "lucide-react";
-import { Button, Card, ConfirmDialog, EmptyState, FilterChip, StatusChip, Switch } from "@/components/ui/m3";
+import { AlertBanner, Button, Card, ConfirmDialog, EmptyState, FilterChip, StatusChip, Switch } from "@/components/ui/m3";
 import { withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
 import {
   CATEGORY_LABEL,
@@ -32,6 +30,7 @@ import {
   inputClass,
   pkr,
   staffApi,
+  textareaClass,
   toRupeeInput,
   todayIso,
   type EmploymentType,
@@ -655,18 +654,17 @@ export default function StaffHiringPanel({
     <div className="space-y-4">
       {/* Pending Owner Approval Banner */}
       {pendingApprovalCount > 0 && (canApproveHr || canManageStaff) && (
-        <Card className="bg-md-warning-container/30 border border-md-warning/40 flex flex-wrap items-center justify-between gap-3 py-3">
-          <div className="flex items-center gap-2.5 text-xs">
-            <ShieldAlert className="w-4 h-4 text-md-warning shrink-0" />
-            <span>
-              <strong>{pendingApprovalCount}</strong> hiring candidate{pendingApprovalCount === 1 ? "" : "s"} awaiting{" "}
-              <strong>School Owner approval</strong> to onboard.
-            </span>
-          </div>
-          <Button variant="tonal" size="sm" onClick={() => setStageFilter("PENDING_APPROVAL")}>
-            Review awaiting ({pendingApprovalCount})
-          </Button>
-        </Card>
+        <AlertBanner
+          tone="warning"
+          actions={
+            <Button variant="tonal" size="sm" onClick={() => setStageFilter("PENDING_APPROVAL")}>
+              Review awaiting ({pendingApprovalCount})
+            </Button>
+          }
+        >
+          <strong>{pendingApprovalCount}</strong> hiring candidate{pendingApprovalCount === 1 ? "" : "s"} awaiting{" "}
+          <strong>School Owner approval</strong> to onboard.
+        </AlertBanner>
       )}
 
       {/* Pipeline Stage Filter Bar (clean wrap, zero clipped cards or orphan rows) */}
@@ -720,7 +718,7 @@ export default function StaffHiringPanel({
                     value={linkDraft.note}
                     placeholder="e.g. Hiring Physics, Mathematics & Montessori teachers plus Front Desk Officer. Demo classes on Saturdays."
                     onChange={(e) => setLinkDraft({ ...linkDraft, note: e.target.value })}
-                    className={`${inputClass} w-full`}
+                    className={`${textareaClass} w-full`}
                   />
                 </label>
                 <Button
@@ -1334,7 +1332,7 @@ export default function StaffHiringPanel({
                   maxLength={1500}
                   value={draft.interviewNotes}
                   onChange={(e) => setDraft({ ...draft, interviewNotes: e.target.value })}
-                  className={`${inputClass} w-full`}
+                  className={`${textareaClass} w-full`}
                 />
               </label>
               <label className="block text-xs space-y-1">
@@ -1344,7 +1342,7 @@ export default function StaffHiringPanel({
                   maxLength={1500}
                   value={draft.notes}
                   onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-                  className={`${inputClass} w-full`}
+                  className={`${textareaClass} w-full`}
                 />
               </label>
             </div>
@@ -1376,23 +1374,20 @@ export default function StaffHiringPanel({
       >
         {hiringTarget && (
           <form onSubmit={confirmHire} className="space-y-4">
-            <div className="rounded-xl bg-md-success-container/30 border border-md-success/30 p-3 text-xs flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-md-success shrink-0 mt-0.5" />
-              <div>
-                {canApproveHr ? (
-                  <>
-                    Approving <strong>{hiringTarget.fullName}</strong> ({hiringTarget.applicationNo}) will activate their staff profile with{" "}
-                    <strong>{hiringTarget.educationHistory.length} education record(s)</strong>,{" "}
-                    <strong>{hiringTarget.experienceHistory.length} experience record(s)</strong>, and their salary package.
-                  </>
-                ) : (
-                  <>
-                    Submitting <strong>{hiringTarget.fullName}</strong> ({hiringTarget.applicationNo}) sends the proposed role, salary package, and requested portal access to the{" "}
-                    <strong>School Owner</strong> to approve or reject.
-                  </>
-                )}
-              </div>
-            </div>
+            <AlertBanner tone="success">
+              {canApproveHr ? (
+                <>
+                  Approving <strong>{hiringTarget.fullName}</strong> ({hiringTarget.applicationNo}) will activate their staff profile with{" "}
+                  <strong>{hiringTarget.educationHistory.length} education record(s)</strong>,{" "}
+                  <strong>{hiringTarget.experienceHistory.length} experience record(s)</strong>, and their salary package.
+                </>
+              ) : (
+                <>
+                  Submitting <strong>{hiringTarget.fullName}</strong> ({hiringTarget.applicationNo}) sends the proposed role, salary package, and requested portal access to the{" "}
+                  <strong>School Owner</strong> to approve or reject.
+                </>
+              )}
+            </AlertBanner>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="block text-xs space-y-1">
@@ -1628,7 +1623,7 @@ export default function StaffHiringPanel({
               value={rejectReason}
               placeholder="Explain why this hiring request is rejected…"
               onChange={(e) => setRejectReason(e.target.value)}
-              className={`${inputClass} w-full`}
+              className={`${textareaClass} w-full`}
             />
           </label>
           <div className="flex justify-end gap-2">

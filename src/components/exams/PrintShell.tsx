@@ -90,14 +90,14 @@ export function PrintShell({
         .print-root th, .print-root td { border: 1px solid #333; padding: 4px 6px; font-size: 12px; }
         .print-root th { background: #f1f1f1; text-align: left; }
       `}</style>
-      <div className="no-print sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 px-6 py-3 bg-gray-100 border-b border-gray-300">
+      <div className="no-print sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 px-6 py-3 bg-md-surface-container-low text-md-on-surface border-b border-md-outline-variant">
         <span className="text-sm font-semibold">{title}</span>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={handleDownload}
             disabled={loading || Boolean(error) || downloading}
-            className="px-4 py-1.5 rounded-full bg-[#FF5B1F] text-white text-sm font-medium disabled:opacity-40 cursor-pointer"
+            className="px-4 py-1.5 rounded-full bg-md-primary text-md-on-primary text-sm font-medium disabled:opacity-40 cursor-pointer"
           >
             {downloading ? "Building PDF…" : "Download PDF"}
           </button>
@@ -105,14 +105,14 @@ export function PrintShell({
             type="button"
             onClick={() => window.print()}
             disabled={loading || Boolean(error)}
-            className="px-4 py-1.5 rounded-full bg-black text-white text-sm font-medium disabled:opacity-40 cursor-pointer"
+            className="px-4 py-1.5 rounded-full bg-md-inverse-surface text-md-inverse-on-surface text-sm font-medium disabled:opacity-40 cursor-pointer"
           >
             Print
           </button>
           <button
             type="button"
             onClick={handlePrintClose}
-            className="px-4 py-1.5 rounded-full border border-gray-400 text-sm cursor-pointer"
+            className="px-4 py-1.5 rounded-full border border-md-outline text-md-on-surface text-sm cursor-pointer hover:bg-md-surface-container-high"
           >
             Close
           </button>
@@ -120,16 +120,16 @@ export function PrintShell({
       </div>
       <div ref={contentRef} className={`px-6 py-6 mx-auto ${landscape ? "max-w-[297mm]" : "max-w-[210mm]"}`}>
         {loading ? (
-          <p className="text-sm text-gray-600">Loading…</p>
+          <p className="text-sm text-md-on-surface-variant">Loading…</p>
         ) : error ? (
           <div className="space-y-3">
-            <p className="text-sm text-red-700 font-medium" role="alert">
+            <p className="text-sm text-md-error font-medium" role="alert">
               {error}
             </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="no-print px-4 py-1.5 rounded-full border border-gray-400 text-xs font-medium cursor-pointer"
+              className="no-print px-4 py-1.5 rounded-full border border-md-outline text-md-on-surface text-xs font-medium cursor-pointer"
             >
               Retry
             </button>

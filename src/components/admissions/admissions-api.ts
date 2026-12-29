@@ -1,6 +1,6 @@
 "use client";
 
-export { examApi as admApi, inputClass } from "@/components/exams/exam-api";
+export { examApi as admApi, inputClass, textareaClass } from "@/components/exams/exam-api";
 
 export type InquiryStatus = "NEW" | "FOLLOW_UP" | "VISITED" | "TEST" | "ADMITTED" | "CLOSED";
 export type InquirySource = "WALK_IN" | "PHONE" | "ONLINE" | "REFERRAL" | "SOCIAL" | "OTHER";

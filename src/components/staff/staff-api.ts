@@ -1,6 +1,6 @@
 "use client";
 
-export { examApi as staffApi, inputClass } from "@/components/exams/exam-api";
+export { examApi as staffApi, inputClass, textareaClass } from "@/components/exams/exam-api";
 
 export type PaymentMode = "CASH" | "BANK_TRANSFER";
 export type AttendanceStatus = "PRESENT" | "ABSENT" | "LATE" | "HALF_DAY" | "LEAVE";

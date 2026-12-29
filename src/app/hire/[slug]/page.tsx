@@ -11,7 +11,7 @@ import {
   User,
   Wallet,
 } from "lucide-react";
-import { Button, Card, StatusChip, ThemeToggle } from "@/components/ui/m3";
+import { AlertBanner, Button, Card, StatusChip, ThemeToggle } from "@/components/ui/m3";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import {
   CATEGORY_LABEL,
@@ -22,6 +22,7 @@ import {
   fromRupeeInput,
   inputClass,
   pkr,
+  textareaClass,
   todayIso,
   type EmploymentType,
   type StaffCategory,
@@ -116,20 +117,30 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
     snapshot: PublicFormState;
   } | null>(null);
 
+  const loadAbortRef = React.useRef<AbortController | null>(null);
+
   const load = useCallback(async () => {
+    loadAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    loadAbortRef.current = ctrl;
     setLoadError("");
     try {
-      const res = await fetch(`/api/public/hiring/${encodeURIComponent(slug)}`, { cache: "no-store" });
-      const data = await res.json();
+      const res = await fetch(`/api/public/hiring/${encodeURIComponent(slug)}`, {
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
+      const data = (await res.json().catch(() => ({}))) as PublicHiringInfo & { error?: string };
       if (!res.ok) throw new Error(data?.error || "Hiring form is currently unavailable.");
       setInfo(data);
     } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
       setLoadError((e as Error).message || "Hiring form not found.");
     }
   }, [slug]);
 
   useEffect(() => {
     void load();
+    return () => loadAbortRef.current?.abort();
   }, [load]);
 
   async function onSubmit(e: React.FormEvent) {
@@ -179,7 +190,7 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
           website: form.website,
         }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as { applicationNo?: string; error?: string };
       if (!res.ok) throw new Error(data?.error || "Could not submit your application.");
       setSubmitted({
         applicationNo: data.applicationNo || "RECEIVED",
@@ -201,7 +212,7 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
   if (loadError) {
     return (
       <div className="min-h-screen bg-md-surface flex items-center justify-center p-4">
-        <Card className="max-w-md w-full text-center space-y-3 py-8">
+        <Card className="max-w-md w-full text-center space-y-3 px-5 sm:px-6 py-8">
           <Briefcase className="w-10 h-10 text-md-on-surface-variant mx-auto" />
           <h1 className="text-lg font-bold">Job Application Form Unavailable</h1>
           <p className="text-sm text-md-on-surface-variant">{loadError}</p>
@@ -322,7 +333,8 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
 
             {validEdu.length > 0 && (
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold">Education & Qualifications</div>
+                <div className="text-xs font-semibold">Education &amp; Qualifications</div>
+                <div className="overflow-x-auto print:overflow-visible">
                 <table className="w-full text-xs border border-md-outline-variant">
                   <thead>
                     <tr className="bg-md-surface-container-low border-b border-md-outline-variant text-left">
@@ -345,12 +357,14 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             )}
 
             {validExp.length > 0 && (
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold">Work & Teaching Experience</div>
+                <div className="text-xs font-semibold">Work &amp; Teaching Experience</div>
+                <div className="overflow-x-auto print:overflow-visible">
                 <table className="w-full text-xs border border-md-outline-variant">
                   <thead>
                     <tr className="bg-md-surface-container-low border-b border-md-outline-variant text-left">
@@ -371,6 +385,7 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             )}
 
@@ -415,9 +430,9 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
         </div>
 
         {info.note && (
-          <Card className="bg-md-primary-container/25 border border-md-primary/30 text-sm whitespace-pre-wrap">
+          <AlertBanner tone="info" className="whitespace-pre-wrap">
             {info.note}
-          </Card>
+          </AlertBanner>
         )}
 
         <form onSubmit={onSubmit} className="space-y-5">
@@ -736,16 +751,12 @@ export default function PublicHiringPage({ params }: { params: Promise<{ slug: s
                 value={form.notes}
                 placeholder="Share teaching achievements, certifications, references, or preferred interview timing…"
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                className={`${inputClass} w-full`}
+                className={`${textareaClass} w-full`}
               />
             </label>
           </Card>
 
-          {submitError && (
-            <div className="rounded-xl bg-md-error-container text-md-on-error-container px-4 py-3 text-sm" role="alert">
-              {submitError}
-            </div>
-          )}
+          {submitError && <AlertBanner tone="error">{submitError}</AlertBanner>}
 
           <div className="flex justify-end">
             <Button type="submit" variant="filled" disabled={busy}>

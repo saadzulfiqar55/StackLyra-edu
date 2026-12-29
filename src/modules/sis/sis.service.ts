@@ -447,8 +447,29 @@ export const SisService = {
       .where(eq(sections.tenantId, tenantId))
       .orderBy(asc(sections.name));
 
+    // Omit inline base64 `photoUrl` from bulk directory/bootstrap payloads so large
+    // schools never exceed serverless response limits; full photos load on demand in
+    // the Student Profile dossier (`/api/tenant/students/[id]/profile`).
     const studentRows = await tx
-      .select()
+      .select({
+        id: students.id,
+        tenantId: students.tenantId,
+        campusId: students.campusId,
+        admissionNo: students.admissionNo,
+        firstName: students.firstName,
+        lastName: students.lastName,
+        dateOfBirth: students.dateOfBirth,
+        gender: students.gender,
+        bFormNo: students.bFormNo,
+        bloodGroup: students.bloodGroup,
+        status: students.status,
+        admissionDate: students.admissionDate,
+        leavingDate: students.leavingDate,
+        leavingReason: students.leavingReason,
+        customFields: students.customFields,
+        createdAt: students.createdAt,
+        updatedAt: students.updatedAt,
+      })
       .from(students)
       .where(eq(students.tenantId, tenantId))
       .orderBy(desc(students.createdAt));

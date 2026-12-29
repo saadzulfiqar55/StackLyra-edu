@@ -545,6 +545,13 @@ export const HrHiringService = {
 
     // HR submission path: stage proposed placement + salary package and await Owner approval
     if (!isOwnerApprover) {
+      if (app.status === "PENDING_APPROVAL" || app.ownerDecision === "REJECTED") {
+        throw new DomainError(
+          "OWNER_REVIEW_LOCKED",
+          403,
+          "This application is locked while awaiting or after School Owner review."
+        );
+      }
       if (overrides.salaryPackage && !opts.canSetSalary) {
         throw new DomainError(
           "PAYROLL_PERMISSION_REQUIRED",

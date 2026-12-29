@@ -479,23 +479,15 @@ export const StaffService = {
     let pendingPayroll = 0;
     let pendingAdvances = 0;
     if (opts.includePendingCounts) {
-      const [hRow] = await tx
-        .select({ n: sql<number>`COUNT(*)::int` })
-        .from(staffApplications)
-        .where(and(eq(staffApplications.tenantId, tenantId), eq(staffApplications.status, "PENDING_APPROVAL")));
-      pendingHiring = Number(hRow?.n ?? 0);
-      if (opts.includeSalary) {
-        const [pRow] = await tx
-          .select({ n: sql<number>`COUNT(*)::int` })
-          .from(payrollRuns)
-          .where(and(eq(payrollRuns.tenantId, tenantId), eq(payrollRuns.status, "PENDING_APPROVAL")));
-        pendingPayroll = Number(pRow?.n ?? 0);
-        const [aRow] = await tx
-          .select({ n: sql<number>`COUNT(*)::int` })
-          .from(staffAdvances)
-          .where(and(eq(staffAdvances.tenantId, tenantId), eq(staffAdvances.approvalStatus, "PENDING_APPROVAL")));
-        pendingAdvances = Number(aRow?.n ?? 0);
-      }
+      const countsRes = await tx.execute<{ hiring: number; payroll: number; advances: number }>(sql`
+        SELECT
+          (SELECT COUNT(*)::int FROM staff_applications WHERE tenant_id = ${tenantId} AND status = 'PENDING_APPROVAL') AS hiring,
+          ${opts.includeSalary ? sql`(SELECT COUNT(*)::int FROM payroll_runs WHERE tenant_id = ${tenantId} AND status = 'PENDING_APPROVAL')` : sql`0`} AS payroll,
+          ${opts.includeSalary ? sql`(SELECT COUNT(*)::int FROM staff_advances WHERE tenant_id = ${tenantId} AND approval_status = 'PENDING_APPROVAL')` : sql`0`} AS advances
+      `);
+      pendingHiring = Number(countsRes.rows[0]?.hiring ?? 0);
+      pendingPayroll = Number(countsRes.rows[0]?.payroll ?? 0);
+      pendingAdvances = Number(countsRes.rows[0]?.advances ?? 0);
     }
 
     return {
@@ -901,23 +893,24 @@ export const StaffService = {
       ACCOUNTANT: "Accountant",
       TEACHER: "Teacher",
     };
-    let created = 0;
-    for (const u of toCreate) {
-      const employeeCode = await nextEmployeeCode(tx, tenantId);
-      await tx.insert(staffMembers).values({
-        tenantId,
-        campusId: actor.campusId ?? null,
-        employeeCode,
-        fullName: u.fullName,
-        email: u.email,
-        phone: u.phone,
-        staffCategory: u.role === "TEACHER" ? "TEACHING" : "ADMIN",
-        designation: designationFor[u.role] ?? "",
-        department: u.role === "TEACHER" ? "Academics" : u.role === "ACCOUNTANT" ? "Accounts" : "Administration",
-        userId: u.id,
-      });
-      created++;
+    const codes = toCreate.length > 0 ? await nextEmployeeCodes(tx, tenantId, toCreate.length) : [];
+    if (toCreate.length > 0) {
+      await tx.insert(staffMembers).values(
+        toCreate.map((u, idx) => ({
+          tenantId,
+          campusId: actor.campusId ?? null,
+          employeeCode: codes[idx],
+          fullName: u.fullName,
+          email: u.email,
+          phone: u.phone,
+          staffCategory: u.role === "TEACHER" ? ("TEACHING" as const) : ("ADMIN" as const),
+          designation: designationFor[u.role] ?? "",
+          department: u.role === "TEACHER" ? "Academics" : u.role === "ACCOUNTANT" ? "Accounts" : "Administration",
+          userId: u.id,
+        }))
+      );
     }
+    const created = toCreate.length;
     if (created) {
       await audit(tx, actor, "IMPORT_STAFF", "StaffMember", null, `Created ${created} staff profile(s) from login accounts`);
     }
@@ -1327,6 +1320,14 @@ export const StaffService = {
       return { ...row, journalEntryId: null, voucherNo: null };
     }
 
+    if (staff.status !== "ACTIVE" || staff.approvalStatus !== "APPROVED") {
+      throw new DomainError(
+        "STAFF_NOT_ACTIVE",
+        409,
+        `${staff.fullName} is no longer an active approved staff member, so this advance cannot be approved.`
+      );
+    }
+
     const acct = await getPayrollAccountIds(tx, tenantId);
     const entry = await AccountingService.postJournalEntry(
       tx,
@@ -1391,6 +1392,14 @@ export const StaffService = {
         .returning();
       await audit(tx, actor, "REJECT_ADVANCE", "StaffAdvance", advanceId, `Owner rejected advance for ${staff.fullName}: ${reason}`);
       return { advance: row, voucherNo: null };
+    }
+
+    if (staff.status !== "ACTIVE" || staff.approvalStatus !== "APPROVED") {
+      throw new DomainError(
+        "STAFF_NOT_ACTIVE",
+        409,
+        `${staff.fullName} is no longer an active approved staff member, so this advance cannot be approved.`
+      );
     }
 
     const acct = await getPayrollAccountIds(tx, tenantId);

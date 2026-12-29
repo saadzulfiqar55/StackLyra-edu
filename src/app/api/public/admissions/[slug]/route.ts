@@ -73,6 +73,15 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     await enforceRateLimit(`apply:ip:${ip}`, 5, 3600, "applications from this connection");
     const school = await resolveSchool((await ctx.params).slug);
 
+    // Check enabled BEFORE JSON/Zod parsing so disabled forms and nonexistent slugs both return identical 404.
+    const isEnabled = await withTenantDb(school.id, async (tx) => {
+      const prefs = await FeeExtrasService.getPreferences(tx, school.id);
+      return Boolean(prefs.onlineAdmissionEnabled);
+    });
+    if (!isEnabled) {
+      throw new DomainError("FORM_NOT_FOUND", 404, "Admission form not found.");
+    }
+
     // Streaming byte cap prevents chunked requests without Content-Length from exhausting memory.
     const rawText = await readBoundedText(req, MAX_PUBLIC_BODY_BYTES);
     let raw: Record<string, unknown>;

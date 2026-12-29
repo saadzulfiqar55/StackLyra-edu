@@ -1369,7 +1369,7 @@ export default function StudentsView({
       {/* Add Section Modal */}
       {showSectionModal && activeClass && (
         <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
-          <Card className="w-full max-w-sm space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
+          <Card className="w-full max-w-sm max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold">Add Section to {activeClass.name}</h3>
               <Button variant="icon" size="sm" onClick={() => setShowSectionModal(false)}>
@@ -1628,7 +1628,7 @@ export default function StudentsView({
       {/* Add / Edit Class Modal */}
       {showClassModal && (
         <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
-          <Card className="w-full max-w-md space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
+          <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">
                 {editingClass ? `Edit ${editingClass.name}` : "Create Class & Sections"}
@@ -1862,7 +1862,7 @@ export default function StudentsView({
       {/* Transfer Modal */}
       {transferStudent && (
         <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
-          <Card className="w-full max-w-md space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
+          <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">
                 Update Student Status ({transferStudent.admissionNo})
@@ -1907,7 +1907,7 @@ export default function StudentsView({
       {/* Printable Student ID Card Modal */}
       {idCardStudent && (
         <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] flex items-center justify-center p-4 md-anim-fade">
-          <Card className="w-full max-w-sm space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
+          <Card className="w-full max-w-sm max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] sm:rounded-[32px] shadow-(--md-elevation-3) md-anim-dialog">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold">Student Identity Card</h3>
               <Button variant="icon" onClick={() => setIdCardStudent(null)}>

@@ -207,7 +207,7 @@ export default function LectureAttendancePanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="h-9 px-3 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-1.5 w-48 min-w-0">
+            <div className="h-9 px-3 rounded-full bg-md-surface-container-low border border-md-outline-variant/60 flex items-center gap-1.5 w-full sm:w-48 min-w-0">
               <Search className="w-3.5 h-3.5 text-md-on-surface-variant shrink-0" />
               <input
                 type="text"

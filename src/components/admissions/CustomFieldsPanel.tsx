@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatusChip, Switch } from "@/components/ui/m3";
-import { admApi, inputClass } from "./admissions-api";
+import { admApi, inputClass, textareaClass } from "./admissions-api";
 
 export interface CustomField {
   id: string;
@@ -116,7 +116,7 @@ export default function CustomFieldsPanel({ onNotify }: { onNotify: (m: string) 
 
       {editing && (
         <div className="fixed inset-0 z-[60] bg-(--md-scrim) backdrop-blur-[2px] md-anim-fade flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <Card className="w-full max-w-md space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
+          <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
             <h3 className="text-base font-semibold">{editing.id ? "Edit field" : "New field"}</h3>
             <label className="block text-xs space-y-1">
               <span className="text-md-on-surface-variant">Name</span>
@@ -134,7 +134,7 @@ export default function CustomFieldsPanel({ onNotify }: { onNotify: (m: string) 
             {editing.fieldType === "SELECT" && (
               <label className="block text-xs space-y-1">
                 <span className="text-md-on-surface-variant">Choices, one per line</span>
-                <textarea rows={4} value={editing.options} onChange={(e) => setEditing({ ...editing, options: e.target.value })} className={`${inputClass} w-full`} />
+                <textarea rows={4} value={editing.options} onChange={(e) => setEditing({ ...editing, options: e.target.value })} className={`${textareaClass} w-full`} />
               </label>
             )}
             {editing.id && <Switch label="Show on student records" checked={editing.isActive} onChange={(v) => setEditing({ ...editing, isActive: v })} />}

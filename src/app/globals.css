@@ -291,24 +291,26 @@ select:-webkit-autofill {
   transition: background-color 600000s 0s, color 600000s 0s;
 }
 
-/* Material 3 Expressive State Layer Utilities */
-.m3-state-layer {
-  position: relative;
-}
-.m3-state-layer:hover {
-  background-color: color-mix(in srgb, var(--md-primary) 8%, transparent);
-}
-.m3-state-layer:active {
-  background-color: color-mix(in srgb, var(--md-primary) 14%, transparent);
-}
+@layer components {
+  /* Material 3 Expressive State Layer Utilities */
+  .m3-state-layer {
+    position: relative;
+  }
+  .m3-state-layer:hover {
+    background-color: color-mix(in srgb, var(--md-primary) 8%, transparent);
+  }
+  .m3-state-layer:active {
+    background-color: color-mix(in srgb, var(--md-primary) 14%, transparent);
+  }
 
-/* Expressive ambient warm radial backdrop accent (subtle, used on auth & splash) */
-.m3-expressive-canvas {
-  background-color: var(--md-surface);
-  background-image:
-    radial-gradient(640px circle at 12% 10%, color-mix(in srgb, var(--md-primary) 11%, transparent), transparent 60%),
-    radial-gradient(520px circle at 88% 85%, color-mix(in srgb, var(--md-success) 10%, transparent), transparent 60%),
-    radial-gradient(460px circle at 82% 14%, color-mix(in srgb, var(--md-tertiary) 9%, transparent), transparent 55%);
+  /* Expressive ambient warm radial backdrop accent (subtle, used on auth & splash) */
+  .m3-expressive-canvas {
+    background-color: var(--md-surface);
+    background-image:
+      radial-gradient(640px circle at 12% 10%, color-mix(in srgb, var(--md-primary) 11%, transparent), transparent 60%),
+      radial-gradient(520px circle at 88% 85%, color-mix(in srgb, var(--md-success) 10%, transparent), transparent 60%),
+      radial-gradient(460px circle at 82% 14%, color-mix(in srgb, var(--md-tertiary) 9%, transparent), transparent 55%);
+  }
 }
 
 /* Scrollbar */
@@ -495,53 +497,58 @@ html.theme-transitioning *::after {
   100% { transform: translateX(260%); }
 }
 
-.md-anim-fade { animation: md-fade-in 200ms var(--md-spring-expressive) both; }
-.md-anim-rise { animation: md-rise-in 340ms var(--md-spring-spatial) both; }
-.md-anim-dialog { animation: md-dialog-in 320ms var(--md-spring-spatial) both; }
-.md-anim-snackbar { animation: md-snackbar-in 300ms var(--md-spring-spatial) both; }
-.md-expressive-indeterminate { animation: md-expressive-bar 1.35s var(--md-spring-expressive) infinite; }
+@layer components {
+  .md-anim-fade { animation: md-fade-in 200ms var(--md-spring-expressive) both; }
+  .md-anim-rise { animation: md-rise-in 340ms var(--md-spring-spatial) both; }
+  .md-anim-dialog { animation: md-dialog-in 320ms var(--md-spring-spatial) both; }
+  .md-anim-snackbar { animation: md-snackbar-in 300ms var(--md-spring-spatial) both; }
+  .md-expressive-indeterminate { animation: md-expressive-bar 1.35s var(--md-spring-expressive) infinite; }
 
-@media (max-width: 639px) {
-  .md-anim-sheet { animation: md-sheet-in 320ms var(--md-spring-expressive) both; }
-}
-@media (min-width: 640px) {
-  .md-anim-sheet { animation: md-dialog-in 320ms var(--md-spring-spatial) both; }
-}
+  @media (max-width: 639px) {
+    .md-anim-sheet { animation: md-sheet-in 320ms var(--md-spring-expressive) both; }
+  }
+  @media (min-width: 640px) {
+    .md-anim-sheet { animation: md-dialog-in 320ms var(--md-spring-spatial) both; }
+  }
 
-/* Data tables: warm tonal hover rows & editorial rounded headers */
-.md-table {
-  border-collapse: separate;
-  border-spacing: 0;
-}
-.md-table tbody tr {
-  transition: background-color 160ms var(--md-spring-expressive);
-}
-.md-table tbody tr:hover {
-  background-color: color-mix(in srgb, var(--md-primary) 5%, transparent);
-}
-.md-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--md-surface-container-low);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  color: var(--md-on-surface-variant);
-}
-.md-table thead th:first-child {
-  border-top-left-radius: 12px;
-  border-bottom-left-radius: 12px;
-}
-.md-table thead th:last-child {
-  border-top-right-radius: 12px;
-  border-bottom-right-radius: 12px;
-}
+  /* Data tables: warm tonal hover rows & editorial rounded headers */
+  .md-table {
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  .md-table tbody tr {
+    transition: background-color 160ms var(--md-spring-expressive);
+  }
+  .md-table tbody tr:not(:last-child) td {
+    border-bottom: 1px solid color-mix(in srgb, var(--md-divider) 65%, transparent);
+  }
+  .md-table tbody tr:hover {
+    background-color: color-mix(in srgb, var(--md-primary) 5%, transparent);
+  }
+  .md-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--md-surface-container-low);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--md-on-surface-variant);
+  }
+  .md-table thead th:first-child {
+    border-top-left-radius: 12px;
+    border-bottom-left-radius: 12px;
+  }
+  .md-table thead th:last-child {
+    border-top-right-radius: 12px;
+    border-bottom-right-radius: 12px;
+  }
 
-/* Drop zone highlight for file uploads */
-.md-dropzone[data-active="true"] {
-  background-color: color-mix(in srgb, var(--md-primary) 10%, var(--md-surface-container-low));
-  outline: 2px dashed var(--md-primary);
-  outline-offset: -2px;
+  /* Drop zone highlight for file uploads */
+  .md-dropzone[data-active="true"] {
+    background-color: color-mix(in srgb, var(--md-primary) 10%, var(--md-surface-container-low));
+    outline: 2px dashed var(--md-primary);
+    outline-offset: -2px;
+  }
 }

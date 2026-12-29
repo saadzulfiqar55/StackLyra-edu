@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  AlertBanner,
   Button,
   Card,
   CompactSelect,
@@ -396,14 +397,11 @@ function DailyAttendance({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {loadError && (
-        <div
-          className="rounded-2xl border border-md-warning/40 bg-md-warning-container/40 px-4 py-2 text-xs text-md-on-warning-container"
-          role="status"
-        >
+        <AlertBanner tone="warning" role="status">
           {loadError}
-        </div>
+        </AlertBanner>
       )}
 
       <Card className="space-y-4">

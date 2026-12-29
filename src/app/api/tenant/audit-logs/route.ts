@@ -17,13 +17,17 @@ export async function GET(req: NextRequest) {
 
   return tenantRoute("accounting:ledger:view", "read", async ({ tx, actor }) => {
     const canViewPayroll = hasTenantPermission(actor.role, "payroll:view");
+    const canManageStaff = hasTenantPermission(actor.role, "staff:manage");
     const conditions = [eq(tenantAuditLogs.tenantId, actor.tenantId)];
 
     if (!canViewPayroll) {
       conditions.push(ne(tenantAuditLogs.module, "PAYROLL"));
     }
+    if (!canManageStaff) {
+      conditions.push(ne(tenantAuditLogs.module, "HR"));
+    }
     if (moduleFilter && moduleFilter !== "ALL") {
-      if (moduleFilter === "PAYROLL" && !canViewPayroll) {
+      if ((moduleFilter === "PAYROLL" && !canViewPayroll) || (moduleFilter === "HR" && !canManageStaff)) {
         return {
           logs: [],
           pagination: { page, limit, total: 0, totalPages: 1 },

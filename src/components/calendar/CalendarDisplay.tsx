@@ -615,7 +615,7 @@ export default function CalendarDisplay({
       {/* Full Year Chronological Schedule (shown in AGENDA mode AND always rendered for A4 Print) */}
       <div className={viewMode === "MONTH" ? "hidden print:block space-y-4" : "space-y-4"}>
         {groupedByMonth.length === 0 ? (
-          <Card className="text-center py-10 space-y-2">
+          <Card className="text-center px-4 sm:px-6 py-10 space-y-2">
             <CalendarDays className="w-8 h-8 text-md-on-surface-variant/60 mx-auto" />
             <div className="text-sm font-semibold text-md-on-surface">
               No calendar items match this filter

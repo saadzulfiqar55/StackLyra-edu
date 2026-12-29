@@ -12,6 +12,7 @@ export {
   type StatusChipVariant,
 } from "./Chip";
 export { Card, StatCard } from "./Card";
+export { AlertBanner, type AlertBannerTone } from "./AlertBanner";
 export { Switch, Checkbox } from "./Switch";
 export {
   NavItem,

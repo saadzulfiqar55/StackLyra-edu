@@ -1,8 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { ShieldAlert } from "lucide-react";
-import { Button, Card, PageHeader, SegmentedButton } from "@/components/ui/m3";
+import { AlertBanner, Button, Card, PageHeader, SegmentedButton } from "@/components/ui/m3";
 import { hasTenantPermission } from "@/core/auth/permissions";
 import { schoolInfoFromBootstrap } from "@/lib/pdf/school-info";
 import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
@@ -85,7 +84,7 @@ export default function StaffView({
     : "Staff directory and daily/monthly attendance";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <PageHeader title="Staff & HR" subtitle={subtitle} />
 
       <div className="overflow-x-auto pb-1">
@@ -94,36 +93,35 @@ export default function StaffView({
 
       {/* Unified Owner Pending Approvals Strip */}
       {canApproveHr && totalPending > 0 && pc && (
-        <Card className="bg-md-warning-container/30 border border-md-warning/40 flex flex-wrap items-center justify-between gap-3 py-3">
-          <div className="flex items-center gap-2.5 text-xs">
-            <ShieldAlert className="w-4 h-4 text-md-warning shrink-0" />
-            <span>
-              <strong>{totalPending}</strong> item{totalPending === 1 ? "" : "s"} submitted by HR awaiting your approval:
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {pc.staff > 0 && (
-              <Button variant="tonal" size="sm" onClick={() => setTab("STAFF")}>
-                Staff ({pc.staff})
-              </Button>
-            )}
-            {pc.hiring > 0 && (
-              <Button variant="tonal" size="sm" onClick={() => setTab("HIRING")}>
-                Hiring ({pc.hiring})
-              </Button>
-            )}
-            {pc.payroll > 0 && (
-              <Button variant="tonal" size="sm" onClick={() => setTab("PAYROLL")}>
-                Payroll ({pc.payroll})
-              </Button>
-            )}
-            {pc.advances > 0 && (
-              <Button variant="tonal" size="sm" onClick={() => setTab("ADVANCES")}>
-                Advances ({pc.advances})
-              </Button>
-            )}
-          </div>
-        </Card>
+        <AlertBanner
+          tone="warning"
+          actions={
+            <>
+              {pc.staff > 0 && (
+                <Button variant="tonal" size="sm" onClick={() => setTab("STAFF")}>
+                  Staff ({pc.staff})
+                </Button>
+              )}
+              {pc.hiring > 0 && (
+                <Button variant="tonal" size="sm" onClick={() => setTab("HIRING")}>
+                  Hiring ({pc.hiring})
+                </Button>
+              )}
+              {pc.payroll > 0 && (
+                <Button variant="tonal" size="sm" onClick={() => setTab("PAYROLL")}>
+                  Payroll ({pc.payroll})
+                </Button>
+              )}
+              {pc.advances > 0 && (
+                <Button variant="tonal" size="sm" onClick={() => setTab("ADVANCES")}>
+                  Advances ({pc.advances})
+                </Button>
+              )}
+            </>
+          }
+        >
+          <strong>{totalPending}</strong> item{totalPending === 1 ? "" : "s"} submitted by HR awaiting your approval.
+        </AlertBanner>
       )}
 
       {dirError && !directory && !dirLoading && (tab === "STAFF" || tab === "HEADS") ? (

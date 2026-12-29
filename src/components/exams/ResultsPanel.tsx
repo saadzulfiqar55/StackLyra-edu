@@ -27,6 +27,7 @@ import type { WorkspaceBootstrapData } from "@/lib/workspace-types";
 import {
   examApi,
   inputClass,
+  textareaClass,
   isAbortError,
   ordinal,
   type ClassResults,
@@ -827,14 +828,14 @@ export default function ResultsPanel({
           role="dialog"
           aria-modal="true"
         >
-          <Card className="w-full max-w-lg space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
+          <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
             <h3 className="text-base font-semibold">Result card remarks · {editing.name}</h3>
             <label className="block text-xs space-y-1">
               <span className="text-md-on-surface-variant">
                 Class teacher remarks (leave blank to use smart auto-remark on card)
               </span>
               <textarea
-                className={`${inputClass} w-full h-24 py-2`}
+                className={`${textareaClass} w-full h-24`}
                 maxLength={400}
                 placeholder={editing.autoRemark}
                 value={teacherRemarks}
@@ -846,7 +847,7 @@ export default function ResultsPanel({
                 Principal remarks{canWritePrincipalRemarks ? "" : " (only the principal or owner can edit)"}
               </span>
               <textarea
-                className={`${inputClass} w-full h-24 py-2`}
+                className={`${textareaClass} w-full h-24`}
                 maxLength={400}
                 disabled={!canWritePrincipalRemarks}
                 value={principalRemarks}

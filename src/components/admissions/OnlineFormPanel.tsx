@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ClipboardCopy, ExternalLink, Save } from "lucide-react";
 import { Button, Card, StatusChip, Switch } from "@/components/ui/m3";
-import { admApi, inputClass } from "./admissions-api";
+import { admApi, textareaClass } from "./admissions-api";
 
 interface Settings {
   slug: string;
@@ -98,7 +98,7 @@ export default function OnlineFormPanel({ onNotify }: { onNotify: (m: string) =>
             value={draft.note}
             placeholder="e.g. Admissions open for Playgroup to Class 8. Admission test on Saturdays at 10 am."
             onChange={(e) => setDraft({ ...draft, note: e.target.value })}
-            className={`${inputClass} w-full`}
+            className={`${textareaClass} w-full`}
           />
         </label>
         <div className="flex justify-end">

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Award,
   Banknote,
@@ -52,21 +53,27 @@ import TenantLoginForm from "@/components/auth/TenantLoginForm";
 import WorkspaceSplash from "./WorkspaceSplash";
 import { BillingBanner } from "./BillingBanner";
 import CommandPalette from "./CommandPalette";
-import DashboardView from "@/components/dashboard/DashboardView";
-import StudentsView from "@/components/sis/StudentsView";
-import FeesView from "@/components/fees/FeesView";
-import AttendanceView from "@/components/attendance/AttendanceView";
-import ExamsView from "@/components/exams/ExamsView";
-import StaffView from "@/components/staff/StaffView";
-import TimetableView from "@/components/timetable/TimetableView";
-import AcademicCalendarView from "@/components/calendar/AcademicCalendarView";
-import AdmissionsView from "@/components/admissions/AdmissionsView";
-import LedgerView from "@/components/ledger/LedgerView";
-import StaffUsersView from "@/components/users/StaffUsersView";
-import BrandingSettingsView from "@/components/settings/BrandingSettingsView";
-import BillingView from "@/components/billing/BillingView";
-import AboutView from "@/components/about/AboutView";
-import StudentProfileModal from "@/components/sis/StudentProfileModal";
+const ViewFallback = () => (
+  <div className="rounded-[24px] bg-md-surface-container-lowest p-6 text-sm text-md-on-surface-variant animate-pulse">
+    Loading view…
+  </div>
+);
+
+const DashboardView = dynamic(() => import("@/components/dashboard/DashboardView"), { loading: ViewFallback });
+const StudentsView = dynamic(() => import("@/components/sis/StudentsView"), { loading: ViewFallback });
+const FeesView = dynamic(() => import("@/components/fees/FeesView"), { loading: ViewFallback });
+const AttendanceView = dynamic(() => import("@/components/attendance/AttendanceView"), { loading: ViewFallback });
+const ExamsView = dynamic(() => import("@/components/exams/ExamsView"), { loading: ViewFallback });
+const StaffView = dynamic(() => import("@/components/staff/StaffView"), { loading: ViewFallback });
+const TimetableView = dynamic(() => import("@/components/timetable/TimetableView"), { loading: ViewFallback });
+const AcademicCalendarView = dynamic(() => import("@/components/calendar/AcademicCalendarView"), { loading: ViewFallback });
+const AdmissionsView = dynamic(() => import("@/components/admissions/AdmissionsView"), { loading: ViewFallback });
+const LedgerView = dynamic(() => import("@/components/ledger/LedgerView"), { loading: ViewFallback });
+const StaffUsersView = dynamic(() => import("@/components/users/StaffUsersView"), { loading: ViewFallback });
+const BrandingSettingsView = dynamic(() => import("@/components/settings/BrandingSettingsView"), { loading: ViewFallback });
+const BillingView = dynamic(() => import("@/components/billing/BillingView"), { loading: ViewFallback });
+const AboutView = dynamic(() => import("@/components/about/AboutView"), { loading: ViewFallback });
+const StudentProfileModal = dynamic(() => import("@/components/sis/StudentProfileModal"));
 
 const TAB_ICON: Record<WorkspaceTab, React.ReactNode> = {
   dashboard: <LayoutDashboard className="w-5 h-5" strokeWidth={1.8} />,
@@ -428,13 +435,18 @@ export default function EduWorkspaceShell({
     );
   }, [data]);
 
-  // Keep the active tab within the actor's permitted views (e.g. HR lands directly on Staff & HR).
+  const activeTab: WorkspaceTab =
+    permittedNavItems.length === 0 || permittedNavItems.some((n) => n.key === tab)
+      ? tab
+      : permittedNavItems[0].key;
+
+  // Keep the active tab state aligned with the actor's permitted views (zero 1-frame flash for HR).
   useEffect(() => {
     if (!data || permittedNavItems.length === 0) return;
-    if (!permittedNavItems.some((n) => n.key === tab)) {
-      setTab(permittedNavItems[0].key);
+    if (activeTab !== tab) {
+      setTab(activeTab);
     }
-  }, [data, permittedNavItems, tab]);
+  }, [data, permittedNavItems.length, activeTab, tab]);
 
   // Views call this to jump between tabs; never open a tab the role can't use.
   const navigateTo = useCallback(
@@ -986,7 +998,7 @@ export default function EduWorkspaceShell({
           {myFailed.length > 0 && (
             <div
               role="alert"
-              className="mb-6 p-4 rounded-2xl border border-md-error/30 bg-md-error-container text-md-on-error-container space-y-2"
+              className="mb-5 p-4 rounded-2xl border border-md-error/30 bg-md-error-container text-md-on-error-container space-y-2"
             >
               <div className="text-sm font-semibold">
                 {myFailed.length} offline change{myFailed.length === 1 ? " was" : "s were"} rejected by the server and{" "}
@@ -1020,10 +1032,10 @@ export default function EduWorkspaceShell({
             </div>
           )}
 
-          {tab === "dashboard" && (
+          {activeTab === "dashboard" && (
             <DashboardView data={data} onNavigate={navigateTo} />
           )}
-          {tab === "students" && (
+          {activeTab === "students" && (
             <StudentsView
               data={data}
               onReload={loadBootstrap}
@@ -1031,7 +1043,7 @@ export default function EduWorkspaceShell({
               onNavigate={navigateTo}
             />
           )}
-          {tab === "fees" && (
+          {activeTab === "fees" && (
             <FeesView
               data={data}
               onReload={loadBootstrap}
@@ -1041,7 +1053,7 @@ export default function EduWorkspaceShell({
               onConsumeSearchJump={handleConsumeFeeSearchJump}
             />
           )}
-          {tab === "attendance" && (
+          {activeTab === "attendance" && (
             <AttendanceView
               data={data}
               onReload={loadBootstrap}
@@ -1049,18 +1061,18 @@ export default function EduWorkspaceShell({
               onEnqueueOffline={enqueueOffline}
             />
           )}
-          {tab === "exams" && <ExamsView data={data} onReload={loadBootstrap} onNotify={setSnackbar} />}
-          {tab === "timetable" && <TimetableView data={data} onNotify={setSnackbar} />}
-          {tab === "calendar" && (
+          {activeTab === "exams" && <ExamsView data={data} onReload={loadBootstrap} onNotify={setSnackbar} />}
+          {activeTab === "timetable" && <TimetableView data={data} onNotify={setSnackbar} />}
+          {activeTab === "calendar" && (
             <AcademicCalendarView
               data={data}
               onNotify={setSnackbar}
               onNavigate={navigateTo}
             />
           )}
-          {tab === "admissions" && <AdmissionsView data={data} onReload={loadBootstrap} onNotify={setSnackbar} />}
-          {tab === "staff" && <StaffView data={data} onNotify={setSnackbar} />}
-          {tab === "ledger" && (
+          {activeTab === "admissions" && <AdmissionsView data={data} onReload={loadBootstrap} onNotify={setSnackbar} />}
+          {activeTab === "staff" && <StaffView data={data} onNotify={setSnackbar} />}
+          {activeTab === "ledger" && (
             <LedgerView
               data={data}
               onReload={loadBootstrap}
@@ -1068,28 +1080,28 @@ export default function EduWorkspaceShell({
               onNavigate={navigateTo}
             />
           )}
-          {tab === "users" && (
+          {activeTab === "users" && (
             <StaffUsersView
               data={data}
               onReload={loadBootstrap}
               onNotify={setSnackbar}
             />
           )}
-          {tab === "branding" && (
+          {activeTab === "branding" && (
             <BrandingSettingsView
               data={data}
               onReload={loadBootstrap}
               onNotify={setSnackbar}
             />
           )}
-          {tab === "billing" && (
+          {activeTab === "billing" && (
             <BillingView
               data={data}
               onReload={loadBootstrap}
               onNotify={setSnackbar}
             />
           )}
-          {tab === "about" && <AboutView />}
+          {activeTab === "about" && <AboutView />}
         </main>
       </div>
 

@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, HandCoins, ShieldAlert, XCircle } from "lucide-react";
-import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
+import { CheckCircle2, HandCoins, XCircle } from "lucide-react";
+import { AlertBanner, Button, Card, ConfirmDialog, EmptyState, M3Select, StatusChip } from "@/components/ui/m3";
 import {
   fromRupeeInput,
   inputClass,
@@ -10,6 +10,7 @@ import {
   newIdempotencyKey,
   pkr,
   staffApi,
+  textareaClass,
   todayIso,
   type PaymentMode,
   type StaffAdvance,
@@ -157,13 +158,10 @@ export default function AdvancesPanel({
   return (
     <div className="space-y-5">
       {pendingCount > 0 && (canApproveHr || canManage) && (
-        <Card className="bg-md-warning-container/30 border border-md-warning/40 flex items-center gap-2.5 py-3 text-xs">
-          <ShieldAlert className="w-4 h-4 text-md-warning shrink-0" />
-          <span>
-            <strong>{pendingCount}</strong> staff advance request{pendingCount === 1 ? "" : "s"} awaiting{" "}
-            <strong>School Owner approval</strong> before any cash or bank ledger entry is posted.
-          </span>
-        </Card>
+        <AlertBanner tone="warning">
+          <strong>{pendingCount}</strong> staff advance request{pendingCount === 1 ? "" : "s"} awaiting{" "}
+          <strong>School Owner approval</strong> before any cash or bank ledger entry is posted.
+        </AlertBanner>
       )}
 
       {canManage && (
@@ -384,7 +382,7 @@ export default function AdvancesPanel({
               value={rejectReason}
               placeholder="Explain why this advance request is rejected…"
               onChange={(e) => setRejectReason(e.target.value)}
-              className={`${inputClass} w-full`}
+              className={`${textareaClass} w-full`}
             />
           </label>
           <div className="flex justify-end gap-2">

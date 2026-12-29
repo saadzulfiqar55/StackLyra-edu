@@ -290,6 +290,9 @@ export interface CombinedClassResults {
 export const inputClass =
   "h-9 px-2.5 rounded-[10px] bg-md-surface-container-lowest border border-md-outline-variant/80 hover:border-md-outline/70 focus:border-md-primary focus:ring-3 focus:ring-md-primary/12 text-sm text-md-on-surface outline-none transition-all";
 
+export const textareaClass =
+  "min-h-[84px] px-3 py-2 rounded-[10px] bg-md-surface-container-lowest border border-md-outline-variant/80 hover:border-md-outline/70 focus:border-md-primary focus:ring-3 focus:ring-md-primary/12 text-sm text-md-on-surface outline-none transition-all resize-y leading-relaxed";
+
 export const ordinal = (n: number | null) => {
   if (n === null) return "-";
   const s = ["th", "st", "nd", "rd"];

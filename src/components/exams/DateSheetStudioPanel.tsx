@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  AlertBanner,
   Button,
   Card,
   EmptyState,
@@ -57,7 +58,7 @@ import {
   type StudioSubjectInput,
   type SyllabusSplitMode,
 } from "@/modules/exams/datesheet-scheduler";
-import { examApi, inputClass, type AcademicsOverview, type ExamTerm } from "./exam-api";
+import { examApi, inputClass, textareaClass, type AcademicsOverview, type ExamTerm } from "./exam-api";
 
 interface SavedDateSheetPlan {
   id: string;
@@ -211,6 +212,7 @@ export default function DateSheetStudioPanel({
   const [rows, setRows] = useState<ScheduledRow[]>([]);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [plansError, setPlansError] = useState("");
 
   // Holiday add form
   const [holFrom, setHolFrom] = useState("");
@@ -238,13 +240,16 @@ export default function DateSheetStudioPanel({
 
   const loadPlans = useCallback(async () => {
     setLoadingPlans(true);
+    setPlansError("");
     try {
       const res = await examApi<{ plans: SavedDateSheetPlan[] }>(
         "/api/tenant/exams/date-sheet-plans"
       );
       setPlans(res.plans);
     } catch (e) {
-      onNotify((e as Error).message);
+      const msg = (e as Error).message || "Could not load saved date-sheet plans.";
+      setPlansError(msg);
+      onNotify(msg);
     } finally {
       setLoadingPlans(false);
     }
@@ -728,6 +733,20 @@ export default function DateSheetStudioPanel({
         </div>
 
         <div className="flex flex-wrap items-end justify-between gap-3 pt-3 border-t border-md-divider">
+          {plansError && (
+            <div className="w-full">
+              <AlertBanner
+                tone="error"
+                actions={
+                  <Button variant="outlined" size="sm" onClick={() => void loadPlans()}>
+                    Retry
+                  </Button>
+                }
+              >
+                {plansError}
+              </AlertBanner>
+            </div>
+          )}
           <div className="flex flex-wrap items-end gap-2.5 flex-1 min-w-[260px]">
             <div className="w-60">
               <span className="block text-[11px] font-medium text-md-on-surface-variant mb-1">
@@ -1128,7 +1147,7 @@ export default function DateSheetStudioPanel({
                   value={bulkText}
                   onChange={(e) => setBulkText(e.target.value)}
                   placeholder={"Mathematics: Ch 1-12\nPhysics: Ch 1-9\nEnglish: Unit 1-8 + Essay & Grammar\nUrdu: Sabaq 1-10"}
-                  className={`${inputClass} w-full font-mono text-xs`}
+                  className={`${textareaClass} w-full font-mono text-xs`}
                 />
                 <div className="flex justify-end gap-2">
                   <Button variant="text" size="sm" onClick={() => setBulkOpen(false)}>
@@ -1171,7 +1190,7 @@ export default function DateSheetStudioPanel({
                       const units = parseSyllabusUnits(sub.syllabusText);
                       return (
                         <tr key={sub.id} className="align-top">
-                          <td className="py-2 px-2 whitespace-nowrap">
+                          <td className="py-2.5 px-3 whitespace-nowrap">
                             <div className="flex items-center gap-0.5">
                               <button
                                 type="button"
@@ -1193,7 +1212,7 @@ export default function DateSheetStudioPanel({
                               </button>
                             </div>
                           </td>
-                          <td className="py-2 px-2 space-y-1">
+                          <td className="py-2.5 px-3 space-y-1">
                             <input
                               value={sub.name}
                               maxLength={120}
@@ -1204,14 +1223,14 @@ export default function DateSheetStudioPanel({
                               <StatusChip label={`${sub.studyGroupName} group`} variant="primary" />
                             )}
                           </td>
-                          <td className="py-2 px-2">
+                          <td className="py-2.5 px-3">
                             <FilterChip
                               label={sub.isHeavy ? "Heavy" : "Normal"}
                               selected={Boolean(sub.isHeavy)}
                               onClick={() => updateSubject(idx, { isHeavy: !sub.isHeavy })}
                             />
                           </td>
-                          <td className="py-2 px-2">
+                          <td className="py-2.5 px-3">
                             <input
                               type="number"
                               min={0}
@@ -1224,7 +1243,7 @@ export default function DateSheetStudioPanel({
                             />
                           </td>
                           {config.mode !== "EXAM" && (
-                            <td className="py-2 px-2">
+                            <td className="py-2.5 px-3">
                               <input
                                 type="number"
                                 min={0}
@@ -1239,13 +1258,13 @@ export default function DateSheetStudioPanel({
                               />
                             </td>
                           )}
-                          <td className="py-2 px-2 space-y-1">
+                          <td className="py-2.5 px-3 space-y-1">
                             <textarea
                               rows={2}
                               value={sub.syllabusText}
                               placeholder="e.g. Ch 1-12  OR  Unit 1: Matrices&#10;Unit 2: Real Numbers"
                               onChange={(e) => updateSubject(idx, { syllabusText: e.target.value })}
-                              className={`${inputClass} w-full text-xs`}
+                              className={`${textareaClass} w-full text-xs`}
                             />
                             <div className="flex items-center justify-between gap-2 text-[11px] text-md-on-surface-variant">
                               <span>
@@ -1275,7 +1294,7 @@ export default function DateSheetStudioPanel({
                               </div>
                             </div>
                           </td>
-                          <td className="py-2 px-2 text-right">
+                          <td className="py-2.5 px-3 text-right">
                             <Button
                               variant="icon"
                               aria-label={`Delete ${sub.name}`}
@@ -1487,7 +1506,7 @@ export default function DateSheetStudioPanel({
                       const realIdx = rows.findIndex((x) => x.id === r.id);
                       return (
                         <tr key={r.id} className={r.isGrand ? "bg-md-primary-container/25" : ""}>
-                          <td className="py-2 px-2 whitespace-nowrap">
+                          <td className="py-2.5 px-3 whitespace-nowrap">
                             <div className="flex items-center gap-1">
                               <span className="font-mono text-xs text-md-on-surface-variant w-5">
                                 {realIdx + 1}
@@ -1512,7 +1531,7 @@ export default function DateSheetStudioPanel({
                               </button>
                             </div>
                           </td>
-                          <td className="py-2 px-2 whitespace-nowrap">
+                          <td className="py-2.5 px-3 whitespace-nowrap">
                             <input
                               type="date"
                               value={r.date}
@@ -1523,7 +1542,7 @@ export default function DateSheetStudioPanel({
                               {weekdayName(r.date)}
                             </div>
                           </td>
-                          <td className="py-2 px-2 whitespace-nowrap">
+                          <td className="py-2.5 px-3 whitespace-nowrap">
                             <div className="flex items-center gap-1">
                               <input
                                 type="time"
@@ -1540,7 +1559,7 @@ export default function DateSheetStudioPanel({
                               />
                             </div>
                           </td>
-                          <td className="py-2 px-2 whitespace-nowrap">
+                          <td className="py-2.5 px-3 whitespace-nowrap">
                             <div className="font-semibold">
                               {r.subjectName}
                               {r.isGrand && (
@@ -1555,7 +1574,7 @@ export default function DateSheetStudioPanel({
                               </span>
                             )}
                           </td>
-                          <td className="py-2 px-2">
+                          <td className="py-2.5 px-3">
                             <input
                               type="number"
                               min={0}
@@ -1566,7 +1585,7 @@ export default function DateSheetStudioPanel({
                               className={`${inputClass} w-18 font-mono`}
                             />
                           </td>
-                          <td className="py-2 px-2">
+                          <td className="py-2.5 px-3">
                             <input
                               value={r.syllabus}
                               placeholder="Enter syllabus / chapters"
@@ -1574,7 +1593,7 @@ export default function DateSheetStudioPanel({
                               className={`${inputClass} w-full text-xs`}
                             />
                           </td>
-                          <td className="py-2 px-2">
+                          <td className="py-2.5 px-3">
                             <input
                               value={r.room}
                               placeholder="Hall / Room"
@@ -1582,7 +1601,7 @@ export default function DateSheetStudioPanel({
                               className={`${inputClass} w-28 text-xs`}
                             />
                           </td>
-                          <td className="py-2 px-2">
+                          <td className="py-2.5 px-3">
                             <M3Select
                               ariaLabel="Status"
                               value={r.status}
@@ -1590,7 +1609,7 @@ export default function DateSheetStudioPanel({
                               options={ROW_STATUSES.map((s) => ({ value: s, label: s }))}
                             />
                           </td>
-                          <td className="py-2 px-2 text-right">
+                          <td className="py-2.5 px-3 text-right">
                             <Button
                               variant="icon"
                               aria-label="Delete row"
@@ -1765,7 +1784,7 @@ export default function DateSheetStudioPanel({
                   rows={3}
                   value={config.print.instructions}
                   onChange={(e) => updatePrint({ instructions: e.target.value })}
-                  className={`${inputClass} w-full text-xs`}
+                  className={`${textareaClass} w-full text-xs`}
                 />
               </label>
             )}

@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Banknote, CheckCircle2, FileDown, Printer, RefreshCw, RotateCcw, Save, Send, Trash2, Wallet, XCircle } from "lucide-react";
-import { Button, Card, ConfirmDialog, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
+import { AlertBanner, Button, Card, ConfirmDialog, EmptyState, M3Select, StatCard, StatusChip } from "@/components/ui/m3";
 import { withPdfModule, type PdfSchoolInfo } from "@/lib/pdf/school-info";
 import {
   fromRupeeInput,
@@ -11,6 +11,7 @@ import {
   newIdempotencyKey,
   pkr,
   staffApi,
+  textareaClass,
   toRupeeInput,
   todayIso,
   type PaymentMode,
@@ -460,25 +461,25 @@ export default function PayrollPanel({
             </div>
 
             {detail.run.status === "REJECTED" && (
-              <div className="p-3 rounded-xl bg-md-error-container/40 border border-md-error/30 text-xs text-md-on-surface">
+              <AlertBanner tone="error">
                 <strong>Rejected by School Owner:</strong> {detail.run.rejectionReason || "Please review and resubmit."} Adjust payslips below and submit again for approval.
-              </div>
+              </AlertBanner>
             )}
 
             {isPendingApproval && (
-              <div className="p-3 rounded-xl bg-md-warning-container/40 border border-md-warning/30 text-xs">
+              <AlertBanner tone="warning">
                 {canApproveHr
                   ? "HR has submitted this payroll run for your review. Approve & Finalise to post salaries to the ledger, or Reject with feedback."
                   : "Submitted and locked while awaiting School Owner approval. Once approved, salaries will post to the ledger and unlock for disbursement."}
-              </div>
+              </AlertBanner>
             )}
 
             {isDraft && canManage && (
-              <div className="p-3 rounded-xl bg-md-surface-container text-xs">
+              <AlertBanner tone="neutral">
                 {canApproveHr
                   ? "Draft: adjust bonuses, other deductions, advance recovery or absence deductions, then save each row. Approving & finalising posts the salary expense to the ledger."
                   : "Draft: adjust bonuses, other deductions, advance recovery or absence deductions, save each row, then click Submit to Owner for approval."}
-              </div>
+              </AlertBanner>
             )}
 
             {detail.payslips.length === 0 ? (
@@ -611,7 +612,7 @@ export default function PayrollPanel({
             if (e.target === e.currentTarget && !busy) setPay(null);
           }}
         >
-          <Card className="w-full max-w-md space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
+          <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
             <h3 className="text-base font-semibold">
               {pay.slips.length === 1 ? `Pay ${pay.slips[0].staffName}` : `Pay ${pay.slips.length} staff members`}
             </h3>
@@ -735,7 +736,7 @@ export default function PayrollPanel({
             if (e.target === e.currentTarget && !busy) setRejectOpen(false);
           }}
         >
-          <Card className="w-full max-w-md space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
+          <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4 rounded-[28px] shadow-(--md-elevation-3) md-anim-dialog">
             <h3 className="text-base font-semibold">Reject Payroll · {detail.run.label}</h3>
             <label className="block text-xs space-y-1">
               <span className="text-md-on-surface-variant">Reason / instructions for HR *</span>
@@ -746,7 +747,7 @@ export default function PayrollPanel({
                 autoFocus
                 placeholder="e.g. Recheck overtime bonus for Science department…"
                 onChange={(e) => setRejectReason(e.target.value)}
-                className={`${inputClass} w-full`}
+                className={`${textareaClass} w-full`}
               />
             </label>
             <div className="flex justify-end gap-2">

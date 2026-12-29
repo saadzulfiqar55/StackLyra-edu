@@ -823,14 +823,14 @@ export default function FeesView({
               <table className="w-full text-left text-sm md-table">
                 <thead>
                   <tr className="border-b border-md-divider text-xs text-md-on-surface-variant">
-                    <th className="py-3 px-3 font-medium whitespace-nowrap">Challan #</th>
-                    <th className="py-3 px-3 font-medium whitespace-nowrap">Student</th>
-                    <th className="py-3 px-3 font-medium whitespace-nowrap">Month / Due</th>
-                    <th className="py-3 px-3 font-medium whitespace-nowrap">Net</th>
-                    <th className="py-3 px-3 font-medium whitespace-nowrap">Paid</th>
-                    <th className="py-3 px-3 font-medium whitespace-nowrap">Balance</th>
-                    <th className="py-3 px-3 font-medium whitespace-nowrap">Status</th>
-                    <th className="py-3 px-3 font-medium text-right whitespace-nowrap">Actions</th>
+                    <th className="py-2.5 px-3 font-medium whitespace-nowrap">Challan #</th>
+                    <th className="py-2.5 px-3 font-medium whitespace-nowrap">Student</th>
+                    <th className="py-2.5 px-3 font-medium whitespace-nowrap">Month / Due</th>
+                    <th className="py-2.5 px-3 font-medium whitespace-nowrap">Net</th>
+                    <th className="py-2.5 px-3 font-medium whitespace-nowrap">Paid</th>
+                    <th className="py-2.5 px-3 font-medium whitespace-nowrap">Balance</th>
+                    <th className="py-2.5 px-3 font-medium whitespace-nowrap">Status</th>
+                    <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-md-divider/60">
@@ -838,10 +838,10 @@ export default function FeesView({
                     const stu = studentById.get(c.studentId);
                     return (
                       <tr key={c.id}>
-                        <td className="py-3 px-3 font-mono text-xs font-medium whitespace-nowrap">
+                        <td className="py-2.5 px-3 font-mono text-xs font-medium whitespace-nowrap">
                           {c.challanNo}
                         </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           <div className="font-medium">
                             {stu ? formatStudentName(stu.firstName, stu.lastName) : "Student"}
                           </div>
@@ -849,28 +849,28 @@ export default function FeesView({
                             {stu?.className} · {stu?.admissionNo}
                           </div>
                         </td>
-                        <td className="py-3 px-3 font-mono text-xs whitespace-nowrap">
+                        <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">
                           <div>{c.billingMonth}</div>
                           <div className="text-[11px] text-md-on-surface-variant">
                             Due {c.dueDate}
                           </div>
                         </td>
-                        <td className="py-3 px-3 font-mono text-xs tabular-nums whitespace-nowrap">
+                        <td className="py-2.5 px-3 font-mono text-xs tabular-nums whitespace-nowrap">
                           {formatPkr(c.netPayableMinor)}
                         </td>
-                        <td className="py-3 px-3 font-mono text-xs tabular-nums whitespace-nowrap">
+                        <td className="py-2.5 px-3 font-mono text-xs tabular-nums whitespace-nowrap">
                           {formatPkr(c.paidMinor)}
                         </td>
-                        <td className="py-3 px-3 font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
+                        <td className="py-2.5 px-3 font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
                           {formatPkr(c.balanceMinor)}
                         </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           <StatusChip
                             label={c.status}
                             variant={mapStatusToChipVariant(c.status)}
                           />
                         </td>
-                        <td className="py-3 px-3 text-right whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
                             {c.status !== "VOID" && (
                               <Button

@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   FileSpreadsheet,
-  Info,
   Pencil,
   Search,
   ShieldCheck,
@@ -12,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  AlertBanner,
   BulkImportModal,
   Button,
   Card,
@@ -124,7 +124,7 @@ export default function StaffUsersView({
             fullName,
             email,
             phone,
-            role,
+            ...(role !== editingUser.role ? { role } : {}),
             isActive,
             ...(password.trim() ? { password } : {}),
           }),
@@ -215,15 +215,12 @@ export default function StaffUsersView({
         }
       />
 
-      <Card className="bg-md-primary-container/20 border border-md-primary/30 flex items-start gap-3">
-        <Info className="w-4 h-4 text-md-primary shrink-0 mt-0.5" />
-        <div className="text-xs text-md-on-surface space-y-0.5">
-          <div className="font-semibold">Owner &amp; HR Governance Structure</div>
-          <p className="text-md-on-surface-variant">
-            Use <strong>Logins &amp; Access</strong> to create <strong>HR Manager</strong> logins. HR Managers only see the <strong>Staff &amp; HR</strong> workspace (Hiring, Directory, Attendance, Payroll, Advances). Teachers, Principals, and Accountants are onboarded by HR under <strong>Staff &amp; HR</strong> and receive logins when approved by the School Owner.
-          </p>
-        </div>
-      </Card>
+      <AlertBanner tone="info">
+        <div className="font-semibold">Owner &amp; HR Governance Structure</div>
+        <p className="opacity-90 mt-0.5">
+          Use <strong>Logins &amp; Access</strong> to create <strong>HR Manager</strong> logins. HR Managers only see the <strong>Staff &amp; HR</strong> workspace (Hiring, Directory, Attendance, Payroll, Advances). Teachers, Principals, and Accountants are onboarded by HR under <strong>Staff &amp; HR</strong> and receive logins when approved by the School Owner.
+        </p>
+      </AlertBanner>
 
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -471,7 +468,6 @@ export default function StaffUsersView({
                         { value: "PRINCIPAL", label: "Principal" },
                         { value: "ACCOUNTANT", label: "Accountant" },
                         { value: "TEACHER", label: "Teacher" },
-                        { value: "PARENT", label: "Parent" },
                       ] as Array<{ value: TenantRole; label: string }>
                     ).filter(
                       (opt) =>
